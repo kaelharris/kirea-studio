@@ -1,0 +1,36 @@
+{
+  "title": "Kirea Studio",
+  "url": "file:///C:/Users/Harris/Documents/Ultimate%20AI/Projects/AI%20&%20Creative%20Tools/Kirea%20Studio/ai-image-studio-desktop/dist/index.html",
+  "hasKirea": true,
+  "bridgeKeys": 200,
+  "library": {
+    "total": 500,
+    "items": 500,
+    "available": 327,
+    "missing": 173,
+    "sample": "C:\\Users\\Harris\\Pictures\\Kirea Studio\\2026-12-15\\kirea_2026-12-15T22-43-39_s424261_1.png"
+  },
+  "jobs": {
+    "count": 150,
+    "statuses": {
+      "COMPLETED": 145,
+      "CANCELLED": 3,
+      "FAILED": 2
+    }
+  },
+  "settings": {
+    "outputDirectory": "C:\\Users\\Harris\\Pictures\\Kirea Studio",
+    "theme": "dark"
+  },
+  "models": {
+    "count": 199,
+    "checkpointCount": 13
+  },
+  "collections": [],
+  "dom": {
+    "imgs": 9,
+    "loaded": 9,
+    "failed": 0,
+    "textHead": "KIREA STUDIO\nLOCAL AI\nWORKSPACE\nHome\nCreate\nVideo Studio\nExplore\nLibrary\nSTUDIO\nCharacters\nPixel Studio\nStories\nModels\nWorkflows\nSYSTEM\nQueue\nSettings\nDARK\nSWITCH\nNVIDIA GeForce RTX 4070 Ti SUPER\n13.6"
+  }
+}

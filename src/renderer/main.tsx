@@ -3,8 +3,7 @@ import ReactDOM from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
 import { App } from "./App";
 import { initializeNativeBridge } from "./app/nativeBootstrap";
-import { NativeCreateApp } from "./app/NativeCreateApp";
-import { installNativeCreateBridge } from "./app/nativeDesktop";
+import { installNativeImageStudioBridge } from "./app/nativeDesktop";
 import "./index.css";
 
 void initializeNativeBridge().catch((error: unknown) => {
@@ -14,9 +13,13 @@ void initializeNativeBridge().catch((error: unknown) => {
 const root = document.getElementById("root");
 if (!root) throw new Error("The Kirea application root element is missing.");
 
-const nativeRuntime = isTauri();
-if (nativeRuntime) installNativeCreateBridge();
-const app = nativeRuntime ? <NativeCreateApp /> : <App />;
+if (isTauri()) {
+  installNativeImageStudioBridge();
+}
 
-ReactDOM.createRoot(root).render(<React.StrictMode>{app}</React.StrictMode>);
+ReactDOM.createRoot(root).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
 

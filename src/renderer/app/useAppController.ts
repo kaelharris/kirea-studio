@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import {
   dimensionBoundsFromWorkflow,
@@ -215,6 +216,7 @@ export function useAppController() {
     let active = true;
 
     const loadInitial = async (): Promise<void> => {
+      const nativeTauri = isTauri();
       try {
         const [
           loadedSettings,
@@ -240,7 +242,7 @@ export function useAppController() {
           window.kirea.getHardwareStats(),
           window.kirea.listModels(),
           window.kirea.getCuratedCatalog(),
-          window.kirea.listDownloads(),
+          nativeTauri ? Promise.resolve([]) : window.kirea.listDownloads(),
           window.kirea.listWorkflows(),
           window.kirea.getSamplersAndSchedulers(),
           window.kirea.listJobs(),
@@ -248,9 +250,9 @@ export function useAppController() {
           window.kirea.listCollections(),
           window.kirea.listPrompts(),
           window.kirea.listLoraRecipes(),
-          window.kirea.listCharacters(),
-          window.kirea.listStories(),
-          window.kirea.listCanvases(),
+          nativeTauri ? Promise.resolve([]) : window.kirea.listCharacters(),
+          nativeTauri ? Promise.resolve([]) : window.kirea.listStories(),
+          nativeTauri ? Promise.resolve([]) : window.kirea.listCanvases(),
           window.kirea.getUpdateState(),
         ]);
 
@@ -274,12 +276,14 @@ export function useAppController() {
         setCanvases(loadedCanvases);
         setUpdateState(loadedUpdate);
 
-        void window.kirea
-          .listCivitaiDownloads()
-          .then((tasks) => {
-            if (active) setCivitaiDownloads(tasks);
-          })
-          .catch(() => undefined);
+        if (!nativeTauri) {
+          void window.kirea
+            .listCivitaiDownloads()
+            .then((tasks) => {
+              if (active) setCivitaiDownloads(tasks);
+            })
+            .catch(() => undefined);
+        }
 
         setDraft((prev) => ({
           ...prev,
@@ -327,7 +331,7 @@ export function useAppController() {
         }
         return [updatedJob, ...prev];
       });
-      if (updatedJob.storyId) {
+      if (!isTauri() && updatedJob.storyId) {
         void Promise.all([
           window.kirea.listStories(),
           window.kirea.listCanvases(),
@@ -338,7 +342,9 @@ export function useAppController() {
       }
     });
 
-    const unsubDownload = window.kirea.onDownloadUpdated((updatedTask) => {
+    const unsubDownload = isTauri()
+      ? () => undefined
+      : window.kirea.onDownloadUpdated((updatedTask) => {
       setDownloads((prev) => {
         const idx = prev.findIndex((d) => d.id === updatedTask.id);
         if (idx >= 0) {
@@ -359,7 +365,7 @@ export function useAppController() {
       void window.kirea.listPrompts().then(setPrompts);
       void window.kirea.listCollections().then(setCollections);
       void window.kirea.getHardwareStats().then(setHardware);
-      if (img.storyId) {
+      if (!isTauri() && img.storyId) {
         void Promise.all([
           window.kirea.listStories(),
           window.kirea.listCanvases(),
@@ -370,7 +376,9 @@ export function useAppController() {
       }
     });
 
-    const unsubCivitai = window.kirea.onCivitaiDownloadProgress((task) => {
+    const unsubCivitai = isTauri()
+      ? () => undefined
+      : window.kirea.onCivitaiDownloadProgress((task) => {
       setCivitaiDownloads((prev) => {
         const idx = prev.findIndex((t) => t.id === task.id);
         if (idx >= 0) {
@@ -385,7 +393,9 @@ export function useAppController() {
       }
     });
 
-    const unsubUpdate = window.kirea.onUpdateStateChanged((nextState) => {
+    const unsubUpdate = isTauri()
+      ? () => undefined
+      : window.kirea.onUpdateStateChanged((nextState) => {
       setUpdateState(nextState);
     });
 

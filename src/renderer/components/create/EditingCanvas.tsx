@@ -30,6 +30,7 @@ import {
 } from "../ui/Primitives";
 import { ComparisonSlider } from "../ui/ComparisonSlider";
 import { toMediaUrl } from "../../utils/format";
+import { isTauri } from "@tauri-apps/api/core";
 import type { StudioWorkflowMode } from "./WorkflowSelector";
 
 interface EditingCanvasProps {
@@ -682,11 +683,9 @@ export const EditingCanvas: React.FC<EditingCanvasProps> = ({
             className="relative flex items-center justify-center max-h-full max-w-full shadow-2xl"
           >
             {/* Base Image */}
-            <img
-              ref={imageElementRef}
-              src={toMediaUrl(imageSrc)}
-              alt="Workspace image"
-              draggable={false}
+            <ResolvedStageImage
+              imageElementRef={imageElementRef}
+              filePath={imageSrc}
               onLoad={() => {
                 const canvas = canvasRef.current;
                 const img = imageElementRef.current;
@@ -695,7 +694,6 @@ export const EditingCanvas: React.FC<EditingCanvasProps> = ({
                   canvas.height = img.naturalHeight || height;
                 }
               }}
-              className="max-h-[min(74vh,800px)] w-auto max-w-full object-contain rounded-lg border border-border-strong select-none pointer-events-none"
             />
 
             {/* Inpaint Drawing Overlay Canvas */}
@@ -731,5 +729,45 @@ export const EditingCanvas: React.FC<EditingCanvasProps> = ({
         )}
       </div>
     </div>
+  );
+};
+
+const ResolvedStageImage: React.FC<{
+  filePath: string;
+  imageElementRef: React.RefObject<HTMLImageElement | null>;
+  onLoad: () => void;
+}> = ({ filePath, imageElementRef, onLoad }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
+    isTauri() ? "" : toMediaUrl(filePath)
+  );
+
+  useEffect(() => {
+    if (!isTauri()) {
+      setResolvedSrc(toMediaUrl(filePath));
+      return;
+    }
+    let cancelled = false;
+    void window.kirea
+      .getFileDataUrl(filePath)
+      .then((dataUrl) => {
+        if (!cancelled) setResolvedSrc(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedSrc(toMediaUrl(filePath));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filePath]);
+
+  return (
+    <img
+      ref={imageElementRef}
+      src={resolvedSrc || undefined}
+      alt="Workspace image"
+      draggable={false}
+      onLoad={onLoad}
+      className="max-h-[min(74vh,800px)] w-auto max-w-full object-contain rounded-lg border border-border-strong select-none pointer-events-none"
+    />
   );
 };

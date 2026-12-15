@@ -2651,7 +2651,7 @@ const InspectorPixelViewer: React.FC<{
         }`}
       >
         {mediaSource ? (
-          <img
+          <MediaImage
             src={toMediaUrl(mediaSource)}
             alt={item.title}
             style={{ transform: `scale(${zoom})`, transformOrigin: "center" }}

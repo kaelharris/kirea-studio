@@ -1,5 +1,12 @@
+import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
+
 export function toMediaUrl(filePath: string): string {
-  return `kirea-media://image/?p=${encodeURIComponent(filePath)}`;
+  const query = `p=${encodeURIComponent(filePath)}`;
+  if (isTauri()) {
+    // Tauri maps custom protocols to http://<scheme>.localhost on Windows and <scheme>://localhost elsewhere.
+    return `${convertFileSrc("", "kirea-media")}image/?${query}`;
+  }
+  return `kirea-media://image/?${query}`;
 }
 
 export function formatBytes(bytes: number): string {

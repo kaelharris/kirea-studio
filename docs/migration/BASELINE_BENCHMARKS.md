@@ -54,3 +54,42 @@ The workspace path contains `&`; npm's Windows command shim initially resolved i
 The user's performance goals remain targets: at least 40–60% lower idle app process-tree RAM, at least 30% faster cold startup, at least 50% smaller installer, lower/equivalent idle CPU and scan/export times, no meaningful inference/video/training regression, zero tested owned orphans, no unbounded long-session growth, and full feature/data parity. For installer size, the 50% threshold against this published asset is at most 73,425,733 bytes.
 
 Do not score the startup target against the renderer-ready measurement until visible interactive-window timing is measured consistently on both builds. Repeat idle memory after indexing has stopped, increase sample size for credible p95, separately quantify WebView2 processes and OS cache effects, and capture the process-tree measurement methodology in the migration result. No Rust/Tauri comparison, inference/video/training benchmark, model-scan timing, large-library timing, export-quality comparison, installer upgrade, or eight-hour stability result exists yet.
+
+## Comparative follow-up: Electron vs Tauri (real profile, 2026-12-15)
+
+Five matched runs per runtime on the machine above, using the shared real profile (`%APPDATA%\ai-image-studio-desktop`, 631 generated images, 199 model records), were measured with `scripts/benchmark-runtimes.mjs`. Raw per-run JSON is in `benchmarks/2026-12-15/tauri.json` and `benchmarks/2026-12-15/electron.json`. Reproduce with a release Tauri build (`src-tauri/target/release/kirea-studio-tauri-preview.exe`, 20,135,936 bytes) and a built Electron renderer/main:
+
+```powershell
+node scripts\benchmark-runtimes.mjs tauri 5 benchmarks-tauri.json
+node scripts\benchmark-runtimes.mjs electron 5 benchmarks-electron.json
+```
+
+Methodology: startup = spawn to CDP `Runtime.evaluate` confirming `document.title === 'Kirea Studio'` and the rendered sidebar; warm OS file cache; remote debugging enabled. Memory = summed `WorkingSet64`/`PrivateMemorySize64` over the recursive process tree after 15 s settle. Idle CPU = summed `TotalProcessorTime` delta over 10 s / 16 logical CPUs. Library timings use `performance.now()` in the renderer around `listLibraryMedia` and Library navigation/search.
+
+**Process-tree composition differs and must be read with the memory rows.** Electron's main process unconditionally spawns ComfyUI at launch when the configured path is valid (`runtimeStartupPromise` in `src/main/index.ts`), so its tree contains 4 `electron` + 2 `python` (venv shim + interpreter) + 1 `conhost`. The Tauri build does not spawn ComfyUI at launch (it starts on demand at first job submission when `autoStartRuntime` is set, or manually), so its tree is 1 app + 6 `msedgewebview2`. Two dedicated per-process Electron probes (`benchmarks/2026-12-15/electron-tree-probe.json`) put the owned ComfyUI Python at 978–982 MiB working set / 2517 MiB private and the Electron shell alone at 481–484 MiB / 359–362 MiB. App-only shell memory below subtracts that Python child.
+
+| Metric (median of 5, warm cache) | Tauri | Electron | Difference |
+|---|---:|---:|---|
+| Renderer-ready startup | 430 ms (range 403–443) | 578 ms (570–1165; run 1 outlier) | 25.6% lower |
+| Process-tree working set (all descendants) | 414.0 MiB | 1473.5 MiB | 71.9% lower, but Electron total includes its spawned ComfyUI (~982 MiB) |
+| Process-tree private bytes (all descendants) | 229.2 MiB | 2878.9 MiB | 92.0% lower, same caveat |
+| App-shell working set (Electron minus Python ComfyUI; Tauri total) | 414.0 MiB | ~482 MiB | ~14% lower |
+| App-shell private bytes (same basis) | 229.2 MiB | ~360 MiB | ~37% lower |
+| Idle CPU (% of 16 logical CPUs) | 0.30% (0.24–0.35%) | 0.00% recorded (delta below harness counter resolution in all runs) | Not scored; see note |
+| `listLibraryMedia` ({mediaType:image}) | 138 ms, 631 items returned | 48 ms, 500 items returned (Electron caps at 500) | Tauri slower and returns the full set; not like-for-like counts |
+| Library search API (`lifecycle test card`) | 77 ms | 28 ms | Tauri slower |
+| Library favorites API | 76 ms | 28 ms | Tauri slower |
+| Library UI settle (navigate to Library) | 541 ms, 631 cards | 388 ms, 500 cards | Tauri slower, more cards rendered |
+| Library UI filter-to-result | 404 ms | 341 ms | Tauri slower |
+| Owned orphans after window close | 0 in all 5 runs | 0 in all 5 runs (including owned ComfyUI Python) | Pass |
+
+Per-run values (startup ms / working set MiB / private MiB): Tauri (421/414.0/229.2), (431/411.8/230.3), (430/415.7/228.8), (443/412.2/228.4), (403/416.5/233.0). Electron (1165/1469.9/2869.2), (575/1475.6/2879.9), (570/1473.8/2881.1), (578/1472.7/2878.9), (600/1473.5/2874.4).
+
+Target scoring against the goals above:
+
+- **Idle RAM −40–60%:** not met on an app-shell-only basis (~14% working set / ~37% private). The large total-tree gap is mostly the runtime-spawn policy difference, not shell savings, and must not be reported as shell savings.
+- **Cold startup −30%:** not met on this renderer-ready metric (25.6% lower). Visible-window timing was not separately measured on either build.
+- **Installer −50%:** not scored. Tauri bundling is disabled in this preview (`bundle.active: false`); the standalone Tauri exe is 20,135,936 bytes vs the 249,277,952-byte unpackaged Electron exe, but no Tauri installer was produced, so no installer-size claim is made.
+- **Idle CPU / scan / export parity:** Tauri idle CPU measured 0.30% of 16 CPUs while the Electron counter recorded no measurable delta in the idle window; the earlier packaged-Electron baseline measured 0.69% median under a different profile/harness. Treat CPU as unresolved, not as a Tauri win or regression. Library listing/search in Tauri is measurably slower than Electron (see table) despite returning uncapped results.
+- **Inference regression:** no comparative generation benchmark was run. Tauri generation was live-qualified on the RTX 4070 Ti SUPER (txt2img/img2img/inpaint/outpaint/upscale/hires-fix; see Migration Progress), but Electron-vs-Tauri inference overhead was not isolated, so no parity claim is made for inference time. Video/training were out of scope.
+- **Zero orphans:** met in all 10 measured runs — root exited on window close and no sampled descendant (including Electron-owned ComfyUI Python) remained after a 5 s exit grace.

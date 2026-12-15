@@ -1,231 +1,237 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
-import { z } from "zod";
-import type { KireaDesktopApi } from "../../shared/api";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { KireaDesktopApi, LibraryFilters } from "../../shared/api";
+import { CURATED_MODEL_CATALOG } from "../../shared/presets";
 import type {
+  AppDiagnostics,
   AppSettings,
+  CollectionRecord,
   GeneratedImageRecord,
   GenerationJob,
   GenerationRequest,
+  GpuStats,
+  LoraRecipe,
+  LoraRecipeInput,
+  ModelArchitecture,
+  ModelMetadataPatch,
   ModelRecord,
+  OutputFormat,
+  PromptRecord,
+  RuntimeMode,
   RuntimeState,
+  ValidationIssue,
 } from "../../shared/types";
+import type {
+  LibraryBatchCollectionResult,
+  LibraryBatchDeleteResult,
+  LibraryBatchExportResult,
+  LibraryBatchFavoriteResult,
+  LibraryMediaQuery,
+  LibraryMediaResult,
+} from "../../shared/library";
+import type { CivitaiConnectionTest } from "../../shared/civitai";
+import type { HuggingFaceConnectionTest } from "../../shared/huggingface";
+import { DEFAULT_UPDATE_STATE } from "./app-constants";
+import { WORKFLOW_TEMPLATES } from "../../shared/workflow-templates";
 
-const MAX_DIALOG_TITLE_LENGTH = 128;
-const MAX_EXTERNAL_URL_LENGTH = 2048;
-
-const NativeComfySystemStatsSchema = z.object({
-  comfyVersion: z.string().nullable(),
-  pythonVersion: z.string().nullable(),
-  pytorchVersion: z.string().nullable(),
-  devices: z.array(
-    z.object({
-      name: z.string(),
-      type: z.string(),
-      index: z.number().int().nonnegative(),
-      vramTotal: z.number().nonnegative(),
-      vramFree: z.number().nonnegative(),
-    })
-  ),
-});
-
-export type NativeComfySystemStats = z.infer<typeof NativeComfySystemStatsSchema>;
-
-export interface NativeCreateSupport {
-  checkpoints: string[];
-  models: ModelRecord[];
-  samplers: string[];
-  schedulers: string[];
-}
-
-export interface NativeCreateData {
-  jobs: GenerationJob[];
-  images: GeneratedImageRecord[];
-}
-
-export type NativeCreateBridge = Pick<
-  KireaDesktopApi,
-  | "cancelJob"
-  | "getFileDataUrl"
-  | "getRuntimeState"
-  | "openPath"
-  | "pickImage"
-  | "startRuntime"
-  | "stopRuntime"
-  | "submitJob"
-  | "testRuntimeConnection"
->;
-
-function assertTauriRuntime(): void {
-  if (!isTauri()) {
-    throw new Error("This native desktop operation is only available in Tauri.");
+declare global {
+  interface Window {
+    __kireaNativeCreateBridgeInstalled?: boolean;
   }
-}
-
-function validateDialogTitle(title?: string): string | undefined {
-  if (title === undefined) return undefined;
-  if (typeof title !== "string" || title.length > MAX_DIALOG_TITLE_LENGTH) {
-    throw new Error("Dialog title must be a string of at most 128 characters.");
-  }
-  return title.trim() || undefined;
 }
 
 export function validateExternalHttpsUrl(rawUrl: string): string {
-  if (
-    typeof rawUrl !== "string" ||
-    rawUrl.length === 0 ||
-    rawUrl.length > MAX_EXTERNAL_URL_LENGTH
-  ) {
-    throw new Error("External URL must contain 1 to 2048 characters.");
+  if (!rawUrl || rawUrl.length > 2048 || rawUrl.trim() !== rawUrl) {
+    throw new Error(
+      "External URL must contain 1 to 2048 characters."
+    );
   }
-
-  let url: URL;
+  let parsed: URL;
   try {
-    url = new URL(rawUrl);
+    parsed = new URL(rawUrl);
   } catch {
     throw new Error("External URL is invalid.");
   }
-
-  if (url.protocol !== "https:" || !url.hostname || url.username || url.password) {
+  if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
     throw new Error("Only credential-free HTTPS URLs may be opened externally.");
   }
-
-  return url.toString();
-}
-
-export async function pickNativeDirectory(title?: string): Promise<string | null> {
-  assertTauriRuntime();
-  const selected = await open({
-    title: validateDialogTitle(title) ?? "Select Directory",
-    directory: true,
-    multiple: false,
-  });
-  if (selected === null || typeof selected === "string") return selected;
-  throw new Error("The directory picker returned an unexpected selection.");
-}
-
-export async function pickNativeImage(): Promise<string | null> {
-  assertTauriRuntime();
-  return invoke<string | null>("pick_native_image");
-}
-
-export async function openNativeExternalUrl(rawUrl: string): Promise<void> {
-  assertTauriRuntime();
-  await invoke("open_external_url", { rawUrl: validateExternalHttpsUrl(rawUrl) });
-}
-
-export async function getNativeSettings(): Promise<AppSettings> {
-  assertTauriRuntime();
-  return invoke<AppSettings>("get_settings");
-}
-
-export async function getNativeComfySystemStats(): Promise<NativeComfySystemStats> {
-  assertTauriRuntime();
-  const result: unknown = await invoke("get_comfy_system_stats");
-  return NativeComfySystemStatsSchema.parse(result);
-}
-
-export async function getNativeRuntimeState(): Promise<RuntimeState> {
-  assertTauriRuntime();
-  return invoke<RuntimeState>("get_runtime_state");
-}
-
-export async function testNativeRuntimeConnection(): Promise<RuntimeState> {
-  assertTauriRuntime();
-  return invoke<RuntimeState>("test_runtime_connection");
-}
-
-export async function startNativeRuntime(): Promise<RuntimeState> {
-  assertTauriRuntime();
-  return invoke<RuntimeState>("start_runtime");
-}
-
-export async function stopNativeRuntime(): Promise<RuntimeState> {
-  assertTauriRuntime();
-  return invoke<RuntimeState>("stop_runtime");
-}
-
-export async function getNativeCreateSupport(): Promise<NativeCreateSupport> {
-  assertTauriRuntime();
-  return invoke<NativeCreateSupport>("get_comfy_create_support");
-}
-
-export async function getNativeCreateData(): Promise<NativeCreateData> {
-  assertTauriRuntime();
-  return invoke<NativeCreateData>("get_native_create_data");
-}
-
-export async function submitNativeGeneration(
-  request: GenerationRequest
-): Promise<GenerationJob[]> {
-  assertTauriRuntime();
-  return invoke<GenerationJob[]>("submit_generation", { request });
-}
-
-export async function cancelNativeGeneration(jobId: string): Promise<boolean> {
-  assertTauriRuntime();
-  return invoke<boolean>("cancel_generation", { jobId });
-}
-
-export async function toggleNativeImageFavorite(
-  id: string
-): Promise<GeneratedImageRecord | null> {
-  assertTauriRuntime();
-  return invoke<GeneratedImageRecord | null>("toggle_native_image_favorite", { id });
-}
-
-export function installNativeCreateBridge(): void {
-  const bridge: NativeCreateBridge = {
-    cancelJob: cancelNativeGeneration,
-    getFileDataUrl: getNativeFileDataUrl,
-    getRuntimeState: getNativeRuntimeState,
-    openPath: openNativePath,
-    pickImage: pickNativeImage,
-    startRuntime: startNativeRuntime,
-    stopRuntime: stopNativeRuntime,
-    submitJob: submitNativeGeneration,
-    testRuntimeConnection: testNativeRuntimeConnection,
-  };
-  const guardedBridge = new Proxy(bridge, {
-    get(target, property, receiver) {
-      if (Reflect.has(target, property)) return Reflect.get(target, property, receiver);
-      if (typeof property !== "string") return undefined;
-      return () =>
-        Promise.reject(
-          new Error(`The native Create slice does not implement window.kirea.${property}.`)
-        );
-    },
-  });
-  Object.defineProperty(window, "kirea", {
-    configurable: true,
-    enumerable: false,
-    value: guardedBridge,
-  });
-}
-
-export async function updateNativeSettings(
-  patch: Partial<AppSettings>
-): Promise<AppSettings> {
-  assertTauriRuntime();
-  return invoke<AppSettings>("update_settings", { patch });
-}
-
-export async function setNativeCivitaiApiKey(apiKey: string): Promise<boolean> {
-  assertTauriRuntime();
-  return invoke<boolean>("set_civitai_api_key", { apiKey });
-}
-
-export async function setNativeHuggingFaceToken(token: string): Promise<boolean> {
-  assertTauriRuntime();
-  return invoke<boolean>("set_huggingface_token", { token });
-}
-
-export async function openNativePath(targetPath: string): Promise<void> {
-  assertTauriRuntime();
-  await invoke("open_path", { targetPath });
+  return parsed.toString();
 }
 
 export async function getNativeFileDataUrl(filePath: string): Promise<string> {
-  assertTauriRuntime();
+  if (!isTauri()) {
+    return window.kirea.getFileDataUrl(filePath);
+  }
   return invoke<string>("get_file_data_url", { filePath });
 }
+
+function subscribeTauriEvent<T>(eventName: string, cb: (payload: T) => void): () => void {
+  let active = true;
+  let unlisten: UnlistenFn | null = null;
+  void listen<T>(eventName, (event) => {
+    if (active) cb(event.payload);
+  }).then((fn) => {
+    if (active) {
+      unlisten = fn;
+    } else {
+      fn();
+    }
+  });
+  return () => {
+    active = false;
+    if (unlisten) {
+      unlisten();
+      unlisten = null;
+    }
+  };
+}
+
+export function installNativeImageStudioBridge(): void {
+  if (!isTauri() || window.__kireaNativeCreateBridgeInstalled) return;
+  window.__kireaNativeCreateBridgeInstalled = true;
+
+  const imageStudioBridge: Partial<KireaDesktopApi> = {
+    // App & Diagnostics
+    getDiagnostics: () => invoke<AppDiagnostics>("get_diagnostics"),
+    exportLogs: () => invoke<string | null>("export_logs"),
+    openPath: (targetPath: string) => invoke<void>("open_path", { targetPath }),
+    openExternalUrl: (rawUrl: string) =>
+      invoke<void>("open_external_url", { rawUrl: validateExternalHttpsUrl(rawUrl) }),
+    pickDirectory: (title?: string) =>
+      invoke<string | null>("pick_directory", { title: title ?? null }),
+    pickImage: () => invoke<string | null>("pick_native_image"),
+    getFileDataUrl: (filePath: string) => invoke<string>("get_file_data_url", { filePath }),
+    getUpdateState: async () => ({ ...DEFAULT_UPDATE_STATE }),
+
+    // Settings
+    getSettings: () => invoke<AppSettings>("get_settings"),
+    updateSettings: (partial: Partial<AppSettings>) =>
+      invoke<AppSettings>("update_settings", { patch: partial }),
+
+    // Hardware & Runtime
+    getHardwareStats: () => invoke<GpuStats>("get_hardware_stats"),
+    getRuntimeState: () => invoke<RuntimeState>("get_runtime_state"),
+    discoverRuntime: () => invoke<RuntimeState>("discover_runtime"),
+    testRuntimeConnection: () => invoke<RuntimeState>("test_runtime_connection"),
+    startRuntime: (mode?: RuntimeMode) =>
+      invoke<RuntimeState>("start_runtime", { mode: mode ?? null }),
+    stopRuntime: () => invoke<RuntimeState>("stop_runtime"),
+    getRuntimeLogs: () => invoke<string[]>("get_runtime_logs"),
+
+    // Models & Recipes
+    scanModels: () => invoke<ModelRecord[]>("scan_models"),
+    listModels: (category?: ModelRecord["category"]) =>
+      invoke<ModelRecord[]>("list_models", { category: category ?? null }),
+    deleteModel: (filePath: string) => invoke<void>("delete_model", { filePath }),
+    updateModelMetadata: (modelId: string, patch: ModelMetadataPatch) =>
+      invoke<ModelRecord>("update_model_metadata", { modelId, patch }),
+    getModelPreview: (modelId: string) =>
+      invoke<string | null>("get_model_preview", { modelId }),
+    importModelPreview: (modelId: string, sourceFilePath?: string) =>
+      invoke<ModelRecord | null>("import_model_preview", {
+        modelId,
+        sourceFilePath: sourceFilePath ?? null,
+      }),
+    getCuratedCatalog: async () => CURATED_MODEL_CATALOG,
+    listLoraRecipes: () => invoke<LoraRecipe[]>("list_lora_recipes"),
+    saveLoraRecipe: (input: LoraRecipeInput) =>
+      invoke<LoraRecipe>("save_lora_recipe", { input }),
+    deleteLoraRecipe: (id: string) => invoke<void>("delete_lora_recipe", { id }),
+
+    // Credentials
+    setCivitaiApiKey: (apiKey: string) =>
+      invoke<{ hasApiKey: boolean }>("set_civitai_api_key", { apiKey }),
+    testCivitaiConnection: () => invoke<CivitaiConnectionTest>("test_civitai_connection"),
+    setHuggingFaceToken: (token: string) =>
+      invoke<{ hasToken: boolean }>("set_huggingface_token", { token }),
+    testHuggingFaceConnection: () =>
+      invoke<HuggingFaceConnectionTest>("test_huggingface_connection"),
+
+    // Workflows & Generation
+    listWorkflows: async () => WORKFLOW_TEMPLATES,
+    getSamplersAndSchedulers: () =>
+      invoke<{ samplers: string[]; schedulers: string[] }>("get_samplers_and_schedulers"),
+    validateJob: (req: GenerationRequest) =>
+      invoke<ValidationIssue[]>("validate_job", { request: req }),
+    submitJob: (req: GenerationRequest) =>
+      invoke<GenerationJob[]>("submit_job", { request: req }),
+    listJobs: () => invoke<GenerationJob[]>("list_jobs"),
+    cancelJob: (jobId: string) => invoke<boolean>("cancel_job", { jobId }),
+    retryJob: (jobId: string) => invoke<GenerationJob[]>("retry_job", { jobId }),
+    deleteJob: (jobId: string) => invoke<boolean>("delete_job", { jobId }),
+    deleteJobs: (jobIds: string[]) => invoke<number>("delete_jobs", { jobIds }),
+
+    // Library, Collections & Prompts
+    listLibraryMedia: (query?: LibraryMediaQuery) =>
+      invoke<LibraryMediaResult>("list_library_media", { query: query ?? null }),
+    listImages: (filters?: LibraryFilters) =>
+      invoke<GeneratedImageRecord[]>("list_images", { filters: filters ?? null }),
+    toggleImageFavorite: (id: string) =>
+      invoke<GeneratedImageRecord | null>("toggle_image_favorite", { id }),
+    updateImageMeta: (
+      id: string,
+      updates: { tags?: string[]; collectionId?: string | null; favorite?: boolean }
+    ) => invoke<void>("update_image_meta", { id, updates }),
+    deleteImage: (id: string) => invoke<void>("delete_image", { id }),
+    exportImage: (id: string, format: OutputFormat, stripMetadata: boolean) =>
+      invoke<string | null>("export_image", { id, format, stripMetadata }),
+    batchDeleteLibraryMedia: (ids: string[]) =>
+      invoke<LibraryBatchDeleteResult>("batch_delete_library_media", { ids }),
+    batchExportLibraryMedia: (ids: string[], destinationDir: string) =>
+      invoke<LibraryBatchExportResult>("batch_export_library_media", {
+        ids,
+        destinationDir,
+      }),
+    batchSetLibraryCollection: (ids: string[], collectionId: string | null) =>
+      invoke<LibraryBatchCollectionResult>("batch_set_library_collection", {
+        ids,
+        collectionId: collectionId ?? null,
+      }),
+    batchSetLibraryFavorite: (ids: string[], favorite: boolean) =>
+      invoke<LibraryBatchFavoriteResult>("batch_set_library_favorite", {
+        ids,
+        favorite,
+      }),
+    listCollections: () => invoke<CollectionRecord[]>("list_collections"),
+    createCollection: (name: string, description?: string) =>
+      invoke<CollectionRecord>("create_collection", {
+        name,
+        description: description ?? null,
+      }),
+    deleteCollection: (id: string) => invoke<void>("delete_collection", { id }),
+    listPrompts: () => invoke<PromptRecord[]>("list_prompts"),
+    savePrompt: (record: Partial<PromptRecord> & { title: string; prompt: string }) =>
+      invoke<PromptRecord>("save_prompt", { record }),
+    deletePrompt: (id: string) => invoke<void>("delete_prompt", { id }),
+
+    // Events
+    onRuntimeChanged: (cb: (state: RuntimeState) => void) =>
+      subscribeTauriEvent<RuntimeState>("runtime-changed", cb),
+    onJobUpdated: (cb: (job: GenerationJob) => void) =>
+      subscribeTauriEvent<GenerationJob>("job-updated", cb),
+    onImageCreated: (cb: (image: GeneratedImageRecord) => void) =>
+      subscribeTauriEvent<GeneratedImageRecord>("image-created", cb),
+  };
+
+  // Explicit error reporting for out-of-scope modules (Video, Pixel, Story, Characters, Cloud Downloaders)
+  void (undefined as unknown as ModelArchitecture);
+
+  window.kirea = new Proxy(imageStudioBridge as KireaDesktopApi, {
+    get(target, property, receiver) {
+      if (Reflect.has(target, property)) {
+        return Reflect.get(target, property, receiver);
+      }
+      const name = String(property);
+      if (name.startsWith("on")) {
+        return () => () => undefined;
+      }
+      return async () => {
+        throw new Error(
+          `window.kirea.${name} is outside the current Tauri Image Studio parity scope.`
+        );
+      };
+    },
+  });
+}
+
+export const installNativeCreateBridge = installNativeImageStudioBridge;

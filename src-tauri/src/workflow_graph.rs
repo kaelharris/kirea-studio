@@ -1,0 +1,2439 @@
+use crate::model_vault::{infer_model_architecture, ModelRecord};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::path::Path;
+
+const ANIMA_DEFAULT_NEGATIVE: &str =
+    "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia";
+const MOSS_DEFAULT_NEGATIVE: &str = "nsfw, worst quality, bad anatomy, watermark, jpeg artifact";
+const REFINER_CREATIVITY_MIN: f64 = 0.2;
+const REFINER_CREATIVITY_MAX: f64 = 0.5;
+const LATENT_UPSCALER_BICUBIC: &str = "latent_bicubic";
+const IMAGE_UPSCALER_LANCZOS: &str = "lanczos";
+const VAE_AUTO: &str = "auto";
+const VAE_EMBEDDED: &str = "embedded";
+
+#[derive(Debug, Clone)]
+pub(crate) struct WorkflowSpec {
+    pub(crate) id: &'static str,
+    pub(crate) version: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) mode: &'static str,
+    pub(crate) output_node_id: &'static str,
+    pub(crate) max_loras: usize,
+    pub(crate) min_dim: u32,
+    pub(crate) max_dim: u32,
+    pub(crate) dim_step: u32,
+    pub(crate) supported_architectures: &'static [&'static str],
+}
+
+pub(crate) const WORKFLOW_SPECS: &[WorkflowSpec] = &[
+    WorkflowSpec {
+        id: "t2i_illustrious_base",
+        version: "1.0.0",
+        name: "Illustrious Text-to-Image",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 10,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 8,
+        supported_architectures: &["illustrious"],
+    },
+    WorkflowSpec {
+        id: "t2i_sdxl_base",
+        version: "1.0.0",
+        name: "SDXL / Illustrious Text-to-Image",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 4,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 8,
+        supported_architectures: &["sdxl", "illustrious", "pony", "unknown"],
+    },
+    WorkflowSpec {
+        id: "t2i_sd15_base",
+        version: "1.0.0",
+        name: "Stable Diffusion 1.5 Text-to-Image",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 4,
+        min_dim: 256,
+        max_dim: 1024,
+        dim_step: 8,
+        supported_architectures: &["sd15", "unknown"],
+    },
+    WorkflowSpec {
+        id: "i2i_illustrious_base",
+        version: "1.0.0",
+        name: "Illustrious Image-to-Image",
+        mode: "img2img",
+        output_node_id: "9",
+        max_loras: 10,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 8,
+        supported_architectures: &["illustrious"],
+    },
+    WorkflowSpec {
+        id: "i2i_sdxl_base",
+        version: "1.0.0",
+        name: "SDXL / Illustrious Image-to-Image",
+        mode: "img2img",
+        output_node_id: "9",
+        max_loras: 4,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 8,
+        supported_architectures: &["sdxl", "illustrious", "pony", "unknown"],
+    },
+    WorkflowSpec {
+        id: "i2i_sd15_base",
+        version: "1.0.0",
+        name: "Stable Diffusion 1.5 Image-to-Image",
+        mode: "img2img",
+        output_node_id: "9",
+        max_loras: 4,
+        min_dim: 256,
+        max_dim: 1024,
+        dim_step: 8,
+        supported_architectures: &["sd15", "unknown"],
+    },
+    WorkflowSpec {
+        id: "t2i_z_image_turbo",
+        version: "1.0.0",
+        name: "Z-Image Turbo (Split UNET + Qwen3 Text Encoder)",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 2,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 16,
+        supported_architectures: &["z_image"],
+    },
+    WorkflowSpec {
+        id: "t2i_moss_image",
+        version: "1.0.0",
+        name: "MOSS-Image (Qwen3.5-9B + FLUX.2 VAE)",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 8,
+        min_dim: 512,
+        max_dim: 2048,
+        dim_step: 16,
+        supported_architectures: &["moss_image"],
+    },
+    WorkflowSpec {
+        id: "t2i_moss_image_turbo",
+        version: "1.0.0",
+        name: "MOSS-Image Turbo (4-Step Distilled)",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 8,
+        min_dim: 512,
+        max_dim: 2048,
+        dim_step: 16,
+        supported_architectures: &["moss_image"],
+    },
+    WorkflowSpec {
+        id: "t2i_moss_image_base",
+        version: "1.0.0",
+        name: "MOSS-Image Base (Text-to-Image)",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 8,
+        min_dim: 512,
+        max_dim: 2048,
+        dim_step: 16,
+        supported_architectures: &["moss_image"],
+    },
+    WorkflowSpec {
+        id: "t2i_moss_image_layout",
+        version: "1.0.0",
+        name: "MOSS-Image Layout-Guided",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 8,
+        min_dim: 512,
+        max_dim: 2048,
+        dim_step: 16,
+        supported_architectures: &["moss_image"],
+    },
+    WorkflowSpec {
+        id: "i2i_moss_image_edit",
+        version: "1.0.0",
+        name: "MOSS-Image Edit",
+        mode: "img2img",
+        output_node_id: "9",
+        max_loras: 2,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 16,
+        supported_architectures: &["moss_image"],
+    },
+    WorkflowSpec {
+        id: "i2i_moss_image_color_control",
+        version: "1.0.0",
+        name: "MOSS-Image Color Region Control",
+        mode: "img2img",
+        output_node_id: "9",
+        max_loras: 2,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 16,
+        supported_architectures: &["moss_image"],
+    },
+    WorkflowSpec {
+        id: "i2i_moss_image_depth_control",
+        version: "1.0.0",
+        name: "MOSS-Image Depth Control",
+        mode: "img2img",
+        output_node_id: "9",
+        max_loras: 2,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 16,
+        supported_architectures: &["moss_image"],
+    },
+    WorkflowSpec {
+        id: "t2i_anima_base",
+        version: "1.0.0",
+        name: "Anima Split-DiT Text-to-Image",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 4,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 16,
+        supported_architectures: &["anima"],
+    },
+    WorkflowSpec {
+        id: "i2i_anima_base",
+        version: "1.0.0",
+        name: "Anima Split-DiT Image-to-Image",
+        mode: "img2img",
+        output_node_id: "9",
+        max_loras: 4,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 16,
+        supported_architectures: &["anima"],
+    },
+    WorkflowSpec {
+        id: "t2i_krea2_base",
+        version: "1.0.0",
+        name: "Krea 2 Text-to-Image",
+        mode: "txt2img",
+        output_node_id: "9",
+        max_loras: 4,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 16,
+        supported_architectures: &["krea2"],
+    },
+    WorkflowSpec {
+        id: "i2i_krea2_base",
+        version: "1.0.0",
+        name: "Krea 2 Image-to-Image",
+        mode: "img2img",
+        output_node_id: "9",
+        max_loras: 4,
+        min_dim: 512,
+        max_dim: 1536,
+        dim_step: 16,
+        supported_architectures: &["krea2"],
+    },
+    WorkflowSpec {
+        id: "upscale_model_v1",
+        version: "1.0.0",
+        name: "4x AI Super-Resolution Upscaler",
+        mode: "upscale",
+        output_node_id: "9",
+        max_loras: 0,
+        min_dim: 64,
+        max_dim: 4096,
+        dim_step: 1,
+        supported_architectures: &["sd15", "sdxl", "illustrious", "pony", "z_image", "unknown"],
+    },
+    WorkflowSpec {
+        id: "upscale_refiner_v1",
+        version: "1.0.0",
+        name: "Alchemy Refiner Upscale",
+        mode: "upscale",
+        output_node_id: "9",
+        max_loras: 2,
+        min_dim: 64,
+        max_dim: 4096,
+        dim_step: 8,
+        supported_architectures: &["sd15", "sdxl", "illustrious", "pony", "unknown"],
+    },
+];
+
+pub(crate) fn get_workflow_spec(id: &str) -> Option<&'static WorkflowSpec> {
+    WORKFLOW_SPECS.iter().find(|spec| spec.id == id)
+}
+
+pub(crate) fn is_moss_workflow(id: &str) -> bool {
+    matches!(
+        id,
+        "t2i_moss_image"
+            | "t2i_moss_image_turbo"
+            | "t2i_moss_image_base"
+            | "t2i_moss_image_layout"
+            | "i2i_moss_image_edit"
+            | "i2i_moss_image_color_control"
+            | "i2i_moss_image_depth_control"
+    )
+}
+
+pub(crate) fn is_anima_workflow(id: &str) -> bool {
+    matches!(id, "t2i_anima_base" | "i2i_anima_base")
+}
+
+pub(crate) fn is_krea2_workflow(id: &str) -> bool {
+    matches!(id, "t2i_krea2_base" | "i2i_krea2_base")
+}
+
+fn uses_diffusion_model_loader(id: &str) -> bool {
+    id == "t2i_z_image_turbo"
+        || is_moss_workflow(id)
+        || is_anima_workflow(id)
+        || is_krea2_workflow(id)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ValidationIssue {
+    pub(crate) field: &'static str,
+    pub(crate) severity: &'static str,
+    pub(crate) message: String,
+}
+
+pub(crate) fn snap_dimension(value: u32, multiple: u32, min: u32, max: u32) -> u32 {
+    let step = multiple.max(1);
+    let safe_min = min.min(max);
+    let safe_max = min.max(max);
+    let clamped = value.clamp(safe_min, safe_max);
+    let snapped = ((clamped as f64 / step as f64).round() as u32).saturating_mul(step);
+    snapped.clamp(safe_min, safe_max)
+}
+
+fn is_latent_upscaler(name: &str) -> bool {
+    name == LATENT_UPSCALER_BICUBIC || name == "latent_bislerp"
+}
+
+fn find_model<'a>(models: &'a [ModelRecord], reference: &str) -> Option<&'a ModelRecord> {
+    let norm = reference.replace('\\', "/").to_ascii_lowercase();
+    models.iter().find(|m| {
+        m.relative_path.replace('\\', "/").to_ascii_lowercase() == norm
+            || m.relative_path.eq_ignore_ascii_case(reference)
+            || m.name.eq_ignore_ascii_case(reference)
+    })
+}
+
+fn resolve_model_relative_path(reference: &str, models: &[ModelRecord]) -> String {
+    find_model(models, reference)
+        .map(|m| m.relative_path.clone())
+        .unwrap_or_else(|| reference.to_string())
+}
+
+fn effective_arch(model: &ModelRecord) -> &str {
+    model
+        .metadata
+        .as_ref()
+        .and_then(|m| m.architecture_override.as_deref())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&model.architecture)
+}
+
+fn resolve_architecture_for<'a>(reference: &'a str, models: &'a [ModelRecord]) -> &'a str {
+    find_model(models, reference)
+        .map(effective_arch)
+        .unwrap_or_else(|| infer_model_architecture(reference))
+}
+
+fn resolve_auto_vae_name(arch: &str, models: &[ModelRecord]) -> Option<String> {
+    let candidates: &[&str] = match arch {
+        "sdxl" | "illustrious" | "pony" => &["sdxl_vae_fp16fix", "sdxl_vae", "sdxl-vae"],
+        "sd15" => &[
+            "vae-ft-mse-840000-ema-pruned",
+            "vae-ft-mse",
+            "kl-f8-anime2",
+            "blessed2",
+        ],
+        "anima" => &["qwen_image_vae"],
+        "z_image" | "flux" | "krea2" => &["ae.safetensors", "ae"],
+        "moss_image" => &["flux2-vae_small", "flux2_vae_small", "flux2-vae"],
+        _ => return None,
+    };
+    let vaes: Vec<&ModelRecord> = models.iter().filter(|m| m.category == "vae").collect();
+    for cand in candidates {
+        if let Some(hit) = vaes.iter().find(|vae| {
+            let base = Path::new(&vae.relative_path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&vae.name)
+                .to_ascii_lowercase();
+            let stem = Path::new(&base)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&base);
+            base == *cand
+                || stem == *cand
+                || base == format!("{cand}.safetensors")
+                || base.contains(cand)
+        }) {
+            return Some(hit.relative_path.clone());
+        }
+    }
+    None
+}
+
+fn resolve_requested_vae(request: &Value, arch: &str, models: &[ModelRecord]) -> Option<String> {
+    let vae = request.get("vae").and_then(Value::as_str)?;
+    if vae.is_empty() || vae == VAE_EMBEDDED {
+        return None;
+    }
+    if vae == VAE_AUTO {
+        return resolve_auto_vae_name(arch, models);
+    }
+    Some(resolve_model_relative_path(vae, models))
+}
+
+fn find_preset_upscaler(preset_id: Option<&str>, models: &[ModelRecord]) -> Option<String> {
+    let file = match preset_id? {
+        "anime_crisp" => "4x-animesharp",
+        "universal_ultrasharp" => "4x-ultrasharp",
+        "smooth_illustration" => "4x_nmkd-siax_200k",
+        _ => return None,
+    };
+    models
+        .iter()
+        .filter(|m| m.category == "upscale")
+        .find(|m| {
+            let base = Path::new(&m.relative_path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&m.name)
+                .to_ascii_lowercase();
+            base.contains(file)
+        })
+        .map(|m| m.relative_path.clone())
+}
+
+fn is_refiner_upscale(request: &Value) -> bool {
+    request.get("workflowId").and_then(Value::as_str) == Some("upscale_refiner_v1")
+        || request
+            .get("upscale")
+            .and_then(|u| u.get("pipeline"))
+            .and_then(Value::as_str)
+            == Some("refiner")
+}
+
+fn resolve_refiner_checkpoint(request: &Value) -> String {
+    request
+        .get("upscale")
+        .and_then(|u| u.get("checkpoint"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            request
+                .get("checkpoint")
+                .and_then(Value::as_str)
+                .map(str::trim)
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn lora_compatible(lora_arch: &str, base_arch: &str) -> (bool, bool) {
+    if lora_arch == "unknown" || base_arch == "unknown" {
+        return (false, false);
+    }
+    if lora_arch == base_arch {
+        return (true, false);
+    }
+    if (lora_arch == "sdxl" && base_arch == "illustrious")
+        || (lora_arch == "illustrious" && base_arch == "sdxl")
+    {
+        return (true, true);
+    }
+    (false, false)
+}
+
+pub(crate) fn validate_generation_request(
+    req: &Value,
+    installed_models: &[ModelRecord],
+) -> Vec<ValidationIssue> {
+    let mut issues = Vec::new();
+    let workflow_id = req
+        .get("workflowId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mode = req.get("mode").and_then(Value::as_str).unwrap_or_default();
+
+    let Some(wf) = get_workflow_spec(workflow_id) else {
+        issues.push(ValidationIssue {
+            field: "workflowId",
+            severity: "error",
+            message: format!("Unknown or unsupported image workflow '{workflow_id}'."),
+        });
+        return issues;
+    };
+
+    if wf.mode != mode {
+        issues.push(ValidationIssue {
+            field: "mode",
+            severity: "error",
+            message: format!(
+                "Workflow '{}' only supports {}, not {}.",
+                wf.name, wf.mode, mode
+            ),
+        });
+    }
+
+    if mode == "upscale" {
+        let input_path = req
+            .get("inputImagePath")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        if input_path.is_empty() {
+            issues.push(ValidationIssue {
+                field: "inputImagePath",
+                severity: "error",
+                message: "Upscale mode requires a selected or uploaded input image.".into(),
+            });
+        }
+        let preset_upscaler = find_preset_upscaler(
+            req.get("upscale")
+                .and_then(|u| u.get("preset"))
+                .and_then(Value::as_str),
+            installed_models,
+        );
+        let upscaler_name = preset_upscaler.unwrap_or_else(|| {
+            req.get("upscale")
+                .and_then(|u| u.get("upscaler"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        });
+        if upscaler_name.is_empty() {
+            issues.push(ValidationIssue {
+                field: "upscale",
+                severity: "error",
+                message: "Please select an upscaler model or Alchemy preset before upscaling."
+                    .into(),
+            });
+        } else if upscaler_name != IMAGE_UPSCALER_LANCZOS
+            && !installed_models.is_empty()
+            && !installed_models.iter().any(|m| {
+                m.category == "upscale"
+                    && (m.relative_path == upscaler_name || m.name == upscaler_name)
+            })
+        {
+            issues.push(ValidationIssue {
+                field: "upscale",
+                severity: "error",
+                message: format!(
+                    "Upscaler model '{upscaler_name}' was not found in scanned upscale_models directories."
+                ),
+            });
+        }
+        if is_refiner_upscale(req) {
+            let ckpt = resolve_refiner_checkpoint(req);
+            if ckpt.is_empty() {
+                issues.push(ValidationIssue {
+                    field: "checkpoint",
+                    severity: "error",
+                    message: "Alchemy Refiner requires a checkpoint for the refining pass.".into(),
+                });
+            } else {
+                let arch = resolve_architecture_for(&ckpt, installed_models);
+                if matches!(arch, "ltx_video" | "anima" | "z_image" | "flux" | "krea2") {
+                    issues.push(ValidationIssue {
+                        field: "checkpoint",
+                        severity: "error",
+                        message: format!(
+                            "'{ckpt}' cannot drive the refiner pass. Choose an SDXL, Illustrious, Pony, or SD 1.5 checkpoint."
+                        ),
+                    });
+                }
+            }
+        }
+        return issues;
+    }
+
+    let prompt = req
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    if prompt.is_empty() {
+        issues.push(ValidationIssue {
+            field: "prompt",
+            severity: "error",
+            message: "Prompt cannot be empty.".into(),
+        });
+    }
+
+    let checkpoint = req
+        .get("checkpoint")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    if checkpoint.is_empty() {
+        issues.push(ValidationIssue {
+            field: "checkpoint",
+            severity: "error",
+            message: "Please select a model before generating.".into(),
+        });
+    } else {
+        let model_rec = find_model(installed_models, checkpoint);
+        let arch = model_rec
+            .map(effective_arch)
+            .unwrap_or_else(|| infer_model_architecture(checkpoint));
+        if arch != "unknown" && !wf.supported_architectures.contains(&arch) {
+            issues.push(ValidationIssue {
+                field: "checkpoint",
+                severity: "error",
+                message: format!(
+                    "Model architecture '{arch}' is incompatible with workflow '{}'.",
+                    wf.name
+                ),
+            });
+        }
+        if !uses_diffusion_model_loader(workflow_id)
+            && model_rec.is_some_and(|m| m.category == "diffusion_model")
+        {
+            issues.push(ValidationIssue {
+                field: "checkpoint",
+                severity: "error",
+                message: format!(
+                    "'{checkpoint}' is a standalone diffusion model; switch to an Anima, MOSS, Krea 2, or Z-Image workflow."
+                ),
+            });
+        }
+        let effective_max_loras = if arch == "illustrious"
+            && (workflow_id == "t2i_sdxl_base" || workflow_id == "i2i_sdxl_base")
+        {
+            10
+        } else {
+            wf.max_loras
+        };
+        let loras = req
+            .get("loras")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        if loras.len() > effective_max_loras {
+            issues.push(ValidationIssue {
+                field: "loras",
+                severity: "error",
+                message: format!(
+                    "Workflow '{}' supports at most {effective_max_loras} LoRAs.",
+                    wf.name
+                ),
+            });
+        }
+        for lora in loras {
+            let lora_name = lora.get("name").and_then(Value::as_str).unwrap_or_default();
+            if let Some(lora_rec) = installed_models.iter().find(|m| {
+                m.category == "lora" && (m.relative_path == lora_name || m.name == lora_name)
+            }) {
+                let (ok, cross) = lora_compatible(effective_arch(lora_rec), arch);
+                if !ok {
+                    issues.push(ValidationIssue {
+                        field: "loras",
+                        severity: "error",
+                        message: format!(
+                            "LoRA '{lora_name}' ({}) is incompatible with {} models.",
+                            effective_arch(lora_rec),
+                            arch
+                        ),
+                    });
+                } else if cross {
+                    issues.push(ValidationIssue {
+                        field: "loras",
+                        severity: "warning",
+                        message: format!(
+                            "LoRA '{lora_name}' is SDXL-family cross-paired with {arch}."
+                        ),
+                    });
+                }
+            } else if !installed_models.is_empty() {
+                issues.push(ValidationIssue {
+                    field: "loras",
+                    severity: "error",
+                    message: format!(
+                        "LoRA '{lora_name}' was not found in scanned model directories."
+                    ),
+                });
+            }
+        }
+    }
+
+    if mode == "img2img" {
+        let input_path = req
+            .get("inputImagePath")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        if input_path.is_empty() {
+            issues.push(ValidationIssue {
+                field: "inputImagePath",
+                severity: "error",
+                message: "Image-to-Image mode requires an uploaded or selected input image.".into(),
+            });
+        }
+    }
+
+    let width = req.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let height = req.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+    if width < wf.min_dim || width > wf.max_dim || height < wf.min_dim || height > wf.max_dim {
+        issues.push(ValidationIssue {
+            field: "dimensions",
+            severity: "error",
+            message: format!(
+                "Dimensions must be between {}px and {}px for this workflow.",
+                wf.min_dim, wf.max_dim
+            ),
+        });
+    }
+
+    issues
+}
+
+struct HiresFixPass<'a> {
+    spec: &'a WorkflowSpec,
+    request: &'a Value,
+    resolved_seed: i64,
+    base_width: u32,
+    base_height: u32,
+    model_ref: Value,
+    positive_ref: Value,
+    negative_ref: Value,
+    vae_ref: Value,
+    supports_upscale_model: bool,
+}
+
+fn attach_hires_fix_pass(graph: &mut Map<String, Value>, ctx: HiresFixPass<'_>) {
+    let HiresFixPass {
+        spec,
+        request,
+        resolved_seed,
+        base_width,
+        base_height,
+        model_ref,
+        positive_ref,
+        negative_ref,
+        vae_ref,
+        supports_upscale_model,
+    } = ctx;
+    let Some(hires) = request.get("hiresFix") else {
+        return;
+    };
+    if hires.get("enabled").and_then(Value::as_bool) != Some(true) {
+        return;
+    }
+
+    let scale = hires
+        .get("scale")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.5)
+        .clamp(1.1, 2.5);
+    let hires_width = snap_dimension(
+        (f64::from(base_width) * scale).round() as u32,
+        spec.dim_step,
+        spec.min_dim,
+        4096,
+    );
+    let hires_height = snap_dimension(
+        (f64::from(base_height) * scale).round() as u32,
+        spec.dim_step,
+        spec.min_dim,
+        4096,
+    );
+    let upscaler = hires
+        .get("upscaler")
+        .and_then(Value::as_str)
+        .unwrap_or("latent_bislerp");
+    let refiner_pipeline = hires.get("pipeline").and_then(Value::as_str) == Some("refiner")
+        && !is_latent_upscaler(upscaler)
+        && supports_upscale_model;
+    let creativity = hires
+        .get("creativity")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.35)
+        .clamp(REFINER_CREATIVITY_MIN, REFINER_CREATIVITY_MAX);
+    let denoise = if refiner_pipeline {
+        creativity
+    } else {
+        hires
+            .get("denoise")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.42)
+            .clamp(0.05, 0.95)
+    };
+    let steps = hires
+        .get("steps")
+        .and_then(Value::as_u64)
+        .unwrap_or(14)
+        .clamp(1, 60);
+
+    let upscaled_latent_ref = if is_latent_upscaler(upscaler) || !supports_upscale_model {
+        let method = if upscaler == LATENT_UPSCALER_BICUBIC {
+            "bicubic"
+        } else {
+            "bislerp"
+        };
+        graph.insert(
+            "90".into(),
+            json!({
+                "class_type": "LatentUpscale",
+                "inputs": {
+                    "samples": ["3", 0],
+                    "upscale_method": method,
+                    "width": hires_width,
+                    "height": hires_height,
+                    "crop": "disabled"
+                },
+                "_meta": { "title": "Hires Latent Upscale" }
+            }),
+        );
+        json!(["90", 0])
+    } else {
+        graph.insert(
+            "91".into(),
+            json!({
+                "class_type": "VAEDecode",
+                "inputs": { "samples": ["3", 0], "vae": vae_ref },
+                "_meta": { "title": "Hires Intermediate Decode" }
+            }),
+        );
+        graph.insert(
+            "92".into(),
+            json!({
+                "class_type": "UpscaleModelLoader",
+                "inputs": { "model_name": upscaler },
+                "_meta": { "title": "Hires Load Upscale Model" }
+            }),
+        );
+        graph.insert(
+            "93".into(),
+            json!({
+                "class_type": "ImageUpscaleWithModel",
+                "inputs": { "upscale_model": ["92", 0], "image": ["91", 0] },
+                "_meta": { "title": "Hires AI Upscale" }
+            }),
+        );
+        graph.insert(
+            "94".into(),
+            json!({
+                "class_type": "ImageScale",
+                "inputs": {
+                    "image": ["93", 0],
+                    "upscale_method": "lanczos",
+                    "width": hires_width,
+                    "height": hires_height,
+                    "crop": "disabled"
+                },
+                "_meta": { "title": "Hires Target Resize" }
+            }),
+        );
+        graph.insert(
+            "95".into(),
+            json!({
+                "class_type": "VAEEncode",
+                "inputs": { "pixels": ["94", 0], "vae": vae_ref },
+                "_meta": { "title": "Hires VAE Encode" }
+            }),
+        );
+        json!(["95", 0])
+    };
+
+    let sampler = if refiner_pipeline {
+        json!("dpmpp_2m_sde")
+    } else {
+        request["sampler"].clone()
+    };
+    let scheduler = if refiner_pipeline {
+        json!("karras")
+    } else {
+        request["scheduler"].clone()
+    };
+
+    graph.insert(
+        "96".into(),
+        json!({
+            "class_type": "KSampler",
+            "inputs": {
+                "seed": resolved_seed,
+                "steps": steps,
+                "cfg": request["cfg"],
+                "sampler_name": sampler,
+                "scheduler": scheduler,
+                "denoise": denoise,
+                "model": model_ref,
+                "positive": positive_ref,
+                "negative": negative_ref,
+                "latent_image": upscaled_latent_ref
+            },
+            "_meta": { "title": "Hires Pass 2 KSampler" }
+        }),
+    );
+
+    if let Some(node8) = graph.get_mut("8").and_then(Value::as_object_mut) {
+        if let Some(inputs) = node8.get_mut("inputs").and_then(Value::as_object_mut) {
+            inputs.insert("samples".into(), json!(["96", 0]));
+        }
+    }
+}
+
+fn has_outpaint_padding(request: &Value) -> bool {
+    let Some(pad) = request.get("outpaintPadding") else {
+        return false;
+    };
+    ["top", "bottom", "left", "right"]
+        .iter()
+        .any(|k| pad.get(*k).and_then(Value::as_u64).unwrap_or(0) > 0)
+}
+
+pub(crate) fn build_comfy_prompt_graph(
+    request: &Value,
+    uploaded_input: Option<&str>,
+    uploaded_mask: Option<&str>,
+    available_models: &[ModelRecord],
+    filename_prefix: &str,
+    resolved_seed: i64,
+    supports_upscale_model: bool,
+) -> Result<(WorkflowSpec, Value), String> {
+    let workflow_id = request
+        .get("workflowId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "Missing workflowId.".to_string())?;
+    let spec = get_workflow_spec(workflow_id)
+        .cloned()
+        .ok_or_else(|| format!("Unknown workflow template: {workflow_id}"))?;
+
+    let req_w = request.get("width").and_then(Value::as_u64).unwrap_or(1024) as u32;
+    let req_h = request
+        .get("height")
+        .and_then(Value::as_u64)
+        .unwrap_or(1024) as u32;
+    let width = snap_dimension(req_w, spec.dim_step, spec.min_dim, spec.max_dim);
+    let height = snap_dimension(req_h, spec.dim_step, spec.min_dim, spec.max_dim);
+    let batch_size = request
+        .get("batchSize")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .clamp(1, 8);
+    let checkpoint = request
+        .get("checkpoint")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let prompt = request
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let negative_prompt = request
+        .get("negativePrompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let loras = request
+        .get("loras")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let denoise = request
+        .get("denoise")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.55)
+        .clamp(0.05, 1.0);
+
+    let mut graph = Map::new();
+
+    if spec.mode == "upscale" {
+        let input_name = uploaded_input.ok_or_else(|| {
+            "Input image must be uploaded to ComfyUI before building upscale graph.".to_string()
+        })?;
+        let preset_upscaler = find_preset_upscaler(
+            request
+                .get("upscale")
+                .and_then(|u| u.get("preset"))
+                .and_then(Value::as_str),
+            available_models,
+        );
+        let target_scale = request
+            .get("upscale")
+            .and_then(|u| u.get("scale"))
+            .and_then(Value::as_f64)
+            .unwrap_or(4.0)
+            .clamp(1.25, 4.0);
+        let upscaler_name = preset_upscaler.unwrap_or_else(|| {
+            request
+                .get("upscale")
+                .and_then(|u| u.get("upscaler"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(IMAGE_UPSCALER_LANCZOS)
+                .to_string()
+        });
+        let use_model_upscaler = supports_upscale_model && upscaler_name != IMAGE_UPSCALER_LANCZOS;
+
+        if is_refiner_upscale(request) {
+            let refiner_ckpt = resolve_refiner_checkpoint(request);
+            if refiner_ckpt.is_empty() {
+                return Err("Alchemy Refiner requires a checkpoint for the refining pass.".into());
+            }
+            let refiner_resolved = resolve_model_relative_path(&refiner_ckpt, available_models);
+            let refiner_arch = resolve_architecture_for(&refiner_ckpt, available_models);
+            let refiner_vae = resolve_requested_vae(request, refiner_arch, available_models);
+            let target_w =
+                (((f64::from(width) * target_scale) / 8.0).round() as u32 * 8).clamp(64, 4096);
+            let target_h =
+                (((f64::from(height) * target_scale) / 8.0).round() as u32 * 8).clamp(64, 4096);
+
+            graph.insert(
+                "11".into(),
+                json!({
+                    "class_type": "LoadImage",
+                    "inputs": { "image": input_name }
+                }),
+            );
+            let mut upscaled_ref = json!(["11", 0]);
+            if use_model_upscaler {
+                graph.insert(
+                    "14".into(),
+                    json!({
+                        "class_type": "UpscaleModelLoader",
+                        "inputs": { "model_name": upscaler_name }
+                    }),
+                );
+                graph.insert(
+                    "15".into(),
+                    json!({
+                        "class_type": "ImageUpscaleWithModel",
+                        "inputs": { "upscale_model": ["14", 0], "image": ["11", 0] }
+                    }),
+                );
+                upscaled_ref = json!(["15", 0]);
+            }
+            graph.insert(
+                "16".into(),
+                json!({
+                    "class_type": "ImageScale",
+                    "inputs": {
+                        "image": upscaled_ref,
+                        "upscale_method": "lanczos",
+                        "width": target_w,
+                        "height": target_h,
+                        "crop": "disabled"
+                    }
+                }),
+            );
+            graph.insert(
+                "4".into(),
+                json!({
+                    "class_type": "CheckpointLoaderSimple",
+                    "inputs": { "ckpt_name": refiner_resolved }
+                }),
+            );
+            let mut model_ref = json!(["4", 0]);
+            let mut clip_ref = json!(["4", 1]);
+            let mut vae_ref = json!(["4", 2]);
+            if let Some(vae_name) = refiner_vae {
+                graph.insert(
+                    "10".into(),
+                    json!({
+                        "class_type": "VAELoader",
+                        "inputs": { "vae_name": vae_name }
+                    }),
+                );
+                vae_ref = json!(["10", 0]);
+            }
+            for (idx, lora) in loras.iter().take(2).enumerate() {
+                let node_id = format!("2{idx}");
+                let lora_name = resolve_model_relative_path(
+                    lora["name"].as_str().unwrap_or_default(),
+                    available_models,
+                );
+                graph.insert(
+                    node_id.clone(),
+                    json!({
+                        "class_type": "LoraLoader",
+                        "inputs": {
+                            "lora_name": lora_name,
+                            "strength_model": lora["strengthModel"].as_f64().unwrap_or(0.85),
+                            "strength_clip": lora["strengthClip"].as_f64().unwrap_or(0.85),
+                            "model": model_ref,
+                            "clip": clip_ref
+                        }
+                    }),
+                );
+                model_ref = json!([node_id, 0]);
+                clip_ref = json!([node_id, 1]);
+            }
+            graph.insert(
+                "6".into(),
+                json!({
+                    "class_type": "CLIPTextEncode",
+                    "inputs": { "text": prompt, "clip": clip_ref }
+                }),
+            );
+            graph.insert(
+                "7".into(),
+                json!({
+                    "class_type": "CLIPTextEncode",
+                    "inputs": { "text": negative_prompt, "clip": clip_ref }
+                }),
+            );
+            graph.insert(
+                "17".into(),
+                json!({
+                    "class_type": "VAEEncode",
+                    "inputs": { "pixels": ["16", 0], "vae": vae_ref }
+                }),
+            );
+            let refiner_steps = request
+                .get("upscale")
+                .and_then(|u| u.get("steps"))
+                .and_then(Value::as_u64)
+                .unwrap_or(20)
+                .clamp(4, 60);
+            let creativity = request
+                .get("upscale")
+                .and_then(|u| u.get("creativity"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.35)
+                .clamp(REFINER_CREATIVITY_MIN, REFINER_CREATIVITY_MAX);
+            graph.insert(
+                "18".into(),
+                json!({
+                    "class_type": "KSampler",
+                    "inputs": {
+                        "seed": resolved_seed,
+                        "steps": refiner_steps,
+                        "cfg": request["cfg"],
+                        "sampler_name": "dpmpp_2m_sde",
+                        "scheduler": "karras",
+                        "denoise": creativity,
+                        "model": model_ref,
+                        "positive": ["6", 0],
+                        "negative": ["7", 0],
+                        "latent_image": ["17", 0]
+                    }
+                }),
+            );
+            graph.insert(
+                "8".into(),
+                json!({
+                    "class_type": "VAEDecode",
+                    "inputs": { "samples": ["18", 0], "vae": vae_ref }
+                }),
+            );
+            graph.insert(
+                "9".into(),
+                json!({
+                    "class_type": "SaveImage",
+                    "inputs": { "filename_prefix": filename_prefix, "images": ["8", 0] }
+                }),
+            );
+            return Ok((spec, Value::Object(graph)));
+        }
+
+        graph.insert(
+            "11".into(),
+            json!({
+                "class_type": "LoadImage",
+                "inputs": { "image": input_name }
+            }),
+        );
+        let mut final_ref = json!(["11", 0]);
+        if use_model_upscaler {
+            graph.insert(
+                "14".into(),
+                json!({
+                    "class_type": "UpscaleModelLoader",
+                    "inputs": { "model_name": upscaler_name }
+                }),
+            );
+            graph.insert(
+                "15".into(),
+                json!({
+                    "class_type": "ImageUpscaleWithModel",
+                    "inputs": { "upscale_model": ["14", 0], "image": ["11", 0] }
+                }),
+            );
+            final_ref = json!(["15", 0]);
+            let base_name = Path::new(&upscaler_name)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&upscaler_name)
+                .to_ascii_lowercase();
+            let native_factor = if base_name.starts_with("2x") {
+                2.0
+            } else {
+                4.0
+            };
+            let relative_scale = ((target_scale / native_factor) * 10_000.0).round() / 10_000.0;
+            if (relative_scale - 1.0).abs() > 0.001 {
+                graph.insert(
+                    "16".into(),
+                    json!({
+                        "class_type": "ImageScaleBy",
+                        "inputs": {
+                            "image": final_ref,
+                            "upscale_method": "lanczos",
+                            "scale_by": relative_scale
+                        }
+                    }),
+                );
+                final_ref = json!(["16", 0]);
+            }
+        } else {
+            let scale_by = (target_scale * 10_000.0).round() / 10_000.0;
+            graph.insert(
+                "16".into(),
+                json!({
+                    "class_type": "ImageScaleBy",
+                    "inputs": {
+                        "image": ["11", 0],
+                        "upscale_method": "lanczos",
+                        "scale_by": scale_by
+                    }
+                }),
+            );
+            final_ref = json!(["16", 0]);
+        }
+        graph.insert(
+            "9".into(),
+            json!({
+                "class_type": "SaveImage",
+                "inputs": { "filename_prefix": filename_prefix, "images": final_ref }
+            }),
+        );
+        return Ok((spec, Value::Object(graph)));
+    }
+
+    if workflow_id == "t2i_z_image_turbo" {
+        let qwen_clip = available_models
+            .iter()
+            .find(|m| {
+                m.category == "text_encoder" && m.name.to_ascii_lowercase().contains("qwen_3_4b")
+            })
+            .map(|m| m.relative_path.clone())
+            .unwrap_or_else(|| "qwen_3_4b.safetensors".into());
+        let ae_vae = resolve_requested_vae(request, "z_image", available_models)
+            .or_else(|| resolve_auto_vae_name("z_image", available_models))
+            .unwrap_or_else(|| "ae.safetensors".into());
+        let unet = resolve_model_relative_path(checkpoint, available_models);
+
+        graph.insert(
+            "28".into(),
+            json!({ "class_type": "UNETLoader", "inputs": { "unet_name": unet, "weight_dtype": "default" } }),
+        );
+        graph.insert(
+            "30".into(),
+            json!({ "class_type": "CLIPLoader", "inputs": { "clip_name": qwen_clip, "type": "lumina2", "device": "default" } }),
+        );
+        graph.insert(
+            "29".into(),
+            json!({ "class_type": "VAELoader", "inputs": { "vae_name": ae_vae } }),
+        );
+        graph.insert(
+            "11".into(),
+            json!({ "class_type": "ModelSamplingAuraFlow", "inputs": { "shift": 3, "model": ["28", 0] } }),
+        );
+        let mut model_out = json!(["11", 0]);
+        let mut clip_out = json!(["30", 0]);
+        for (idx, lora) in loras.iter().take(spec.max_loras).enumerate() {
+            let node_id = format!("5{idx}");
+            let lora_name = resolve_model_relative_path(
+                lora["name"].as_str().unwrap_or_default(),
+                available_models,
+            );
+            graph.insert(
+                node_id.clone(),
+                json!({
+                    "class_type": "LoraLoader",
+                    "inputs": {
+                        "lora_name": lora_name,
+                        "strength_model": lora["strengthModel"].as_f64().unwrap_or(0.85),
+                        "strength_clip": lora["strengthClip"].as_f64().unwrap_or(0.85),
+                        "model": model_out,
+                        "clip": clip_out
+                    }
+                }),
+            );
+            model_out = json!([node_id, 0]);
+            clip_out = json!([node_id, 1]);
+        }
+        graph.insert(
+            "27".into(),
+            json!({ "class_type": "CLIPTextEncode", "inputs": { "text": prompt, "clip": clip_out } }),
+        );
+        graph.insert(
+            "33".into(),
+            json!({ "class_type": "ConditioningZeroOut", "inputs": { "conditioning": ["27", 0] } }),
+        );
+        graph.insert(
+            "13".into(),
+            json!({ "class_type": "EmptySD3LatentImage", "inputs": { "width": width, "height": height, "batch_size": batch_size } }),
+        );
+        graph.insert(
+            "3".into(),
+            json!({
+                "class_type": "KSampler",
+                "inputs": {
+                    "seed": resolved_seed,
+                    "steps": request["steps"],
+                    "cfg": request["cfg"],
+                    "sampler_name": request["sampler"],
+                    "scheduler": request["scheduler"],
+                    "denoise": 1.0,
+                    "model": model_out,
+                    "positive": ["27", 0],
+                    "negative": ["33", 0],
+                    "latent_image": ["13", 0]
+                }
+            }),
+        );
+        graph.insert(
+            "8".into(),
+            json!({ "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["29", 0] } }),
+        );
+        graph.insert(
+            "9".into(),
+            json!({ "class_type": "SaveImage", "inputs": { "filename_prefix": filename_prefix, "images": ["8", 0] } }),
+        );
+        attach_hires_fix_pass(
+            &mut graph,
+            HiresFixPass {
+                spec: &spec,
+                request,
+                resolved_seed,
+                base_width: width,
+                base_height: height,
+                model_ref: model_out,
+                positive_ref: json!(["27", 0]),
+                negative_ref: json!(["33", 0]),
+                vae_ref: json!(["29", 0]),
+                supports_upscale_model,
+            },
+        );
+        return Ok((spec, Value::Object(graph)));
+    }
+
+    if is_moss_workflow(workflow_id) {
+        let qwen_clip = available_models
+            .iter()
+            .find(|m| {
+                let n = m.name.to_ascii_lowercase();
+                m.category == "text_encoder"
+                    && (n.contains("qwen3.5_9b")
+                        || n.contains("qwen3.5-9b")
+                        || n.contains("qwen3_5_9b")
+                        || n.contains("qwen35_9b"))
+            })
+            .map(|m| m.relative_path.clone())
+            .unwrap_or_else(|| "qwen3.5_9b_w4a8_gptq.safetensors".into());
+        let flux2_vae = resolve_requested_vae(request, "moss_image", available_models)
+            .or_else(|| resolve_auto_vae_name("moss_image", available_models))
+            .unwrap_or_else(|| "flux2-vae_small.safetensors".into());
+        let unet = resolve_model_relative_path(checkpoint, available_models);
+
+        graph.insert(
+            "28".into(),
+            json!({ "class_type": "UNETLoader", "inputs": { "unet_name": unet, "weight_dtype": "default" } }),
+        );
+        graph.insert(
+            "30".into(),
+            json!({ "class_type": "CLIPLoader", "inputs": { "clip_name": qwen_clip, "type": "moss_image", "device": "default" } }),
+        );
+        graph.insert(
+            "29".into(),
+            json!({ "class_type": "VAELoader", "inputs": { "vae_name": flux2_vae } }),
+        );
+
+        let mut model_ref = json!(["28", 0]);
+        let clip_ref = json!(["30", 0]);
+        for (idx, lora) in loras.iter().take(spec.max_loras).enumerate() {
+            let node_id = format!("4{idx}");
+            let lora_name = resolve_model_relative_path(
+                lora["name"].as_str().unwrap_or_default(),
+                available_models,
+            );
+            graph.insert(
+                node_id.clone(),
+                json!({
+                    "class_type": "LoraLoaderModelOnly",
+                    "inputs": {
+                        "lora_name": lora_name,
+                        "strength_model": lora["strengthModel"].as_f64().unwrap_or(0.85),
+                        "model": model_ref
+                    }
+                }),
+            );
+            model_ref = json!([node_id, 0]);
+        }
+
+        if spec.mode == "img2img" {
+            let input_name = uploaded_input.ok_or_else(|| {
+                "MOSS-Image edit/control workflows require an input image.".to_string()
+            })?;
+            let is_edit = workflow_id == "i2i_moss_image_edit";
+            graph.insert(
+                "10".into(),
+                json!({ "class_type": "LoadImage", "inputs": { "image": input_name } }),
+            );
+            graph.insert(
+                "11".into(),
+                json!({
+                    "class_type": "ImageScale",
+                    "inputs": {
+                        "image": ["10", 0],
+                        "upscale_method": "lanczos",
+                        "width": width,
+                        "height": height,
+                        "crop": "disabled"
+                    }
+                }),
+            );
+            let adapter_lora = available_models
+                .iter()
+                .find(|m| {
+                    let n = m.name.to_ascii_lowercase();
+                    m.category == "lora"
+                        && if is_edit {
+                            n.contains("moss_image_edit_lora")
+                                || (n.contains("moss") && n.contains("edit"))
+                        } else {
+                            n.contains("moss_image_color_depth_control")
+                                || (n.contains("moss") && n.contains("control"))
+                        }
+                })
+                .map(|m| m.relative_path.clone())
+                .unwrap_or_else(|| {
+                    if is_edit {
+                        "moss_image_edit_lora_rank_64_bf16.safetensors".into()
+                    } else {
+                        "moss_image_color_depth_control.safetensors".into()
+                    }
+                });
+            graph.insert(
+                "45".into(),
+                json!({
+                    "class_type": "LoraLoaderModelOnly",
+                    "inputs": { "lora_name": adapter_lora, "strength_model": 1, "model": model_ref }
+                }),
+            );
+            model_ref = json!(["45", 0]);
+
+            let neg = if negative_prompt.trim().is_empty() {
+                MOSS_DEFAULT_NEGATIVE
+            } else {
+                negative_prompt
+            };
+            if is_edit {
+                graph.insert(
+                    "31".into(),
+                    json!({
+                        "class_type": "SkipLayerGuidanceDiTSimple",
+                        "inputs": {
+                            "model": model_ref,
+                            "double_layers": "",
+                            "single_layers": "22",
+                            "start_percent": 0,
+                            "end_percent": 1
+                        }
+                    }),
+                );
+                graph.insert(
+                    "27".into(),
+                    json!({
+                        "class_type": "TextEncodeMOSSImageEdit",
+                        "inputs": {
+                            "clip": clip_ref,
+                            "prompt": prompt,
+                            "edit_format": "Moss-Image-Edit",
+                            "images.image_0": ["11", 0],
+                            "image_strength": 1,
+                            "vae": ["29", 0]
+                        }
+                    }),
+                );
+                graph.insert(
+                    "33".into(),
+                    json!({
+                        "class_type": "TextEncodeMOSSImageEdit",
+                        "inputs": {
+                            "clip": clip_ref,
+                            "prompt": neg,
+                            "edit_format": "Moss-Image-Edit",
+                            "images.image_0": ["11", 0],
+                            "image_strength": 1,
+                            "vae": ["29", 0]
+                        }
+                    }),
+                );
+                graph.insert(
+                    "13".into(),
+                    json!({ "class_type": "EmptyFlux2LatentImage", "inputs": { "width": width, "height": height, "batch_size": batch_size } }),
+                );
+                graph.insert(
+                    "3".into(),
+                    json!({
+                        "class_type": "KSampler",
+                        "inputs": {
+                            "seed": resolved_seed,
+                            "steps": request["steps"],
+                            "cfg": request["cfg"],
+                            "sampler_name": request["sampler"],
+                            "scheduler": request["scheduler"],
+                            "denoise": 1.0,
+                            "model": ["31", 0],
+                            "positive": ["27", 0],
+                            "negative": ["33", 0],
+                            "latent_image": ["13", 0]
+                        }
+                    }),
+                );
+                graph.insert(
+                    "8".into(),
+                    json!({ "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["29", 0] } }),
+                );
+                graph.insert(
+                    "9".into(),
+                    json!({ "class_type": "SaveImage", "inputs": { "filename_prefix": filename_prefix, "images": ["8", 0] } }),
+                );
+            } else {
+                let is_depth = workflow_id == "i2i_moss_image_depth_control";
+                graph.insert(
+                    "46".into(),
+                    json!({ "class_type": "TemporalScoreRescaling", "inputs": { "model": model_ref, "tsr_k": 0.95, "tsr_sigma": 1 } }),
+                );
+                graph.insert(
+                    "47".into(),
+                    json!({ "class_type": "ModelSamplingAuraFlow", "inputs": { "model": ["46", 0], "shift": 5, "sampling": "flow" } }),
+                );
+                graph.insert(
+                    "31".into(),
+                    json!({
+                        "class_type": "SkipLayerGuidanceDiTSimple",
+                        "inputs": { "model": ["47", 0], "double_layers": "", "single_layers": "24", "start_percent": 0, "end_percent": 1 }
+                    }),
+                );
+                graph.insert(
+                    "27".into(),
+                    json!({ "class_type": "CLIPTextEncode", "inputs": { "text": prompt, "clip": clip_ref } }),
+                );
+                graph.insert(
+                    "33".into(),
+                    json!({ "class_type": "CLIPTextEncode", "inputs": { "text": neg, "clip": clip_ref } }),
+                );
+                let map_key = if is_depth { "depth_map" } else { "color_map" };
+                graph.insert(
+                    "48".into(),
+                    json!({
+                        "class_type": "MOSSImageControl",
+                        "inputs": {
+                            "positive": ["27", 0],
+                            "negative": ["33", 0],
+                            "vae": ["29", 0],
+                            "strength": 1,
+                            "start_percent": 0,
+                            "end_percent": 0.6,
+                            map_key: ["11", 0]
+                        }
+                    }),
+                );
+                graph.insert(
+                    "49".into(),
+                    json!({ "class_type": "EmptyLatentImage", "inputs": { "width": width, "height": height, "batch_size": batch_size } }),
+                );
+                graph.insert(
+                    "50".into(),
+                    json!({ "class_type": "BasicScheduler", "inputs": { "model": ["31", 0], "scheduler": request["scheduler"], "steps": request["steps"], "denoise": 1 } }),
+                );
+                graph.insert(
+                    "51".into(),
+                    json!({ "class_type": "SamplerER_SDE", "inputs": { "solver_type": "ER-SDE", "max_stage": 3, "eta": 1, "s_noise": 1.05 } }),
+                );
+                graph.insert(
+                    "52".into(),
+                    json!({
+                        "class_type": "SamplerCustom",
+                        "inputs": {
+                            "model": ["31", 0],
+                            "add_noise": true,
+                            "noise_seed": resolved_seed,
+                            "cfg": request["cfg"],
+                            "positive": ["48", 0],
+                            "negative": ["48", 1],
+                            "sampler": ["51", 0],
+                            "sigmas": ["50", 0],
+                            "latent_image": ["49", 0]
+                        }
+                    }),
+                );
+                graph.insert(
+                    "3".into(),
+                    json!({ "class_type": "VAEDecode", "inputs": { "samples": ["52", 0], "vae": ["29", 0] } }),
+                );
+                graph.insert(
+                    "9".into(),
+                    json!({ "class_type": "SaveImage", "inputs": { "filename_prefix": filename_prefix, "images": ["3", 0] } }),
+                );
+            }
+            return Ok((spec, Value::Object(graph)));
+        }
+
+        if workflow_id == "t2i_moss_image_turbo" {
+            let has_turbo = loras.iter().any(|l| {
+                let n = l["name"].as_str().unwrap_or_default().to_ascii_lowercase();
+                n.contains("4_step") || n.contains("4step") || n.contains("turbo")
+            });
+            if !has_turbo {
+                let turbo_lora = available_models
+                    .iter()
+                    .find(|m| {
+                        let n = m.name.to_ascii_lowercase();
+                        m.category == "lora"
+                            && n.contains("moss")
+                            && (n.contains("4_step") || n.contains("4step"))
+                    })
+                    .map(|m| m.relative_path.clone())
+                    .unwrap_or_else(|| {
+                        "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors".into()
+                    });
+                graph.insert(
+                    "4_turbo".into(),
+                    json!({
+                        "class_type": "LoraLoaderModelOnly",
+                        "inputs": { "lora_name": turbo_lora, "strength_model": 1.0, "model": model_ref }
+                    }),
+                );
+                model_ref = json!(["4_turbo", 0]);
+            }
+        }
+
+        graph.insert(
+            "31".into(),
+            json!({
+                "class_type": "SkipLayerGuidanceDiTSimple",
+                "inputs": {
+                    "model": model_ref,
+                    "double_layers": "",
+                    "single_layers": "22",
+                    "start_percent": 0,
+                    "end_percent": 0.5
+                }
+            }),
+        );
+        let mut positive_node = "27";
+        let mut positive_text = prompt.to_string();
+        if workflow_id == "t2i_moss_image_layout" {
+            let layout_raw = request
+                .get("layoutJson")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("[]");
+            if layout_raw.starts_with('{') {
+                positive_text = layout_raw.to_string();
+            } else {
+                graph.insert(
+                    "50".into(),
+                    json!({
+                        "class_type": "CreateBoundingBoxes",
+                        "inputs": { "width": width, "height": height, "editor_state": {}, "bboxes": layout_raw }
+                    }),
+                );
+                graph.insert(
+                    "51".into(),
+                    json!({
+                        "class_type": "MOSSImageLayoutPrompt",
+                        "inputs": { "prompt": prompt, "element": ["50", 2], "width": width, "height": height, "character_boxes": "" }
+                    }),
+                );
+                graph.insert(
+                    "52".into(),
+                    json!({ "class_type": "CLIPTextEncode", "inputs": { "text": ["51", 0], "clip": clip_ref } }),
+                );
+                positive_text.clear();
+                positive_node = "52";
+            }
+        }
+        graph.insert(
+            "27".into(),
+            json!({ "class_type": "CLIPTextEncode", "inputs": { "text": positive_text, "clip": clip_ref } }),
+        );
+        let neg = if negative_prompt.trim().is_empty() {
+            MOSS_DEFAULT_NEGATIVE
+        } else {
+            negative_prompt
+        };
+        graph.insert(
+            "33".into(),
+            json!({ "class_type": "CLIPTextEncode", "inputs": { "text": neg, "clip": clip_ref } }),
+        );
+        graph.insert(
+            "13".into(),
+            json!({ "class_type": "EmptyFlux2LatentImage", "inputs": { "width": width, "height": height, "batch_size": batch_size } }),
+        );
+        graph.insert(
+            "3".into(),
+            json!({
+                "class_type": "KSampler",
+                "inputs": {
+                    "seed": resolved_seed,
+                    "steps": request["steps"],
+                    "cfg": request["cfg"],
+                    "sampler_name": request["sampler"],
+                    "scheduler": request["scheduler"],
+                    "denoise": 1.0,
+                    "model": ["31", 0],
+                    "positive": [positive_node, 0],
+                    "negative": ["33", 0],
+                    "latent_image": ["13", 0]
+                }
+            }),
+        );
+        graph.insert(
+            "8".into(),
+            json!({ "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["29", 0] } }),
+        );
+        graph.insert(
+            "9".into(),
+            json!({ "class_type": "SaveImage", "inputs": { "filename_prefix": filename_prefix, "images": ["8", 0] } }),
+        );
+        attach_hires_fix_pass(
+            &mut graph,
+            HiresFixPass {
+                spec: &spec,
+                request,
+                resolved_seed,
+                base_width: width,
+                base_height: height,
+                model_ref: json!(["31", 0]),
+                positive_ref: json!([positive_node, 0]),
+                negative_ref: json!(["33", 0]),
+                vae_ref: json!(["29", 0]),
+                supports_upscale_model,
+            },
+        );
+        return Ok((spec, Value::Object(graph)));
+    }
+
+    if is_anima_workflow(workflow_id) {
+        let qwen_clip = available_models
+            .iter()
+            .find(|m| {
+                m.category == "text_encoder" && m.name.to_ascii_lowercase().contains("qwen_3_06b")
+            })
+            .map(|m| m.relative_path.clone())
+            .unwrap_or_else(|| "qwen_3_06b_base.safetensors".into());
+        let anima_vae = resolve_requested_vae(request, "anima", available_models)
+            .or_else(|| {
+                available_models
+                    .iter()
+                    .find(|m| {
+                        m.category == "vae"
+                            && m.name.to_ascii_lowercase().contains("qwen_image_vae")
+                    })
+                    .map(|m| m.relative_path.clone())
+            })
+            .unwrap_or_else(|| "qwen_image_vae.safetensors".into());
+        let unet = resolve_model_relative_path(checkpoint, available_models);
+
+        graph.insert(
+            "28".into(),
+            json!({ "class_type": "UNETLoader", "inputs": { "unet_name": unet, "weight_dtype": "default" } }),
+        );
+        graph.insert(
+            "30".into(),
+            json!({ "class_type": "CLIPLoader", "inputs": { "clip_name": qwen_clip, "type": "stable_diffusion", "device": "default" } }),
+        );
+        graph.insert(
+            "29".into(),
+            json!({ "class_type": "VAELoader", "inputs": { "vae_name": anima_vae } }),
+        );
+        let mut model_ref = json!(["28", 0]);
+        for (idx, lora) in loras.iter().take(spec.max_loras).enumerate() {
+            let node_id = format!("4{idx}");
+            let lora_name = resolve_model_relative_path(
+                lora["name"].as_str().unwrap_or_default(),
+                available_models,
+            );
+            graph.insert(
+                node_id.clone(),
+                json!({
+                    "class_type": "LoraLoaderModelOnly",
+                    "inputs": {
+                        "lora_name": lora_name,
+                        "strength_model": lora["strengthModel"].as_f64().unwrap_or(0.85),
+                        "model": model_ref
+                    }
+                }),
+            );
+            model_ref = json!([node_id, 0]);
+        }
+        let neg = if negative_prompt.trim().is_empty() {
+            ANIMA_DEFAULT_NEGATIVE
+        } else {
+            negative_prompt
+        };
+        graph.insert(
+            "6".into(),
+            json!({ "class_type": "CLIPTextEncode", "inputs": { "text": prompt, "clip": ["30", 0] } }),
+        );
+        graph.insert(
+            "7".into(),
+            json!({ "class_type": "CLIPTextEncode", "inputs": { "text": neg, "clip": ["30", 0] } }),
+        );
+
+        let (latent_ref, eff_denoise, composite_mask) = build_img2img_or_empty_latent(
+            &mut graph,
+            &spec,
+            request,
+            uploaded_input,
+            uploaded_mask,
+            width,
+            height,
+            batch_size,
+            denoise,
+            json!(["29", 0]),
+        )?;
+        graph.insert(
+            "3".into(),
+            json!({
+                "class_type": "KSampler",
+                "inputs": {
+                    "seed": resolved_seed,
+                    "steps": request["steps"],
+                    "cfg": request["cfg"],
+                    "sampler_name": request["sampler"],
+                    "scheduler": request["scheduler"],
+                    "denoise": eff_denoise,
+                    "model": model_ref,
+                    "positive": ["6", 0],
+                    "negative": ["7", 0],
+                    "latent_image": latent_ref
+                }
+            }),
+        );
+        graph.insert(
+            "8".into(),
+            json!({ "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["29", 0] } }),
+        );
+        let mut out_img = json!(["8", 0]);
+        if let Some(mask_ref) = composite_mask {
+            graph.insert(
+                "16".into(),
+                json!({
+                    "class_type": "ImageCompositeMasked",
+                    "inputs": {
+                        "destination": ["12", 0],
+                        "source": ["8", 0],
+                        "x": 0,
+                        "y": 0,
+                        "resize_source": false,
+                        "mask": mask_ref
+                    }
+                }),
+            );
+            out_img = json!(["16", 0]);
+        }
+        graph.insert(
+            "9".into(),
+            json!({ "class_type": "SaveImage", "inputs": { "filename_prefix": filename_prefix, "images": out_img } }),
+        );
+        attach_hires_fix_pass(
+            &mut graph,
+            HiresFixPass {
+                spec: &spec,
+                request,
+                resolved_seed,
+                base_width: width,
+                base_height: height,
+                model_ref,
+                positive_ref: json!(["6", 0]),
+                negative_ref: json!(["7", 0]),
+                vae_ref: json!(["29", 0]),
+                supports_upscale_model,
+            },
+        );
+        return Ok((spec, Value::Object(graph)));
+    }
+
+    if is_krea2_workflow(workflow_id) {
+        let qwen_clip = available_models
+            .iter()
+            .find(|m| {
+                let n = m.name.to_ascii_lowercase();
+                m.category == "text_encoder"
+                    && (n.contains("qwen3vl_4b") || n.contains("qwen3vl-4b"))
+            })
+            .map(|m| m.relative_path.clone())
+            .unwrap_or_else(|| "qwen3vl_4b_fp8_scaled.safetensors".into());
+        let ae_vae = resolve_requested_vae(request, "krea2", available_models)
+            .or_else(|| {
+                available_models
+                    .iter()
+                    .find(|m| m.category == "vae" && m.name.to_ascii_lowercase().contains("ae"))
+                    .map(|m| m.relative_path.clone())
+            })
+            .unwrap_or_else(|| "ae.safetensors".into());
+        let model_rec = find_model(available_models, checkpoint);
+        let is_diffusion = model_rec.is_some_and(|m| m.category == "diffusion_model");
+        let resolved_model = resolve_model_relative_path(checkpoint, available_models);
+
+        if is_diffusion {
+            graph.insert(
+                "28".into(),
+                json!({ "class_type": "UNETLoader", "inputs": { "unet_name": resolved_model, "weight_dtype": "default" } }),
+            );
+        } else {
+            graph.insert(
+                "28".into(),
+                json!({ "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": resolved_model } }),
+            );
+        }
+        graph.insert(
+            "30".into(),
+            json!({ "class_type": "CLIPLoader", "inputs": { "clip_name": qwen_clip, "type": "krea2", "device": "default" } }),
+        );
+        graph.insert(
+            "29".into(),
+            json!({ "class_type": "VAELoader", "inputs": { "vae_name": ae_vae } }),
+        );
+        let mut model_ref = json!(["28", 0]);
+        let mut clip_ref = json!(["30", 0]);
+        for (idx, lora) in loras.iter().take(spec.max_loras).enumerate() {
+            let node_id = format!("4{idx}");
+            let lora_name = resolve_model_relative_path(
+                lora["name"].as_str().unwrap_or_default(),
+                available_models,
+            );
+            graph.insert(
+                node_id.clone(),
+                json!({
+                    "class_type": "LoraLoader",
+                    "inputs": {
+                        "lora_name": lora_name,
+                        "strength_model": lora["strengthModel"].as_f64().unwrap_or(0.85),
+                        "strength_clip": lora["strengthClip"].as_f64().unwrap_or(0.85),
+                        "model": model_ref,
+                        "clip": clip_ref
+                    }
+                }),
+            );
+            model_ref = json!([node_id, 0]);
+            clip_ref = json!([node_id, 1]);
+        }
+        let neg = if negative_prompt.trim().is_empty() {
+            "worst quality, low quality, blurry"
+        } else {
+            negative_prompt
+        };
+        graph.insert(
+            "6".into(),
+            json!({ "class_type": "CLIPTextEncode", "inputs": { "text": prompt, "clip": clip_ref } }),
+        );
+        graph.insert(
+            "7".into(),
+            json!({ "class_type": "CLIPTextEncode", "inputs": { "text": neg, "clip": clip_ref } }),
+        );
+        let (latent_ref, eff_denoise) = if spec.mode == "img2img" {
+            let input_name = uploaded_input.ok_or_else(|| {
+                "Krea 2 image-to-image workflow requires an input image.".to_string()
+            })?;
+            graph.insert(
+                "10".into(),
+                json!({ "class_type": "LoadImage", "inputs": { "image": input_name } }),
+            );
+            graph.insert(
+                "11".into(),
+                json!({
+                    "class_type": "ImageScale",
+                    "inputs": { "image": ["10", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "center" }
+                }),
+            );
+            graph.insert(
+                "12".into(),
+                json!({ "class_type": "VAEEncode", "inputs": { "pixels": ["11", 0], "vae": ["29", 0] } }),
+            );
+            (json!(["12", 0]), denoise)
+        } else {
+            graph.insert(
+                "5".into(),
+                json!({ "class_type": "EmptySD3LatentImage", "inputs": { "width": width, "height": height, "batch_size": 1 } }),
+            );
+            (json!(["5", 0]), 1.0)
+        };
+        graph.insert(
+            "3".into(),
+            json!({
+                "class_type": "KSampler",
+                "inputs": {
+                    "seed": resolved_seed,
+                    "steps": request["steps"],
+                    "cfg": request["cfg"],
+                    "sampler_name": request["sampler"],
+                    "scheduler": request["scheduler"],
+                    "denoise": eff_denoise,
+                    "model": model_ref,
+                    "positive": ["6", 0],
+                    "negative": ["7", 0],
+                    "latent_image": latent_ref
+                }
+            }),
+        );
+        graph.insert(
+            "8".into(),
+            json!({ "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["29", 0] } }),
+        );
+        graph.insert(
+            "9".into(),
+            json!({ "class_type": "SaveImage", "inputs": { "filename_prefix": filename_prefix, "images": ["8", 0] } }),
+        );
+        attach_hires_fix_pass(
+            &mut graph,
+            HiresFixPass {
+                spec: &spec,
+                request,
+                resolved_seed,
+                base_width: width,
+                base_height: height,
+                model_ref,
+                positive_ref: json!(["6", 0]),
+                negative_ref: json!(["7", 0]),
+                vae_ref: json!(["29", 0]),
+                supports_upscale_model,
+            },
+        );
+        return Ok((spec, Value::Object(graph)));
+    }
+
+    // Standard CheckpointLoaderSimple pipelines (SDXL / Illustrious / SD 1.5, txt2img & img2img)
+    let resolved_ckpt = resolve_model_relative_path(checkpoint, available_models);
+    graph.insert(
+        "4".into(),
+        json!({ "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": resolved_ckpt } }),
+    );
+    let mut model_ref = json!(["4", 0]);
+    let mut clip_ref = json!(["4", 1]);
+    let mut vae_ref = json!(["4", 2]);
+
+    let base_arch = resolve_architecture_for(checkpoint, available_models);
+    if let Some(vae_name) = resolve_requested_vae(request, base_arch, available_models) {
+        graph.insert(
+            "10".into(),
+            json!({ "class_type": "VAELoader", "inputs": { "vae_name": vae_name } }),
+        );
+        vae_ref = json!(["10", 0]);
+    }
+
+    let effective_max_loras = if workflow_id == "t2i_illustrious_base"
+        || workflow_id == "i2i_illustrious_base"
+        || (base_arch == "illustrious"
+            && (workflow_id == "t2i_sdxl_base" || workflow_id == "i2i_sdxl_base"))
+    {
+        10
+    } else {
+        spec.max_loras
+    };
+
+    for (idx, lora) in loras.iter().take(effective_max_loras).enumerate() {
+        let node_id = format!("2{idx}");
+        let lora_name = resolve_model_relative_path(
+            lora["name"].as_str().unwrap_or_default(),
+            available_models,
+        );
+        graph.insert(
+            node_id.clone(),
+            json!({
+                "class_type": "LoraLoader",
+                "inputs": {
+                    "lora_name": lora_name,
+                    "strength_model": lora["strengthModel"].as_f64().unwrap_or(0.85),
+                    "strength_clip": lora["strengthClip"].as_f64().unwrap_or(0.85),
+                    "model": model_ref,
+                    "clip": clip_ref
+                }
+            }),
+        );
+        model_ref = json!([node_id, 0]);
+        clip_ref = json!([node_id, 1]);
+    }
+
+    graph.insert(
+        "6".into(),
+        json!({ "class_type": "CLIPTextEncode", "inputs": { "text": prompt, "clip": clip_ref } }),
+    );
+    graph.insert(
+        "7".into(),
+        json!({ "class_type": "CLIPTextEncode", "inputs": { "text": negative_prompt, "clip": clip_ref } }),
+    );
+
+    let (latent_ref, eff_denoise, composite_mask) = build_img2img_or_empty_latent(
+        &mut graph,
+        &spec,
+        request,
+        uploaded_input,
+        uploaded_mask,
+        width,
+        height,
+        batch_size,
+        denoise,
+        vae_ref.clone(),
+    )?;
+
+    graph.insert(
+        "3".into(),
+        json!({
+            "class_type": "KSampler",
+            "inputs": {
+                "seed": resolved_seed,
+                "steps": request["steps"],
+                "cfg": request["cfg"],
+                "sampler_name": request["sampler"],
+                "scheduler": request["scheduler"],
+                "denoise": eff_denoise,
+                "model": model_ref,
+                "positive": ["6", 0],
+                "negative": ["7", 0],
+                "latent_image": latent_ref
+            }
+        }),
+    );
+    graph.insert(
+        "8".into(),
+        json!({ "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": vae_ref } }),
+    );
+    let mut output_ref = json!(["8", 0]);
+    if let Some(mask_ref) = composite_mask {
+        graph.insert(
+            "16".into(),
+            json!({
+                "class_type": "ImageCompositeMasked",
+                "inputs": {
+                    "destination": ["12", 0],
+                    "source": ["8", 0],
+                    "x": 0,
+                    "y": 0,
+                    "resize_source": false,
+                    "mask": mask_ref
+                }
+            }),
+        );
+        output_ref = json!(["16", 0]);
+    }
+    graph.insert(
+        "9".into(),
+        json!({
+            "class_type": "SaveImage",
+            "inputs": { "filename_prefix": filename_prefix, "images": output_ref }
+        }),
+    );
+
+    attach_hires_fix_pass(
+        &mut graph,
+        HiresFixPass {
+            spec: &spec,
+            request,
+            resolved_seed,
+            base_width: width,
+            base_height: height,
+            model_ref,
+            positive_ref: json!(["6", 0]),
+            negative_ref: json!(["7", 0]),
+            vae_ref,
+            supports_upscale_model,
+        },
+    );
+
+    Ok((spec, Value::Object(graph)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_img2img_or_empty_latent(
+    graph: &mut Map<String, Value>,
+    spec: &WorkflowSpec,
+    request: &Value,
+    uploaded_input: Option<&str>,
+    uploaded_mask: Option<&str>,
+    width: u32,
+    height: u32,
+    batch_size: u64,
+    denoise: f64,
+    vae_ref: Value,
+) -> Result<(Value, f64, Option<Value>), String> {
+    if spec.mode != "img2img" {
+        graph.insert(
+            "5".into(),
+            json!({
+                "class_type": "EmptyLatentImage",
+                "inputs": { "width": width, "height": height, "batch_size": batch_size }
+            }),
+        );
+        return Ok((json!(["5", 0]), 1.0, None));
+    }
+
+    let input_name = uploaded_input.ok_or_else(|| {
+        "Input image must be uploaded to ComfyUI before building img2img graph.".to_string()
+    })?;
+    graph.insert(
+        "11".into(),
+        json!({ "class_type": "LoadImage", "inputs": { "image": input_name } }),
+    );
+
+    if let Some(mask_name) = uploaded_mask {
+        let grow_mask = request
+            .get("maskGrowBy")
+            .and_then(Value::as_u64)
+            .unwrap_or(6);
+        graph.insert(
+            "12".into(),
+            json!({
+                "class_type": "ImageScale",
+                "inputs": { "image": ["11", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "center" }
+            }),
+        );
+        graph.insert(
+            "13".into(),
+            json!({ "class_type": "LoadImage", "inputs": { "image": mask_name } }),
+        );
+        graph.insert(
+            "14".into(),
+            json!({
+                "class_type": "ImageScale",
+                "inputs": { "image": ["13", 0], "upscale_method": "nearest-exact", "width": width, "height": height, "crop": "center" }
+            }),
+        );
+        graph.insert(
+            "15".into(),
+            json!({ "class_type": "ImageToMask", "inputs": { "image": ["14", 0], "channel": "red" } }),
+        );
+        graph.insert(
+            "5".into(),
+            json!({
+                "class_type": "VAEEncodeForInpaint",
+                "inputs": { "pixels": ["12", 0], "vae": vae_ref, "mask": ["15", 0], "grow_mask_by": grow_mask }
+            }),
+        );
+        Ok((json!(["5", 0]), denoise, Some(json!(["15", 0]))))
+    } else if has_outpaint_padding(request) {
+        let pad = &request["outpaintPadding"];
+        let pad_left = snap_dimension(pad["left"].as_u64().unwrap_or(0) as u32, 8, 0, 4096);
+        let pad_right = snap_dimension(pad["right"].as_u64().unwrap_or(0) as u32, 8, 0, 4096);
+        let pad_top = snap_dimension(pad["top"].as_u64().unwrap_or(0) as u32, 8, 0, 4096);
+        let pad_bottom = snap_dimension(pad["bottom"].as_u64().unwrap_or(0) as u32, 8, 0, 4096);
+        graph.insert(
+            "12".into(),
+            json!({
+                "class_type": "ImagePadForOutpaint",
+                "inputs": { "image": ["11", 0], "left": pad_left, "top": pad_top, "right": pad_right, "bottom": pad_bottom, "feathering": 40 }
+            }),
+        );
+        graph.insert(
+            "5".into(),
+            json!({
+                "class_type": "VAEEncodeForInpaint",
+                "inputs": { "pixels": ["12", 0], "vae": vae_ref, "mask": ["12", 1], "grow_mask_by": 6 }
+            }),
+        );
+        Ok((json!(["5", 0]), denoise, Some(json!(["12", 1]))))
+    } else {
+        graph.insert(
+            "12".into(),
+            json!({
+                "class_type": "ImageScale",
+                "inputs": { "image": ["11", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "center" }
+            }),
+        );
+        graph.insert(
+            "5".into(),
+            json!({ "class_type": "VAEEncode", "inputs": { "pixels": ["12", 0], "vae": vae_ref } }),
+        );
+        Ok((json!(["5", 0]), denoise, None))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_comfy_prompt_graph, validate_generation_request};
+    use crate::model_vault::ModelRecord;
+    use serde_json::json;
+
+    fn sample_model(relative_path: &str, category: &str, arch: &str) -> ModelRecord {
+        ModelRecord {
+            id: "m1".into(),
+            name: relative_path.into(),
+            relative_path: relative_path.into(),
+            file_path: format!("C:\\models\\{relative_path}"),
+            category: category.into(),
+            architecture: arch.into(),
+            size_bytes: 1024,
+            sha256: None,
+            source_root: "C:\\models".into(),
+            is_duplicate: false,
+            duplicate_of: None,
+            is_incomplete: false,
+            compatible_workflows: vec![],
+            license: None,
+            description: None,
+            installed: true,
+            last_seen_at: "2026-12-15T00:00:00Z".into(),
+            metadata: None,
+            discovery: None,
+        }
+    }
+
+    #[test]
+    fn builds_illustrious_with_ten_loras_and_hires_fix() {
+        let loras: Vec<_> = (0..10)
+            .map(|i| json!({ "name": format!("lora_{i}.safetensors"), "strengthModel": 0.7, "strengthClip": 0.7 }))
+            .collect();
+        let req = json!({
+            "workflowId": "t2i_illustrious_base",
+            "mode": "txt2img",
+            "prompt": "anime portrait",
+            "negativePrompt": "blurry",
+            "checkpoint": "illustrious\\Nova.safetensors",
+            "width": 1024,
+            "height": 1024,
+            "steps": 24,
+            "cfg": 6.5,
+            "sampler": "euler",
+            "scheduler": "normal",
+            "seed": 123,
+            "randomSeed": false,
+            "batchCount": 1,
+            "batchSize": 1,
+            "outputFormat": "png",
+            "loras": loras,
+            "hiresFix": { "enabled": true, "upscaler": "latent_bislerp", "scale": 1.5, "steps": 12, "denoise": 0.42 }
+        });
+        let (spec, graph) = build_comfy_prompt_graph(&req, None, None, &[], "kirea", 123, true)
+            .expect("build graph");
+        assert_eq!(spec.output_node_id, "9");
+        assert_eq!(graph["29"]["class_type"], "LoraLoader");
+        assert_eq!(graph["90"]["class_type"], "LatentUpscale");
+        assert_eq!(graph["96"]["class_type"], "KSampler");
+        assert_eq!(graph["8"]["inputs"]["samples"], json!(["96", 0]));
+    }
+
+    #[test]
+    fn builds_inpaint_outpaint_upscale_and_anima_graphs() {
+        let inpaint_req = json!({
+            "workflowId": "i2i_sdxl_base",
+            "mode": "img2img",
+            "prompt": "red scarf",
+            "negativePrompt": "",
+            "checkpoint": "Nova.safetensors",
+            "width": 1024,
+            "height": 1024,
+            "steps": 20,
+            "cfg": 6.0,
+            "sampler": "dpmpp_2m",
+            "scheduler": "karras",
+            "denoise": 0.75,
+            "batchSize": 1,
+            "loras": [],
+            "inputImagePath": "in.png"
+        });
+        let (_, inpaint_graph) = build_comfy_prompt_graph(
+            &inpaint_req,
+            Some("in.png"),
+            Some("mask.png"),
+            &[],
+            "kirea",
+            7,
+            true,
+        )
+        .expect("inpaint graph");
+        assert_eq!(inpaint_graph["5"]["class_type"], "VAEEncodeForInpaint");
+        assert_eq!(inpaint_graph["16"]["class_type"], "ImageCompositeMasked");
+
+        let outpaint_req = json!({
+            "workflowId": "i2i_sdxl_base",
+            "mode": "img2img",
+            "prompt": "extended forest",
+            "negativePrompt": "",
+            "checkpoint": "Nova.safetensors",
+            "width": 1024,
+            "height": 1024,
+            "steps": 20,
+            "cfg": 6.0,
+            "sampler": "dpmpp_2m",
+            "scheduler": "karras",
+            "denoise": 0.85,
+            "batchSize": 1,
+            "loras": [],
+            "inputImagePath": "in.png",
+            "outpaintPadding": { "left": 128, "right": 128, "top": 0, "bottom": 0 }
+        });
+        let (_, outpaint_graph) =
+            build_comfy_prompt_graph(&outpaint_req, Some("in.png"), None, &[], "kirea", 7, true)
+                .expect("outpaint graph");
+        assert_eq!(outpaint_graph["12"]["class_type"], "ImagePadForOutpaint");
+        assert_eq!(outpaint_graph["16"]["class_type"], "ImageCompositeMasked");
+
+        let upscale_req = json!({
+            "workflowId": "upscale_model_v1",
+            "mode": "upscale",
+            "prompt": "",
+            "negativePrompt": "",
+            "checkpoint": "",
+            "width": 512,
+            "height": 512,
+            "steps": 1,
+            "cfg": 1.0,
+            "sampler": "euler",
+            "scheduler": "normal",
+            "batchSize": 1,
+            "loras": [],
+            "inputImagePath": "in.png",
+            "upscale": { "upscaler": "4x-UltraSharp.pth", "scale": 2 }
+        });
+        let (_, upscale_graph) =
+            build_comfy_prompt_graph(&upscale_req, Some("in.png"), None, &[], "kirea", 1, true)
+                .expect("upscale graph");
+        assert_eq!(upscale_graph["14"]["class_type"], "UpscaleModelLoader");
+        assert_eq!(upscale_graph["16"]["class_type"], "ImageScaleBy");
+
+        let models = vec![sample_model(
+            "anima\\2.9V8.safetensors",
+            "diffusion_model",
+            "anima",
+        )];
+        let anima_req = json!({
+            "workflowId": "t2i_anima_base",
+            "mode": "txt2img",
+            "prompt": "test",
+            "negativePrompt": "",
+            "checkpoint": "anima\\2.9V8.safetensors",
+            "width": 1024,
+            "height": 1024,
+            "steps": 30,
+            "cfg": 4.0,
+            "sampler": "euler",
+            "scheduler": "simple",
+            "batchSize": 1,
+            "loras": []
+        });
+        let issues = validate_generation_request(&anima_req, &models);
+        assert!(issues.is_empty(), "{issues:?}");
+        let (_, anima_graph) =
+            build_comfy_prompt_graph(&anima_req, None, None, &models, "kirea", 9, true)
+                .expect("anima graph");
+        assert_eq!(anima_graph["28"]["class_type"], "UNETLoader");
+        assert_eq!(anima_graph["30"]["inputs"]["type"], "stable_diffusion");
+    }
+}

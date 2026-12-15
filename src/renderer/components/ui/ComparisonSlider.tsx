@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eye, SlidersHorizontal, SplitSquareVertical } from "lucide-react";
+import { MediaImage } from "./MediaImage";
 
 interface ComparisonSliderProps {
   beforeSrc: string;
@@ -118,7 +119,7 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = ({
         className="relative w-full h-full max-h-full max-w-full flex items-center justify-center overflow-hidden cursor-ew-resize group"
       >
         {/* Base Layer: After (Upscaled) Image */}
-        <img
+        <MediaImage
           src={afterSrc}
           alt={afterLabel}
           draggable={false}
@@ -133,7 +134,7 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = ({
             WebkitClipPath: `inset(0 ${100 - effectivePosition}% 0 0)`,
           }}
         >
-          <img
+          <MediaImage
             src={beforeSrc}
             alt={beforeLabel}
             draggable={false}

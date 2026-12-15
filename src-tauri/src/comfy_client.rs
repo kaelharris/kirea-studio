@@ -1,10 +1,12 @@
-use reqwest::{redirect::Policy, Client, Url};
+use reqwest::{multipart, redirect::Policy, Client, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::Path;
 use std::time::Duration;
 
 const MAX_SYSTEM_STATS_BYTES: usize = 1024 * 1024;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(4);
+const MAX_OBJECT_INFO_BYTES: usize = 32 * 1024 * 1024;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(6);
 
 #[derive(Clone)]
 pub(crate) struct ComfyApiClient {
@@ -22,7 +24,7 @@ pub(crate) struct ComfySystemStats {
     pub(crate) devices: Vec<ComfyDevice>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ComfyDevice {
     pub(crate) name: String,
@@ -138,6 +140,10 @@ impl ComfyApiClient {
     }
 
     async fn get_json(&self, path: &str) -> Result<Value, String> {
+        self.get_json_limited(path, MAX_SYSTEM_STATS_BYTES).await
+    }
+
+    async fn get_json_limited(&self, path: &str, limit: usize) -> Result<Value, String> {
         let url = self.endpoint(path)?;
         let response = self
             .client
@@ -145,11 +151,55 @@ impl ComfyApiClient {
             .send()
             .await
             .map_err(|error| format!("Could not connect to ComfyUI: {error}"))?;
-        let body = self
-            .read_limited_response(response, MAX_SYSTEM_STATS_BYTES)
-            .await?;
+        let body = self.read_limited_response(response, limit).await?;
         serde_json::from_slice(&body)
             .map_err(|error| format!("ComfyUI returned invalid JSON: {error}"))
+    }
+
+    pub(crate) async fn get_node_types_count(&self) -> Result<u32, String> {
+        let info = self
+            .get_json_limited("/object_info", MAX_OBJECT_INFO_BYTES)
+            .await?;
+        let count = info.as_object().map(|obj| obj.len()).unwrap_or(0);
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
+    pub(crate) async fn has_node(&self, node_class: &str) -> bool {
+        if node_class.is_empty()
+            || node_class.len() > 128
+            || !node_class
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        {
+            return false;
+        }
+        self.get_json_limited(&format!("/object_info/{node_class}"), 2 * 1024 * 1024)
+            .await
+            .ok()
+            .and_then(|v| v.as_object().map(|obj| obj.contains_key(node_class)))
+            .unwrap_or(false)
+    }
+
+    pub(crate) async fn list_models_in_folder(&self, folder: &str) -> Result<Vec<String>, String> {
+        if folder.is_empty()
+            || folder.len() > 64
+            || !folder
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err("Invalid ComfyUI model folder name.".into());
+        }
+        self.get_json(&format!("/models/{folder}"))
+            .await?
+            .as_array()
+            .map(|models| {
+                models
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .ok_or_else(|| format!("ComfyUI returned an invalid '{folder}' list."))
     }
 
     pub(crate) async fn get_samplers_and_schedulers(
@@ -178,18 +228,9 @@ impl ComfyApiClient {
         Ok((read_values("sampler_name"), read_values("scheduler")))
     }
 
+    #[cfg(test)]
     pub(crate) async fn list_checkpoints(&self) -> Result<Vec<String>, String> {
-        self.get_json("/models/checkpoints")
-            .await?
-            .as_array()
-            .map(|models| {
-                models
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .ok_or_else(|| "ComfyUI returned an invalid checkpoint list.".into())
+        self.list_models_in_folder("checkpoints").await
     }
 
     pub(crate) async fn submit_prompt(
@@ -201,6 +242,7 @@ impl ComfyApiClient {
         let response = self
             .client
             .post(url)
+            .timeout(Duration::from_secs(15))
             .json(&serde_json::json!({
                 "prompt": prompt,
                 "client_id": client_id,
@@ -209,11 +251,63 @@ impl ComfyApiClient {
             .send()
             .await
             .map_err(|error| format!("Could not submit ComfyUI prompt: {error}"))?;
-        let body = self
-            .read_limited_response(response, MAX_SYSTEM_STATS_BYTES)
-            .await?;
-        let payload: Value = serde_json::from_slice(&body)
-            .map_err(|error| format!("ComfyUI returned invalid prompt response: {error}"))?;
+        let status = response.status();
+        let body = response
+            .bytes()
+            .await
+            .map_err(|error| format!("Could not read ComfyUI prompt response: {error}"))?;
+        if body.len() > MAX_SYSTEM_STATS_BYTES {
+            return Err("ComfyUI prompt response exceeds 1 MiB.".into());
+        }
+        let payload: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        if !status.is_success() {
+            if let Some(node_errors) = payload.get("node_errors").and_then(Value::as_object) {
+                if !node_errors.is_empty() {
+                    let details = node_errors
+                        .iter()
+                        .map(|(node_id, detail)| {
+                            let class_type = detail
+                                .get("class_type")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Node");
+                            let msgs = detail
+                                .get("errors")
+                                .and_then(Value::as_array)
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|e| {
+                                            e.get("details")
+                                                .or_else(|| e.get("message"))
+                                                .and_then(Value::as_str)
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join("; ")
+                                })
+                                .unwrap_or_default();
+                            format!("{class_type} (#{node_id}): {msgs}")
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" | ");
+                    return Err(format!("ComfyUI validation failed: {details}"));
+                }
+            }
+            if let Some(err_msg) = payload
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(Value::as_str)
+            {
+                return Err(format!("ComfyUI prompt rejected ({status}): {err_msg}"));
+            }
+            return Err(format!("ComfyUI prompt request failed with HTTP {status}."));
+        }
+        if let Some(node_errors) = payload.get("node_errors").and_then(Value::as_object) {
+            if !node_errors.is_empty() {
+                return Err(format!(
+                    "ComfyUI node errors: {}",
+                    serde_json::json!(node_errors)
+                ));
+            }
+        }
         payload
             .get("prompt_id")
             .and_then(Value::as_str)
@@ -226,6 +320,81 @@ impl ComfyApiClient {
             })
             .map(str::to_owned)
             .ok_or_else(|| "ComfyUI response did not contain a valid prompt ID.".into())
+    }
+
+    pub(crate) async fn upload_image_bytes(
+        &self,
+        bytes: Vec<u8>,
+        file_name: &str,
+        mime: &str,
+        overwrite: bool,
+    ) -> Result<String, String> {
+        if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+            return Err("Uploaded image must be between 1 byte and 64 MiB.".into());
+        }
+        let clean_name = Path::new(file_name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or("input.png")
+            .to_string();
+        let part = multipart::Part::bytes(bytes)
+            .file_name(clean_name)
+            .mime_str(mime)
+            .map_err(|error| format!("Invalid image MIME type: {error}"))?;
+        let form = multipart::Form::new()
+            .part("image", part)
+            .text("type", "input")
+            .text("overwrite", if overwrite { "true" } else { "false" });
+        let url = self.endpoint("/upload/image")?;
+        let response = self
+            .client
+            .post(url)
+            .timeout(Duration::from_secs(15))
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|error| format!("Could not upload input image to ComfyUI: {error}"))?;
+        let body = self
+            .read_limited_response(response, MAX_SYSTEM_STATS_BYTES)
+            .await?;
+        let payload: Value = serde_json::from_slice(&body)
+            .map_err(|error| format!("ComfyUI returned invalid upload response: {error}"))?;
+        let name = payload
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "ComfyUI upload response did not return an image name.".to_string())?;
+        let subfolder = payload
+            .get("subfolder")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if subfolder.is_empty() {
+            Ok(name.to_string())
+        } else {
+            Ok(format!("{subfolder}/{name}"))
+        }
+    }
+
+    pub(crate) async fn delete_queue_items(&self, prompt_ids: &[String]) -> Result<(), String> {
+        if prompt_ids.is_empty() {
+            return Ok(());
+        }
+        let url = self.endpoint("/queue")?;
+        let response = self
+            .client
+            .post(url)
+            .json(&serde_json::json!({ "delete": prompt_ids }))
+            .send()
+            .await
+            .map_err(|error| format!("Could not remove ComfyUI queue items: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "ComfyUI /queue delete failed with HTTP {}.",
+                response.status()
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) async fn interrupt_prompt(&self, prompt_id: &str) -> Result<(), String> {
@@ -283,7 +452,7 @@ impl ComfyApiClient {
             || subfolder
                 .split(['/', '\\'])
                 .any(|part| part == "." || part == "..")
-            || output_type != "output"
+            || !matches!(output_type, "output" | "temp")
         {
             return Err("ComfyUI output reference is invalid.".into());
         }

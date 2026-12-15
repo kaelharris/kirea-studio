@@ -788,9 +788,10 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
               )}
               {hasReference && draft.inputImagePath && (
                 <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-surface pl-1 pr-1.5 text-caption font-semibold text-fg">
-                  <img
+                  <MediaImage
                     src={toMediaUrl(draft.inputImagePath)}
                     alt=""
+                    compact
                     className="h-5 w-5 rounded-full object-contain object-center bg-surface-subtle"
                   />
                   Reference · denoise {draft.denoise.toFixed(2)}

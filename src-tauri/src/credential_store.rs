@@ -9,6 +9,11 @@ use zeroize::Zeroizing;
 
 const MAX_DPAPI_PAYLOAD_SIZE: usize = 16 * 1024;
 const MAX_ENVELOPE_SIZE: usize = 32 * 1024;
+const MAX_LOCAL_STATE_SIZE: usize = 1024 * 1024;
+const OSCRYPT_V10_PREFIX: &[u8; 3] = b"v10";
+const OSCRYPT_V10_NONCE_LEN: usize = 12;
+const OSCRYPT_V10_TAG_LEN: usize = 16;
+const OSCRYPT_AES_KEY_LEN: usize = 32;
 static NEXT_TEMP_FILE_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +59,13 @@ impl CredentialKind {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CredentialStatus {
+    Missing,
+    Ok,
+    NeedsReauth(String),
+}
+
 pub struct CredentialStore {
     user_data_dir: PathBuf,
 }
@@ -67,7 +79,14 @@ impl CredentialStore {
         let Some(serialized) = self.read_envelope(kind)? else {
             return Ok(None);
         };
-        decrypt_electron_safe_storage_envelope(&serialized).map(Some)
+        let ciphertext = decode_electron_safe_storage_payload(&serialized)?;
+        if ciphertext.starts_with(OSCRYPT_V10_PREFIX) {
+            let aes_key = self
+                .read_oscrypt_master_key()?
+                .ok_or(CredentialStoreError::DecryptionFailed)?;
+            return decrypt_oscrypt_v10_payload(&ciphertext, aes_key.as_slice()).map(Some);
+        }
+        decrypt_safe_storage_payload(&ciphertext).map(Some)
     }
 
     pub fn has_secret(&self, kind: CredentialKind) -> Result<bool, CredentialStoreError> {
@@ -77,14 +96,79 @@ impl CredentialStore {
         decode_electron_safe_storage_payload(&serialized).map(|_| true)
     }
 
+    /// Checks whether the stored secret exists and can be decrypted without mutating or exposing it.
+    pub fn status(&self, kind: CredentialKind) -> CredentialStatus {
+        match self.get(kind) {
+            Ok(Some(_)) => CredentialStatus::Ok,
+            Ok(None) => CredentialStatus::Missing,
+            Err(error) => CredentialStatus::NeedsReauth(error.to_string()),
+        }
+    }
+
     pub fn set(&self, kind: CredentialKind, plaintext: &str) -> Result<bool, CredentialStoreError> {
         if plaintext.trim().is_empty() {
             self.clear(kind)?;
             return Ok(false);
         }
-        let envelope = encrypt_electron_safe_storage_envelope(plaintext)?;
+        let envelope = match self.read_oscrypt_master_key() {
+            Ok(Some(aes_key)) => encrypt_oscrypt_v10_envelope(plaintext, aes_key.as_slice())?,
+            _ => encrypt_electron_safe_storage_envelope(plaintext)?,
+        };
         self.write_envelope(kind, &envelope)?;
         Ok(true)
+    }
+
+    fn read_oscrypt_master_key(&self) -> Result<Option<Zeroizing<Vec<u8>>>, CredentialStoreError> {
+        let Some(profile_root) = existing_profile_root(&self.user_data_dir)? else {
+            return Ok(None);
+        };
+        let local_state_path = self.user_data_dir.join("Local State");
+        let Some(metadata) = metadata_if_exists(&local_state_path)? else {
+            return Ok(None);
+        };
+        validate_file_metadata(&local_state_path, &metadata)?;
+        validate_contained_path(&profile_root, &local_state_path)?;
+
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.custom_flags(0x0020_0000);
+        }
+        let file = options.open(&local_state_path)?;
+        let metadata = file.metadata()?;
+        validate_file_metadata(&local_state_path, &metadata)?;
+        validate_contained_path(&profile_root, &local_state_path)?;
+
+        let mut contents = Vec::new();
+        file.take((MAX_LOCAL_STATE_SIZE + 1) as u64)
+            .read_to_end(&mut contents)?;
+        if contents.is_empty() || contents.len() > MAX_LOCAL_STATE_SIZE {
+            return Err(CredentialStoreError::InvalidEnvelope);
+        }
+
+        #[derive(Deserialize)]
+        struct LocalState {
+            os_crypt: Option<OsCryptSection>,
+        }
+        #[derive(Deserialize)]
+        struct OsCryptSection {
+            encrypted_key: Option<String>,
+        }
+
+        let local_state: LocalState =
+            serde_json::from_slice(&contents).map_err(|_| CredentialStoreError::InvalidEnvelope)?;
+        let Some(encoded_key) = local_state.os_crypt.and_then(|s| s.encrypted_key) else {
+            return Ok(None);
+        };
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded_key)
+            .map_err(|_| CredentialStoreError::InvalidEnvelope)?;
+        let Some(dpapi_blob) = decoded.strip_prefix(b"DPAPI") else {
+            return Err(CredentialStoreError::InvalidEnvelope);
+        };
+        decrypt_dpapi_raw_bytes(dpapi_blob).map(Some)
     }
 
     pub fn clear(&self, kind: CredentialKind) -> Result<(), CredentialStoreError> {
@@ -286,6 +370,93 @@ fn validate_contained_path(
     Ok(())
 }
 
+pub fn decrypt_oscrypt_v10_payload(
+    encrypted_payload: &[u8],
+    aes_key: &[u8],
+) -> Result<SecretValue, CredentialStoreError> {
+    use aes_gcm::{
+        aead::{Aead, KeyInit},
+        Aes256Gcm, Nonce,
+    };
+
+    let min_len = OSCRYPT_V10_PREFIX.len() + OSCRYPT_V10_NONCE_LEN + OSCRYPT_V10_TAG_LEN;
+    if !encrypted_payload.starts_with(OSCRYPT_V10_PREFIX)
+        || encrypted_payload.len() < min_len
+        || encrypted_payload.len() > MAX_DPAPI_PAYLOAD_SIZE
+        || aes_key.len() != OSCRYPT_AES_KEY_LEN
+    {
+        return Err(CredentialStoreError::DecryptionFailed);
+    }
+
+    let nonce_start = OSCRYPT_V10_PREFIX.len();
+    let ciphertext_start = nonce_start + OSCRYPT_V10_NONCE_LEN;
+    let cipher =
+        Aes256Gcm::new_from_slice(aes_key).map_err(|_| CredentialStoreError::DecryptionFailed)?;
+    let nonce = Nonce::from_slice(&encrypted_payload[nonce_start..ciphertext_start]);
+    let plaintext = Zeroizing::new(
+        cipher
+            .decrypt(nonce, &encrypted_payload[ciphertext_start..])
+            .map_err(|_| CredentialStoreError::DecryptionFailed)?,
+    );
+    let text =
+        std::str::from_utf8(plaintext.as_slice()).map_err(|_| CredentialStoreError::InvalidUtf8)?;
+    Ok(SecretValue(Zeroizing::new(text.to_owned())))
+}
+
+pub fn encrypt_oscrypt_v10_envelope(
+    plaintext: &str,
+    aes_key: &[u8],
+) -> Result<Vec<u8>, CredentialStoreError> {
+    use aes_gcm::{
+        aead::{Aead, AeadCore, KeyInit, OsRng},
+        Aes256Gcm,
+    };
+
+    let plaintext = plaintext.trim();
+    if plaintext.is_empty() || plaintext.len() > MAX_DPAPI_PAYLOAD_SIZE {
+        return Err(CredentialStoreError::InvalidPlaintext);
+    }
+    if aes_key.len() != OSCRYPT_AES_KEY_LEN {
+        return Err(CredentialStoreError::EncryptionFailed);
+    }
+
+    let cipher =
+        Aes256Gcm::new_from_slice(aes_key).map_err(|_| CredentialStoreError::EncryptionFailed)?;
+    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+    let ciphertext = cipher
+        .encrypt(&nonce, plaintext.as_bytes())
+        .map_err(|_| CredentialStoreError::EncryptionFailed)?;
+
+    let mut payload = Vec::with_capacity(OSCRYPT_V10_PREFIX.len() + nonce.len() + ciphertext.len());
+    payload.extend_from_slice(OSCRYPT_V10_PREFIX);
+    payload.extend_from_slice(&nonce);
+    payload.extend_from_slice(&ciphertext);
+
+    let envelope = serde_json::json!({
+        "version": 1,
+        "encrypted": true,
+        "value": base64::engine::general_purpose::STANDARD.encode(payload)
+    });
+    serde_json::to_vec(&envelope).map_err(|_| CredentialStoreError::InvalidEnvelope)
+}
+
+fn decrypt_dpapi_raw_bytes(
+    encrypted_payload: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, CredentialStoreError> {
+    if encrypted_payload.is_empty() || encrypted_payload.len() > MAX_DPAPI_PAYLOAD_SIZE {
+        return Err(CredentialStoreError::InvalidPayload);
+    }
+    #[cfg(windows)]
+    {
+        decrypt_raw_with_current_user_dpapi(encrypted_payload)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = encrypted_payload;
+        Err(CredentialStoreError::UnsupportedPlatform)
+    }
+}
+
 pub fn decrypt_safe_storage_payload(
     encrypted_payload: &[u8],
 ) -> Result<SecretValue, CredentialStoreError> {
@@ -419,9 +590,9 @@ fn protect_with_current_user_dpapi(plaintext: &[u8]) -> Result<Vec<u8>, Credenti
 }
 
 #[cfg(windows)]
-fn decrypt_with_current_user_dpapi(
+fn decrypt_raw_with_current_user_dpapi(
     encrypted_payload: &[u8],
-) -> Result<SecretValue, CredentialStoreError> {
+) -> Result<Zeroizing<Vec<u8>>, CredentialStoreError> {
     use std::{ptr, slice};
     use windows_sys::Win32::Security::Cryptography::{
         CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
@@ -448,9 +619,16 @@ fn decrypt_with_current_user_dpapi(
         return Err(CredentialStoreError::DecryptionFailed);
     }
 
-    let plaintext = unsafe {
+    Ok(unsafe {
         Zeroizing::new(slice::from_raw_parts(output.0.pbData, output.0.cbData as usize).to_vec())
-    };
+    })
+}
+
+#[cfg(windows)]
+fn decrypt_with_current_user_dpapi(
+    encrypted_payload: &[u8],
+) -> Result<SecretValue, CredentialStoreError> {
+    let plaintext = decrypt_raw_with_current_user_dpapi(encrypted_payload)?;
     let text =
         std::str::from_utf8(plaintext.as_slice()).map_err(|_| CredentialStoreError::InvalidUtf8)?;
     Ok(SecretValue(Zeroizing::new(text.to_owned())))
@@ -718,5 +896,75 @@ mod tests {
             decrypt_safe_storage_payload(&vec![0; 16 * 1024 + 1]),
             Err(CredentialStoreError::InvalidPayload)
         ));
+    }
+
+    #[test]
+    fn round_trips_electron_v10_oscrypt_envelope_with_local_state_key() {
+        let profile = TestProfile::create();
+        let raw_aes_key = [0x42_u8; 32];
+        let dpapi_wrapped_key = encrypt_with_current_user_dpapi(&raw_aes_key);
+        let mut encrypted_key = b"DPAPI".to_vec();
+        encrypted_key.extend_from_slice(&dpapi_wrapped_key);
+        let local_state = serde_json::json!({
+            "os_crypt": {
+                "encrypted_key": base64::engine::general_purpose::STANDARD.encode(encrypted_key)
+            }
+        });
+        fs::write(
+            profile.0.join("Local State"),
+            serde_json::to_vec(&local_state).expect("serialize Local State"),
+        )
+        .expect("write Local State");
+
+        let store = CredentialStore::new(profile.0.clone());
+        assert_eq!(
+            store.status(CredentialKind::Civitai),
+            CredentialStatus::Missing
+        );
+
+        assert!(store
+            .set(CredentialKind::Civitai, "synthetic-electron-v10-key")
+            .expect("encrypt and save v10 key"));
+        assert_eq!(store.status(CredentialKind::Civitai), CredentialStatus::Ok);
+
+        let raw_envelope: serde_json::Value = serde_json::from_slice(
+            &fs::read(profile.0.join("secrets").join("civitai.json")).expect("read secret file"),
+        )
+        .expect("parse secret envelope");
+        let payload = base64::engine::general_purpose::STANDARD
+            .decode(raw_envelope["value"].as_str().expect("base64 value"))
+            .expect("decode base64 value");
+        assert!(payload.starts_with(b"v10"));
+
+        let decrypted = store
+            .get(CredentialKind::Civitai)
+            .expect("decrypt v10 key")
+            .expect("secret exists");
+        assert_eq!(decrypted.expose_secret(), "synthetic-electron-v10-key");
+    }
+
+    #[test]
+    fn reports_needs_reauth_without_deleting_unreadable_secret() {
+        let profile = TestProfile::create();
+        let secret_dir = profile.0.join("secrets");
+        fs::create_dir(&secret_dir).expect("create secrets dir");
+        let secret_path = secret_dir.join("civitai.json");
+        let original = serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "encrypted": true,
+            "value": base64::engine::general_purpose::STANDARD.encode(b"v10invalid-ciphertext-payload-1234567890")
+        }))
+        .expect("serialize fixture");
+        fs::write(&secret_path, &original).expect("write fixture");
+
+        let store = CredentialStore::new(profile.0.clone());
+        assert!(matches!(
+            store.status(CredentialKind::Civitai),
+            CredentialStatus::NeedsReauth(_)
+        ));
+        assert_eq!(
+            fs::read(&secret_path).expect("secret file must remain intact"),
+            original
+        );
     }
 }

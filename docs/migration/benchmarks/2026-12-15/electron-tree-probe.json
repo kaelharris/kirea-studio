@@ -1,0 +1,67 @@
+{
+  "measuredAt": "2026-12-15T23:29:10.8737983Z",
+  "rootPid": 899120,
+  "settleSeconds": 20,
+  "processes": [
+    {
+      "Id": 899120,
+      "Name": "electron",
+      "WorkingSetMiB": 176.4,
+      "PrivateMiB": 140.7,
+      "CpuSeconds": 1.06
+    },
+    {
+      "Id": 897044,
+      "Name": "electron",
+      "WorkingSetMiB": 120.9,
+      "PrivateMiB": 145.9,
+      "CpuSeconds": 0.81
+    },
+    {
+      "Id": 893624,
+      "Name": "electron",
+      "WorkingSetMiB": 51.6,
+      "PrivateMiB": 12.0,
+      "CpuSeconds": 0.03
+    },
+    {
+      "Id": 901460,
+      "Name": "electron",
+      "WorkingSetMiB": 131.9,
+      "PrivateMiB": 59.9,
+      "CpuSeconds": 0.34
+    },
+    {
+      "Id": 895516,
+      "Name": "python",
+      "WorkingSetMiB": 4.0,
+      "PrivateMiB": 0.8,
+      "CpuSeconds": 0.03
+    },
+    {
+      "Id": 901860,
+      "Name": "conhost",
+      "WorkingSetMiB": 7.2,
+      "PrivateMiB": 1.2,
+      "CpuSeconds": 0.03
+    },
+    {
+      "Id": 900084,
+      "Name": "python",
+      "WorkingSetMiB": 978.6,
+      "PrivateMiB": 2517.0,
+      "CpuSeconds": 6.58
+    }
+  ],
+  "electronAppOnly": {
+    "count": 4,
+    "workingSetMiB": 480.8,
+    "privateMiB": 358.5
+  },
+  "pythonComfyUi": {
+    "count": 2,
+    "workingSetMiB": 982.6,
+    "privateMiB": 2517.8
+  },
+  "note": "Electron main unconditionally spawns ComfyUI at startup when the configured path is valid (src/main/index.ts runtimeStartupPromise). Python rows are the owned ComfyUI child (venv shim + interpreter), excluded from app-only shell comparison."
+}

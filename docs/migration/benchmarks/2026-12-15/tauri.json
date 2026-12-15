@@ -1,0 +1,477 @@
+{
+  "runtime": "tauri",
+  "measuredAt": "2026-12-15T23:22:49.810Z",
+  "machine": {
+    "os": "Windows 11 Pro 10.0.26200",
+    "cpuLogical": 16,
+    "appData": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop"
+  },
+  "methodology": {
+    "startup": "spawn to CDP Runtime.evaluate confirming document.title=Kirea Studio and #root innerText includes Video Studio; warm OS file cache; remote debugging enabled",
+    "memory": "process tree (root + recursive children) sampled after 15s settle; WorkingSet64 and PrivateMemorySize64 summed",
+    "cpu": "summed TotalProcessorTime delta over 10s divided by 16 logical CPUs",
+    "library": "renderer performance.now around window.kirea.listLibraryMedia and Library UI navigation/search-summary"
+  },
+  "samples": [
+    {
+      "run": 1,
+      "readyMs": 420.5271,
+      "workingSetMiB": 414.03515625,
+      "privateMiB": 229.15234375,
+      "idleCpuPct": 0.26351922358416213,
+      "cpuDeltaSeconds": 0.421875,
+      "cpuElapsed": 10.0057928,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio-tauri-preview": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 151.69999999925494,
+            "count": 631
+          },
+          {
+            "ms": 152.10000000149012,
+            "count": 631
+          },
+          {
+            "ms": 153.10000000149012,
+            "count": 631
+          },
+          {
+            "ms": 154.60000000149012,
+            "count": 631
+          },
+          {
+            "ms": 158.30000000074506,
+            "count": 631
+          }
+        ],
+        "search": [
+          {
+            "ms": 74.5,
+            "count": 1
+          },
+          {
+            "ms": 76.80000000074506,
+            "count": 1
+          },
+          {
+            "ms": 74.40000000223517,
+            "count": 1
+          },
+          {
+            "ms": 68.29999999701977,
+            "count": 1
+          },
+          {
+            "ms": 91.90000000223517,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 69.89999999850988,
+            "count": 3
+          },
+          {
+            "ms": 76.30000000074506,
+            "count": 3
+          },
+          {
+            "ms": 71.30000000074506,
+            "count": 3
+          },
+          {
+            "ms": 76.30000000074506,
+            "count": 3
+          },
+          {
+            "ms": 78,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 487.5,
+        "librarySettledMs": 493.0999999977648,
+        "cards": 631,
+        "filterMs": 376.8999999985099,
+        "filterSettledMs": 477.0999999977648,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 2,
+      "readyMs": 431.03340000000026,
+      "workingSetMiB": 411.82421875,
+      "privateMiB": 230.28125,
+      "idleCpuPct": 0.33160151433351465,
+      "cpuDeltaSeconds": 0.53125,
+      "cpuElapsed": 10.0129594,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio-tauri-preview": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 129.89999999850988,
+            "count": 631
+          },
+          {
+            "ms": 132.09999999776483,
+            "count": 631
+          },
+          {
+            "ms": 135.10000000149012,
+            "count": 631
+          },
+          {
+            "ms": 142.60000000149012,
+            "count": 631
+          },
+          {
+            "ms": 151,
+            "count": 631
+          }
+        ],
+        "search": [
+          {
+            "ms": 97.90000000223517,
+            "count": 1
+          },
+          {
+            "ms": 72.69999999925494,
+            "count": 1
+          },
+          {
+            "ms": 69.39999999850988,
+            "count": 1
+          },
+          {
+            "ms": 68.40000000223517,
+            "count": 1
+          },
+          {
+            "ms": 77.09999999776483,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 73.10000000149012,
+            "count": 3
+          },
+          {
+            "ms": 68.10000000149012,
+            "count": 3
+          },
+          {
+            "ms": 75.19999999925494,
+            "count": 3
+          },
+          {
+            "ms": 77.69999999925494,
+            "count": 3
+          },
+          {
+            "ms": 71,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 530.5,
+        "librarySettledMs": 536.1000000014901,
+        "cards": 631,
+        "filterMs": 410.69999999925494,
+        "filterSettledMs": 524.2999999970198,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 3,
+      "readyMs": 429.96719999999914,
+      "workingSetMiB": 415.71484375,
+      "privateMiB": 228.76171875,
+      "idleCpuPct": 0.24407564962131428,
+      "cpuDeltaSeconds": 0.390625,
+      "cpuElapsed": 10.002662100000002,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio-tauri-preview": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 135.59999999776483,
+            "count": 631
+          },
+          {
+            "ms": 136.09999999776483,
+            "count": 631
+          },
+          {
+            "ms": 136.10000000149012,
+            "count": 631
+          },
+          {
+            "ms": 144.80000000074506,
+            "count": 631
+          },
+          {
+            "ms": 153.60000000149012,
+            "count": 631
+          }
+        ],
+        "search": [
+          {
+            "ms": 81.80000000074506,
+            "count": 1
+          },
+          {
+            "ms": 81.29999999701977,
+            "count": 1
+          },
+          {
+            "ms": 80.60000000149012,
+            "count": 1
+          },
+          {
+            "ms": 78.69999999925494,
+            "count": 1
+          },
+          {
+            "ms": 87.60000000149012,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 83.69999999925494,
+            "count": 3
+          },
+          {
+            "ms": 84.10000000149012,
+            "count": 3
+          },
+          {
+            "ms": 70.09999999776483,
+            "count": 3
+          },
+          {
+            "ms": 71.60000000149012,
+            "count": 3
+          },
+          {
+            "ms": 79.69999999925494,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 531.3999999985099,
+        "librarySettledMs": 540.6999999992549,
+        "cards": 631,
+        "filterMs": 389.20000000298023,
+        "filterSettledMs": 495.1000000014901,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 4,
+      "readyMs": 442.674199999994,
+      "workingSetMiB": 412.1953125,
+      "privateMiB": 228.39453125,
+      "idleCpuPct": 0.30259784587791844,
+      "cpuDeltaSeconds": 0.484375,
+      "cpuElapsed": 10.004511899999997,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio-tauri-preview": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 131.5,
+            "count": 631
+          },
+          {
+            "ms": 139.10000000149012,
+            "count": 631
+          },
+          {
+            "ms": 141.60000000149012,
+            "count": 631
+          },
+          {
+            "ms": 164.09999999776483,
+            "count": 631
+          },
+          {
+            "ms": 167.59999999776483,
+            "count": 631
+          }
+        ],
+        "search": [
+          {
+            "ms": 88.5,
+            "count": 1
+          },
+          {
+            "ms": 80.69999999925494,
+            "count": 1
+          },
+          {
+            "ms": 87.70000000298023,
+            "count": 1
+          },
+          {
+            "ms": 91.89999999850988,
+            "count": 1
+          },
+          {
+            "ms": 83.30000000074506,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 71.80000000074506,
+            "count": 3
+          },
+          {
+            "ms": 74.89999999850988,
+            "count": 3
+          },
+          {
+            "ms": 93.39999999850988,
+            "count": 3
+          },
+          {
+            "ms": 78,
+            "count": 3
+          },
+          {
+            "ms": 73.80000000074506,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 534.4000000022352,
+        "librarySettledMs": 540.8000000007451,
+        "cards": 631,
+        "filterMs": 414.9000000022352,
+        "filterSettledMs": 523.1000000014901,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 5,
+      "readyMs": 403.07399999999325,
+      "workingSetMiB": 416.52734375,
+      "privateMiB": 233.01171875,
+      "idleCpuPct": 0.3514135849792295,
+      "cpuDeltaSeconds": 0.5625,
+      "cpuElapsed": 10.004237599999993,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio-tauri-preview": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 128.59999999776483,
+            "count": 631
+          },
+          {
+            "ms": 129.40000000223517,
+            "count": 631
+          },
+          {
+            "ms": 138.09999999776483,
+            "count": 631
+          },
+          {
+            "ms": 140.89999999850988,
+            "count": 631
+          },
+          {
+            "ms": 155.30000000074506,
+            "count": 631
+          }
+        ],
+        "search": [
+          {
+            "ms": 88.20000000298023,
+            "count": 1
+          },
+          {
+            "ms": 64.79999999701977,
+            "count": 1
+          },
+          {
+            "ms": 69.70000000298023,
+            "count": 1
+          },
+          {
+            "ms": 79.89999999850988,
+            "count": 1
+          },
+          {
+            "ms": 77.19999999925494,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 78,
+            "count": 3
+          },
+          {
+            "ms": 78.30000000074506,
+            "count": 3
+          },
+          {
+            "ms": 86.39999999850988,
+            "count": 3
+          },
+          {
+            "ms": 75,
+            "count": 3
+          },
+          {
+            "ms": 79.90000000223517,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 605.0999999977648,
+        "librarySettledMs": 611.0999999977648,
+        "cards": 631,
+        "filterMs": 403.80000000074506,
+        "filterSettledMs": 514.6999999992549,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    }
+  ]
+}

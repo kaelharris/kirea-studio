@@ -1,4 +1,5 @@
 import React from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { Cpu, Play, Wand2 } from "lucide-react";
 import { Toaster } from "sonner";
 import {
@@ -364,17 +365,27 @@ export const App: React.FC = () => {
           )}
 
           {activePage === "video" && (
-            <VideoStudioPage
-              workflows={workflows}
-              models={models}
-              settings={settings}
-              runtime={runtime}
-              hardware={hardware}
-              jobs={jobs}
-              initialVideoId={libraryFocus?.videoId}
-              onFocusApplied={clearLibraryFocus}
-              onToast={pushToast}
-            />
+            isTauri() ? (
+              <div className="mx-auto max-w-xl my-12 rounded-2xl border border-border bg-surface p-8 text-center space-y-4">
+                <h2 className="text-lg font-bold text-fg">Video Studio</h2>
+                <p className="text-sm text-fg-muted">
+                  Video generation is outside the current Tauri Image Studio milestone. Use Create, Library, Models, Queue, and Settings here, or launch Electron for Video Studio.
+                </p>
+                <Button onClick={() => setActivePage("create")}>Return to Create Studio</Button>
+              </div>
+            ) : (
+              <VideoStudioPage
+                workflows={workflows}
+                models={models}
+                settings={settings}
+                runtime={runtime}
+                hardware={hardware}
+                jobs={jobs}
+                initialVideoId={libraryFocus?.videoId}
+                onFocusApplied={clearLibraryFocus}
+                onToast={pushToast}
+              />
+            )
           )}
 
           {activePage === "library" && (
@@ -419,83 +430,113 @@ export const App: React.FC = () => {
           )}
 
           {activePage === "characters" && (
-            <CharactersPage
-              characters={characters}
-              models={models}
-              recipes={recipes}
-              initialCharacterId={libraryFocus?.characterId}
-              onFocusApplied={clearLibraryFocus}
-              onSaveCharacter={handleSaveCharacter}
-              onDeleteCharacter={handleDeleteCharacter}
-              onPickReference={async (characterId, role) => {
-                const updated = await window.kirea.pickCharacterReference(
-                  characterId,
-                  role
-                );
-                applyCharacterUpdate(updated);
-                return updated;
-              }}
-              onUpdateReference={async (characterId, referenceId, patch) => {
-                const updated = await window.kirea.updateCharacterReference(
-                  characterId,
-                  referenceId,
-                  patch
-                );
-                applyCharacterUpdate(updated);
-                return updated;
-              }}
-              onRemoveReference={async (characterId, referenceId) => {
-                const updated = await window.kirea.removeCharacterReference(
-                  characterId,
-                  referenceId
-                );
-                applyCharacterUpdate(updated);
-                return updated;
-              }}
-              onUseCharacter={handleUseCharacter}
-              onToast={pushToast}
-            />
+            isTauri() ? (
+              <div className="mx-auto max-w-xl my-12 rounded-2xl border border-border bg-surface p-8 text-center space-y-4">
+                <h2 className="text-lg font-bold text-fg">Character Training</h2>
+                <p className="text-sm text-fg-muted">
+                  Character dataset and LoRA training workflows are outside the current Tauri Image Studio milestone.
+                </p>
+                <Button onClick={() => setActivePage("create")}>Return to Create Studio</Button>
+              </div>
+            ) : (
+              <CharactersPage
+                characters={characters}
+                models={models}
+                recipes={recipes}
+                initialCharacterId={libraryFocus?.characterId}
+                onFocusApplied={clearLibraryFocus}
+                onSaveCharacter={handleSaveCharacter}
+                onDeleteCharacter={handleDeleteCharacter}
+                onPickReference={async (characterId, role) => {
+                  const updated = await window.kirea.pickCharacterReference(
+                    characterId,
+                    role
+                  );
+                  applyCharacterUpdate(updated);
+                  return updated;
+                }}
+                onUpdateReference={async (characterId, referenceId, patch) => {
+                  const updated = await window.kirea.updateCharacterReference(
+                    characterId,
+                    referenceId,
+                    patch
+                  );
+                  applyCharacterUpdate(updated);
+                  return updated;
+                }}
+                onRemoveReference={async (characterId, referenceId) => {
+                  const updated = await window.kirea.removeCharacterReference(
+                    characterId,
+                    referenceId
+                  );
+                  applyCharacterUpdate(updated);
+                  return updated;
+                }}
+                onUseCharacter={handleUseCharacter}
+                onToast={pushToast}
+              />
+            )
           )}
 
           {activePage === "stories" && (
-            <StoryStudioPage
-              stories={stories}
-              canvases={canvases}
-              characters={characters}
-              models={models}
-              recipes={recipes}
-              images={images}
-              jobs={jobs}
-              settings={settings}
-              onSaveStory={handleSaveStory}
-              onDeleteStory={handleDeleteStory}
-              onSaveScene={handleSaveStoryScene}
-              onDeleteScene={handleDeleteStoryScene}
-              onReorderScenes={handleReorderStoryScenes}
-              onSelectSceneImage={handleSelectStorySceneImage}
-              onGenerateScene={handleGenerateStoryScene}
-              onGenerateStory={handleGenerateStory}
-              onSaveCanvas={handleSaveCanvas}
-              onDeleteCanvas={handleDeleteCanvas}
-              onSaveCanvasItem={handleSaveCanvasItem}
-              onDeleteCanvasItem={handleDeleteCanvasItem}
-              onReorderCanvasItems={handleReorderCanvasItems}
-              onSyncCanvas={handleSyncCanvas}
-              onExportCanvasPng={handleExportCanvasPng}
-              onExportCanvasPdf={handleExportCanvasPdf}
-              onOpenCanvasExportFolder={handleOpenCanvasExportFolder}
-              onInspectImage={openImageInspector}
-              onToast={pushToast}
-            />
+            isTauri() ? (
+              <div className="mx-auto max-w-xl my-12 rounded-2xl border border-border bg-surface p-8 text-center space-y-4">
+                <h2 className="text-lg font-bold text-fg">Story Studio</h2>
+                <p className="text-sm text-fg-muted">
+                  Story Studio and storyboard canvas workflows are outside the current Tauri Image Studio milestone.
+                </p>
+                <Button onClick={() => setActivePage("create")}>Return to Create Studio</Button>
+              </div>
+            ) : (
+              <StoryStudioPage
+                stories={stories}
+                canvases={canvases}
+                characters={characters}
+                models={models}
+                recipes={recipes}
+                images={images}
+                jobs={jobs}
+                settings={settings}
+                onSaveStory={handleSaveStory}
+                onDeleteStory={handleDeleteStory}
+                onSaveScene={handleSaveStoryScene}
+                onDeleteScene={handleDeleteStoryScene}
+                onReorderScenes={handleReorderStoryScenes}
+                onSelectSceneImage={handleSelectStorySceneImage}
+                onGenerateScene={handleGenerateStoryScene}
+                onGenerateStory={handleGenerateStory}
+                onSaveCanvas={handleSaveCanvas}
+                onDeleteCanvas={handleDeleteCanvas}
+                onSaveCanvasItem={handleSaveCanvasItem}
+                onDeleteCanvasItem={handleDeleteCanvasItem}
+                onReorderCanvasItems={handleReorderCanvasItems}
+                onSyncCanvas={handleSyncCanvas}
+                onExportCanvasPng={handleExportCanvasPng}
+                onExportCanvasPdf={handleExportCanvasPdf}
+                onOpenCanvasExportFolder={handleOpenCanvasExportFolder}
+                onInspectImage={openImageInspector}
+                onToast={pushToast}
+              />
+            )
           )}
 
           {activePage === "pixel" && (
-            <PixelStudioPage
-              initialAssetId={libraryFocus?.pixelAssetId}
-              initialAssetTab={libraryFocus?.pixelAssetTab}
-              onFocusApplied={clearLibraryFocus}
-              onToast={pushToast}
-            />
+            isTauri() ? (
+              <div className="mx-auto max-w-xl my-12 rounded-2xl border border-border bg-surface p-8 text-center space-y-4">
+                <h2 className="text-lg font-bold text-fg">Pixel Studio</h2>
+                <p className="text-sm text-fg-muted">
+                  Pixel Studio is outside the current Tauri Image Studio milestone.
+                </p>
+                <Button onClick={() => setActivePage("create")}>Return to Create Studio</Button>
+              </div>
+            ) : (
+              <PixelStudioPage
+                initialAssetId={libraryFocus?.pixelAssetId}
+                initialAssetTab={libraryFocus?.pixelAssetTab}
+                onFocusApplied={clearLibraryFocus}
+                onToast={pushToast}
+              />
+            )
           )}
 
           {activePage === "models" && (

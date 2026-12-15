@@ -1,23 +1,30 @@
 use comfy_client::{ComfyApiClient, ComfySystemStats};
+use reqwest::{redirect::Policy, Client};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 mod comfy_client;
 pub mod credential_store;
+mod hardware_stats;
+mod image_export;
+mod library_store;
+mod model_vault;
 mod native_generation;
 mod native_runtime;
 mod path_safety;
 pub mod settings_store;
+mod workflow_graph;
 
-use credential_store::{CredentialKind, CredentialStore};
+use credential_store::{CredentialKind, CredentialStatus, CredentialStore};
 use path_safety::{
     canonicalize_approved_path, canonicalize_existing_path, is_reparse_point, PathSafetyError,
 };
@@ -72,7 +79,7 @@ fn open_external_url(app: tauri::AppHandle, raw_url: String) -> Result<(), Strin
         .map_err(|error| format!("Could not open external URL: {error}"))
 }
 
-fn resolve_legacy_user_data_dir() -> Result<PathBuf, String> {
+pub(crate) fn resolve_legacy_user_data_dir() -> Result<PathBuf, String> {
     let roaming_app_data = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .ok_or_else(|| "Windows APPDATA environment variable is unavailable.".to_string())?;
@@ -86,10 +93,11 @@ fn resolve_legacy_user_data_dir() -> Result<PathBuf, String> {
         return Err("The existing Kirea profile is not a directory.".into());
     }
     fs::canonicalize(&profile)
+        .map(crate::path_safety::strip_windows_verbatim_prefix)
         .map_err(|error| format!("Could not resolve the existing Kirea profile: {error}"))
 }
 
-fn settings_context(
+pub(crate) fn settings_context(
     app: &tauri::AppHandle,
 ) -> Result<(SettingsStore, AppSettings, CredentialStore), String> {
     let user_data_dir = resolve_legacy_user_data_dir()?;
@@ -146,24 +154,290 @@ fn update_settings(app: tauri::AppHandle, patch: Value) -> Result<AppSettings, S
     let mut settings = store
         .save(&defaults, &patch)
         .map_err(|error| error.to_string())?;
+    if !settings.output_directory.trim().is_empty() {
+        let _ = fs::create_dir_all(&settings.output_directory);
+    }
     apply_credential_status(&mut settings, &credentials)?;
     Ok(settings)
 }
 
 #[tauri::command]
-fn set_civitai_api_key(api_key: String) -> Result<bool, String> {
-    let credentials = CredentialStore::new(resolve_legacy_user_data_dir()?);
-    credentials
-        .set(CredentialKind::Civitai, &api_key)
-        .map_err(|error| error.to_string())
+async fn get_hardware_stats(app: tauri::AppHandle) -> Result<hardware_stats::GpuStats, String> {
+    let (store, defaults, _) = settings_context(&app)?;
+    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
+    Ok(hardware_stats::detect_hardware_stats(&[
+        settings.output_directory,
+        settings.download_directory,
+        settings.managed_comfy_path,
+        settings.external_comfy_path,
+    ])
+    .await)
 }
 
 #[tauri::command]
-fn set_huggingface_token(token: String) -> Result<bool, String> {
+fn get_diagnostics(
+    app: tauri::AppHandle,
+    process: tauri::State<'_, native_runtime::RuntimeProcess>,
+) -> Result<Value, String> {
+    let (store, defaults, credentials) = settings_context(&app)?;
+    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
+    let user_data_dir = resolve_legacy_user_data_dir()?;
+    let db_path = SettingsStore::legacy_database_path(
+        user_data_dir
+            .parent()
+            .ok_or_else(|| "The Kirea profile has no parent directory.".to_string())?,
+    );
+    let logs_dir = user_data_dir.join("logs");
+    let mut recent_logs = process.logs();
+    if recent_logs.len() > 150 {
+        let start = recent_logs.len() - 150;
+        recent_logs = recent_logs[start..].to_vec();
+    }
+    let cred_note = |kind: CredentialKind| match credentials.status(kind) {
+        CredentialStatus::Ok => "ok",
+        CredentialStatus::Missing => "missing",
+        CredentialStatus::NeedsReauth(_) => "needs_reauth",
+    };
+    Ok(json!({
+        "appVersion": env!("CARGO_PKG_VERSION"),
+        "electronVersion": "Tauri 2 (native)",
+        "chromeVersion": "WebView2",
+        "nodeVersion": "Rust",
+        "userDataPath": user_data_dir.to_string_lossy().into_owned(),
+        "logsPath": logs_dir.to_string_lossy().into_owned(),
+        "dbPath": db_path.to_string_lossy().into_owned(),
+        "outputDirectory": settings.output_directory,
+        "credentialStatus": {
+            "civitai": cred_note(CredentialKind::Civitai),
+            "huggingface": cred_note(CredentialKind::HuggingFace),
+        },
+        "recentLogs": recent_logs
+    }))
+}
+
+#[tauri::command]
+async fn export_logs(
+    app: tauri::AppHandle,
+    process: tauri::State<'_, native_runtime::RuntimeProcess>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let runtime_logs = process.logs();
+    let dialog_app = app.clone();
+    let target = tauri::async_runtime::spawn_blocking(move || {
+        dialog_app
+            .dialog()
+            .file()
+            .set_title("Export Kirea Studio Diagnostics Logs")
+            .set_file_name("kirea-studio-logs.txt")
+            .add_filter("Text Logs", &["txt", "log"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|error| format!("Export logs dialog failed: {error}"))?;
+
+    let Some(selected) = target else {
+        return Ok(None);
+    };
+    let path = selected
+        .into_path()
+        .map_err(|error| format!("Export logs dialog returned an invalid path: {error}"))?;
+    let payload = [
+        format!(
+            "Kirea Studio Tauri Diagnostics Export - {}",
+            env!("CARGO_PKG_VERSION")
+        ),
+        "--- Runtime Logs ---".to_string(),
+        runtime_logs.join("\n"),
+    ]
+    .join("\n");
+    fs::write(&path, payload)
+        .map_err(|error| format!("Could not write diagnostics log: {error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+fn set_civitai_api_key(api_key: String) -> Result<Value, String> {
     let credentials = CredentialStore::new(resolve_legacy_user_data_dir()?);
-    credentials
+    let has_api_key = credentials
+        .set(CredentialKind::Civitai, &api_key)
+        .map_err(|error| error.to_string())?;
+    Ok(json!({ "hasApiKey": has_api_key }))
+}
+
+#[tauri::command]
+fn get_credential_diagnostics() -> Result<Value, String> {
+    let credentials = CredentialStore::new(resolve_legacy_user_data_dir()?);
+    let describe = |kind: CredentialKind| match credentials.status(kind) {
+        CredentialStatus::Ok => json!({ "status": "ok" }),
+        CredentialStatus::Missing => json!({ "status": "missing" }),
+        CredentialStatus::NeedsReauth(reason) => json!({
+            "status": "needs_reauth",
+            "message": reason
+        }),
+    };
+    Ok(json!({
+        "civitai": describe(CredentialKind::Civitai),
+        "huggingface": describe(CredentialKind::HuggingFace),
+    }))
+}
+
+#[tauri::command]
+async fn test_civitai_connection() -> Result<Value, String> {
+    let credentials = CredentialStore::new(resolve_legacy_user_data_dir()?);
+    let api_key = match credentials.get(CredentialKind::Civitai) {
+        Ok(secret) => secret,
+        Err(error) => {
+            return Ok(json!({
+                "ok": false,
+                "authenticated": false,
+                "needsReauth": true,
+                "message": format!(
+                    "Stored Civitai API key could not be decrypted ({error}). Existing secret file was preserved; re-enter your API key to restore authenticated access."
+                )
+            }));
+        }
+    };
+
+    let client = Client::builder()
+        .redirect(Policy::limited(5))
+        .timeout(Duration::from_secs(12))
+        .user_agent("KireaStudio/1.1 (Tauri)")
+        .build()
+        .map_err(|error| format!("Could not initialize HTTPS client: {error}"))?;
+
+    let mut req = client.get("https://civitai.com/api/v1/models?limit=1");
+    if let Some(ref secret) = api_key {
+        req = req.bearer_auth(secret.expose_secret());
+    }
+    match req.send().await {
+        Ok(resp) => {
+            let status = resp.status();
+            if status.as_u16() == 401 || status.as_u16() == 403 {
+                Ok(json!({
+                    "ok": false,
+                    "authenticated": false,
+                    "message": if api_key.is_some() {
+                        "Civitai rejected the stored API key."
+                    } else {
+                        "Civitai requires an API key for this request."
+                    }
+                }))
+            } else if !status.is_success() {
+                Ok(json!({
+                    "ok": false,
+                    "authenticated": false,
+                    "message": format!("Civitai returned HTTP {}.", status.as_u16())
+                }))
+            } else {
+                Ok(json!({
+                    "ok": true,
+                    "authenticated": api_key.is_some(),
+                    "message": if api_key.is_some() {
+                        "Authenticated Civitai connection succeeded."
+                    } else {
+                        "Public Civitai API is reachable (no API key stored)."
+                    }
+                }))
+            }
+        }
+        Err(error) => Ok(json!({
+            "ok": false,
+            "authenticated": false,
+            "message": format!("Could not reach Civitai: {error}")
+        })),
+    }
+}
+
+#[tauri::command]
+fn set_huggingface_token(token: String) -> Result<Value, String> {
+    let credentials = CredentialStore::new(resolve_legacy_user_data_dir()?);
+    let has_token = credentials
         .set(CredentialKind::HuggingFace, &token)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(json!({ "hasToken": has_token }))
+}
+
+#[tauri::command]
+async fn test_huggingface_connection() -> Result<Value, String> {
+    let credentials = CredentialStore::new(resolve_legacy_user_data_dir()?);
+    let token = match credentials.get(CredentialKind::HuggingFace) {
+        Ok(Some(secret)) => secret,
+        Ok(None) => {
+            return Ok(json!({
+                "ok": true,
+                "authenticated": false,
+                "username": Value::Null,
+                "message": "Anonymous browsing works. Add a token for gated repositories."
+            }));
+        }
+        Err(error) => {
+            return Ok(json!({
+                "ok": false,
+                "authenticated": false,
+                "needsReauth": true,
+                "username": Value::Null,
+                "message": format!(
+                    "Stored Hugging Face token could not be decrypted ({error}). Existing secret file was preserved; re-enter your token to restore access."
+                )
+            }));
+        }
+    };
+
+    let client = Client::builder()
+        .redirect(Policy::limited(5))
+        .timeout(Duration::from_secs(12))
+        .user_agent("KireaStudio/1.1 (Tauri)")
+        .build()
+        .map_err(|error| format!("Could not initialize HTTPS client: {error}"))?;
+
+    match client
+        .get("https://huggingface.co/api/whoami-v2")
+        .bearer_auth(token.expose_secret())
+        .send()
+        .await
+    {
+        Ok(resp) => {
+            let status = resp.status();
+            if status.as_u16() == 401 || status.as_u16() == 403 {
+                Ok(json!({
+                    "ok": false,
+                    "authenticated": false,
+                    "username": Value::Null,
+                    "message": "Hugging Face rejected the stored token."
+                }))
+            } else if !status.is_success() {
+                Ok(json!({
+                    "ok": false,
+                    "authenticated": false,
+                    "username": Value::Null,
+                    "message": format!("Hugging Face returned HTTP {}.", status.as_u16())
+                }))
+            } else {
+                let body: Value = resp.json().await.unwrap_or(Value::Null);
+                let username = body
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .or_else(|| body.get("preferred_username").and_then(Value::as_str))
+                    .map(str::to_string);
+                Ok(json!({
+                    "ok": true,
+                    "authenticated": true,
+                    "username": username,
+                    "message": match username {
+                        Some(ref name) => format!("Connected as Hugging Face user '{name}'."),
+                        None => "Authenticated Hugging Face connection succeeded.".into(),
+                    }
+                }))
+            }
+        }
+        Err(error) => Ok(json!({
+            "ok": false,
+            "authenticated": false,
+            "username": Value::Null,
+            "message": format!("Could not reach Hugging Face: {error}")
+        })),
+    }
 }
 
 #[tauri::command]
@@ -294,6 +568,35 @@ fn resolve_media_path(
 }
 
 #[tauri::command]
+async fn pick_directory(
+    app: tauri::AppHandle,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let dialog_app = app.clone();
+    let selected = tauri::async_runtime::spawn_blocking(move || {
+        let mut builder = dialog_app.dialog().file();
+        if let Some(ref t) = title {
+            if !t.trim().is_empty() {
+                builder = builder.set_title(t);
+            }
+        }
+        builder.blocking_pick_folder()
+    })
+    .await
+    .map_err(|error| format!("Directory picker failed: {error}"))?;
+
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let selected = selected
+        .into_path()
+        .map_err(|error| format!("Directory picker returned an invalid path: {error}"))?;
+    Ok(Some(selected.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
 async fn pick_native_image(app: tauri::AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
 
@@ -372,38 +675,198 @@ fn get_file_data_url(app: tauri::AppHandle, file_path: String) -> Result<String,
             .0
             .lock()
             .map_err(|_| "The approved input path registry is unavailable.".to_string())?;
-        resolve_media_path(&requested, &media_roots, &paths)?
+        match resolve_media_path(&requested, &media_roots, &paths) {
+            Ok(path) => path,
+            Err(err) => {
+                // Also allow canonical existing image files registered in generated_images (legacy/custom output folders)
+                let selected = canonicalize_existing_path(&requested).map_err(|_| err.clone())?;
+                let plain = selected
+                    .to_string_lossy()
+                    .trim_start_matches(r"\\?\")
+                    .to_string();
+                let is_registered = model_vault::open_vault_db()
+                    .ok()
+                    .and_then(|conn| {
+                        conn.query_row(
+                            "SELECT 1 FROM generated_images WHERE LOWER(file_path) = LOWER(?1) OR LOWER(file_path) = LOWER(?2) LIMIT 1",
+                            rusqlite::params![selected.to_string_lossy().as_ref(), plain],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .ok()
+                    })
+                    .is_some();
+                if is_registered {
+                    selected
+                } else {
+                    return Err(err);
+                }
+            }
+        }
     };
     image_data_url(&canonical)
+}
+
+fn media_protocol_path_from_query(query: Option<&str>) -> Option<String> {
+    query.and_then(|query| {
+        url::form_urlencoded::parse(query.as_bytes())
+            .find(|(key, _)| key == "p")
+            .map(|(_, value)| value.into_owned())
+    })
+}
+
+fn media_protocol_content_type(path: &Path) -> Option<&'static str> {
+    match path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => Some("image/png"),
+        Some("jpg" | "jpeg") => Some("image/jpeg"),
+        Some("webp") => Some("image/webp"),
+        Some("mp4") => Some("video/mp4"),
+        Some("m4v") => Some("video/x-m4v"),
+        Some("webm") => Some("video/webm"),
+        Some("mkv") => Some("video/x-matroska"),
+        Some("mov") => Some("video/quicktime"),
+        _ => None,
+    }
+}
+
+fn resolve_servable_media_path(
+    requested: &Path,
+    approved_roots: &[PathBuf],
+    approved_inputs: &HashSet<PathBuf>,
+) -> Result<PathBuf, String> {
+    // A missing, file, or reparse-point configured root must not block the other roots.
+    let usable_roots = approved_roots
+        .iter()
+        .filter(|root| {
+            root.is_absolute()
+                && fs::symlink_metadata(root)
+                    .is_ok_and(|metadata| metadata.is_dir() && !is_reparse_point(&metadata))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    match resolve_media_path(requested, &usable_roots, approved_inputs) {
+        Ok(path) => Ok(path),
+        Err(err) => {
+            // Also allow legacy/custom output images registered in generated_images.
+            let selected = canonicalize_existing_path(requested).map_err(|_| err.clone())?;
+            let plain = selected
+                .to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .to_string();
+            let is_registered = model_vault::open_vault_db()
+                .ok()
+                .and_then(|conn| {
+                    conn.query_row(
+                        "SELECT 1 FROM generated_images WHERE LOWER(file_path) = LOWER(?1) OR LOWER(file_path) = LOWER(?2) LIMIT 1",
+                        rusqlite::params![selected.to_string_lossy().as_ref(), plain],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .ok()
+                })
+                .is_some();
+            if is_registered {
+                Ok(selected)
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+fn media_protocol_response(
+    app: &tauri::AppHandle,
+    request: &tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<Vec<u8>> {
+    let error_response = |status: u16, message: &str| {
+        tauri::http::Response::builder()
+            .status(status)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(message.as_bytes().to_vec())
+            .unwrap_or_else(|_| tauri::http::Response::new(message.as_bytes().to_vec()))
+    };
+
+    let Some(raw_path) = media_protocol_path_from_query(request.uri().query()) else {
+        return error_response(400, "Missing path parameter");
+    };
+    if raw_path.is_empty() || raw_path.encode_utf16().count() > 1024 {
+        return error_response(400, "Invalid path parameter");
+    }
+    let requested = PathBuf::from(&raw_path);
+    if media_protocol_content_type(&requested).is_none() {
+        return error_response(400, "Unsupported extension");
+    }
+    let Ok((store, defaults, _)) = settings_context(app) else {
+        return error_response(500, "Settings unavailable");
+    };
+    let Ok(settings) = store.load(&defaults) else {
+        return error_response(500, "Settings unavailable");
+    };
+    let Ok(user_data_dir) = resolve_legacy_user_data_dir() else {
+        return error_response(500, "Profile unavailable");
+    };
+    let Ok(pictures_dir) = app.path().picture_dir() else {
+        return error_response(500, "Pictures unavailable");
+    };
+    let media_roots = vec![
+        PathBuf::from(&settings.output_directory),
+        pictures_dir.join("Kirea Studio"),
+        user_data_dir.join("cache").join("inputs"),
+        user_data_dir.join("cache"),
+        user_data_dir.join("characters"),
+        user_data_dir.join("pixel-assets"),
+        user_data_dir.join("pixel-exports"),
+        user_data_dir.join("model-previews"),
+        user_data_dir.join("models"),
+        PathBuf::from(&settings.external_comfy_path),
+        PathBuf::from(&settings.managed_comfy_path),
+    ];
+    let approved = app.state::<ApprovedInputFiles>();
+    let Ok(approved_inputs) = approved.0.lock().map(|paths| paths.clone()) else {
+        return error_response(500, "Input registry unavailable");
+    };
+    let canonical = match resolve_servable_media_path(&requested, &media_roots, &approved_inputs) {
+        Ok(path) => path,
+        Err(_) => {
+            return if fs::symlink_metadata(&requested).is_err() {
+                error_response(404, "Not found")
+            } else {
+                error_response(403, "Forbidden path")
+            };
+        }
+    };
+    let Some(content_type) = media_protocol_content_type(&canonical) else {
+        return error_response(400, "Unsupported extension");
+    };
+    match fs::read(&canonical) {
+        Ok(bytes) => tauri::http::Response::builder()
+            .status(200)
+            .header("Content-Type", content_type)
+            .header("Cache-Control", "private, max-age=3600")
+            .body(bytes)
+            .unwrap_or_else(|_| error_response(500, "Response error")),
+        Err(_) => error_response(404, "Not found"),
+    }
 }
 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol("kirea-media", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(media_protocol_response(&app, &request));
+            });
+        })
         .manage(ApprovedInputFiles::default())
         .manage(native_runtime::RuntimeProcess::default())
-        .manage(native_generation::ActiveGenerations::default())
+        .manage(native_generation::GenerationOrchestrator::default())
         .setup(|app| {
-            let app_handle = app.handle().clone();
-            let process = app
-                .state::<native_runtime::RuntimeProcess>()
-                .inner()
-                .clone();
-            if settings_context(&app_handle)
-                .and_then(|(store, defaults, _)| {
-                    store.load(&defaults).map_err(|error| error.to_string())
-                })
-                .is_ok_and(|settings| settings.auto_start_runtime)
-            {
-                tauri::async_runtime::spawn(async move {
-                    if let Err(error) =
-                        native_runtime::start_runtime_on_startup(app_handle, process).await
-                    {
-                        eprintln!("Kirea ComfyUI auto-start failed: {error}");
-                    }
-                });
-            }
+            native_generation::reconcile_startup_interrupted_jobs(&app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -416,23 +879,60 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             native_bootstrap,
             open_external_url,
+            open_path,
+            pick_directory,
+            pick_native_image,
+            get_file_data_url,
+            get_diagnostics,
+            export_logs,
             get_settings,
+            update_settings,
+            get_hardware_stats,
             get_comfy_system_stats,
+            set_civitai_api_key,
+            get_credential_diagnostics,
+            test_civitai_connection,
+            set_huggingface_token,
+            test_huggingface_connection,
             native_runtime::get_runtime_state,
+            native_runtime::discover_runtime,
             native_runtime::test_runtime_connection,
             native_runtime::start_runtime,
             native_runtime::stop_runtime,
-            native_runtime::get_comfy_create_support,
-            native_generation::get_native_create_data,
-            native_generation::toggle_native_image_favorite,
-            native_generation::submit_generation,
-            native_generation::cancel_generation,
-            update_settings,
-            set_civitai_api_key,
-            set_huggingface_token,
-            open_path,
-            pick_native_image,
-            get_file_data_url
+            native_runtime::get_runtime_logs,
+            native_runtime::get_samplers_and_schedulers,
+            model_vault::scan_models,
+            model_vault::list_models,
+            model_vault::update_model_metadata,
+            model_vault::get_model_preview,
+            model_vault::import_model_preview,
+            model_vault::delete_model,
+            native_generation::validate_job,
+            native_generation::submit_job,
+            native_generation::list_jobs,
+            native_generation::cancel_job,
+            native_generation::retry_job,
+            native_generation::delete_job,
+            native_generation::delete_jobs,
+            library_store::list_images,
+            library_store::list_library_media,
+            library_store::toggle_image_favorite,
+            library_store::update_image_meta,
+            library_store::delete_image,
+            library_store::export_image,
+            library_store::batch_delete_library_media,
+            library_store::batch_export_library_media,
+            library_store::batch_set_library_collection,
+            library_store::batch_set_library_favorite,
+            library_store::list_collections,
+            library_store::create_collection,
+            library_store::delete_collection,
+            library_store::list_prompts,
+            library_store::save_prompt,
+            library_store::delete_prompt,
+            library_store::list_lora_recipes,
+            library_store::save_lora_recipe,
+            library_store::delete_lora_recipe
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");
@@ -441,10 +941,13 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        image_data_url, native_bootstrap, resolve_media_path, validate_external_https_url,
+        image_data_url, media_protocol_content_type, media_protocol_path_from_query,
+        native_bootstrap, resolve_media_path, resolve_servable_media_path,
+        validate_external_https_url,
     };
     use std::collections::HashSet;
     use std::fs;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -566,5 +1069,62 @@ mod tests {
             "Unauthorized image path access rejected."
         );
         fs::remove_dir_all(directory).expect("remove authorization fixtures");
+    }
+
+    #[test]
+    fn media_protocol_decodes_query_paths_and_maps_media_types() {
+        assert_eq!(
+            media_protocol_path_from_query(Some("p=C%3A%5CUsers%5CHarris%5Cpic+one.png")),
+            Some(r"C:\Users\Harris\pic one.png".to_string())
+        );
+        assert_eq!(media_protocol_path_from_query(Some("q=1")), None);
+        assert_eq!(media_protocol_path_from_query(None), None);
+        assert_eq!(
+            media_protocol_content_type(std::path::Path::new("a.PNG")),
+            Some("image/png")
+        );
+        assert_eq!(
+            media_protocol_content_type(std::path::Path::new("clip.webm")),
+            Some("video/webm")
+        );
+        assert_eq!(
+            media_protocol_content_type(std::path::Path::new("a.html")),
+            None
+        );
+    }
+
+    #[test]
+    fn servable_media_path_ignores_unusable_roots_and_allows_approved_files() {
+        let directory = std::env::temp_dir().join(format!(
+            "kirea-media-protocol-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let approved_root = directory.join("approved");
+        fs::create_dir_all(&approved_root).expect("create approved fixture root");
+        let media = approved_root.join("image.png");
+        fs::write(&media, b"fixture").expect("write media fixture");
+        let not_a_dir = approved_root.join("file.png");
+        fs::write(&not_a_dir, b"fixture").expect("write file fixture");
+        let roots = vec![
+            PathBuf::from(""),
+            not_a_dir,
+            directory.join("missing-root"),
+            approved_root.clone(),
+        ];
+
+        assert_eq!(
+            resolve_servable_media_path(&media, &roots, &HashSet::new())
+                .expect("resolve approved media"),
+            fs::canonicalize(&media).expect("canonical media fixture")
+        );
+        assert_eq!(
+            media_protocol_content_type(
+                &resolve_servable_media_path(&media, &roots, &HashSet::new())
+                    .expect("resolve approved media")
+            ),
+            Some("image/png")
+        );
+        fs::remove_dir_all(directory).expect("remove media protocol fixtures");
     }
 }

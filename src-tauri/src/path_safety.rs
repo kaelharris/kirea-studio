@@ -18,6 +18,21 @@ pub(crate) enum PathSafetyError {
     Io(#[from] io::Error),
 }
 
+pub(crate) fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(raw) = path.to_str() {
+            if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{rest}"));
+            }
+            if let Some(rest) = raw.strip_prefix(r"\\?\") {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
+}
+
 pub(crate) fn is_reparse_point(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -184,6 +199,23 @@ mod tests {
             canonicalize_approved_path(&root.0.join("link").join("asset.png"), &[root.0.clone()]),
             Err(PathSafetyError::ReparsePoint(_))
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn strips_windows_verbatim_prefix_for_cli_arguments() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(PathBuf::from(r"\\?\C:\Users\Harris\cache\inputs")),
+            PathBuf::from(r"C:\Users\Harris\cache\inputs")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(PathBuf::from(r"\\?\UNC\server\share\dir")),
+            PathBuf::from(r"\\server\share\dir")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(PathBuf::from(r"C:\already\normal")),
+            PathBuf::from(r"C:\already\normal")
+        );
     }
 
     #[cfg(windows)]

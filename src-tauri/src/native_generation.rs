@@ -1,26 +1,66 @@
 use crate::comfy_client::ComfyApiClient;
+use crate::image_export::save_generated_image;
+use crate::library_store::get_image_by_id_from_db;
+use crate::model_vault::{list_models_from_db, open_vault_db};
+use crate::native_runtime::{
+    discover_existing_comfy_paths, resolve_comfy_install_layout, start_runtime_on_startup,
+    RuntimeProcess,
+};
 use crate::path_safety::canonicalize_existing_path;
-use crate::settings_store::SettingsStore;
-use crate::{resolve_legacy_user_data_dir, settings_context};
+use crate::settings_context;
+use crate::workflow_graph::{
+    build_comfy_prompt_graph, get_workflow_spec, validate_generation_request, ValidationIssue,
+};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::path::{Component, PathBuf};
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, State};
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio_tungstenite::tungstenite::Message;
 
-const WORKFLOW_ID: &str = "t2i_sdxl_base";
-const WORKFLOW_VERSION: &str = "1.0.0";
-const MAX_PROMPT_CHARS: usize = 10_000;
-const MAX_NEGATIVE_PROMPT_CHARS: usize = 5_000;
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+const GENERATION_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+static NEXT_SEED_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn chrono_now() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".into())
+}
+
+fn next_random_seed_u32() -> i64 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64;
+    let seq = NEXT_SEED_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut z = nanos ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    i64::from((z & 0xFFFF_FFFF) as u32)
+}
+
+fn short_id(prefix: &str) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64;
+    let seq = NEXT_SEED_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mixed = nanos.wrapping_add(seq.wrapping_mul(0x517C_C1B7_2722_0A95));
+    format!("{prefix}_{:012x}", mixed & 0xFFFF_FFFF_FFFF)
+}
+
+fn parse_json_or(raw: &str, fallback: Value) -> Value {
+    serde_json::from_str(raw).unwrap_or(fallback)
+}
 
 fn decode_preview_frame(frame: &[u8]) -> Option<(&'static str, &[u8])> {
     if frame.len() < 11 || frame.len() > MAX_IMAGE_BYTES {
@@ -43,536 +83,347 @@ fn decode_preview_frame(frame: &[u8]) -> Option<(&'static str, &[u8])> {
     image.starts_with(signature).then_some((mime, image))
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct ActiveGenerations(Arc<Mutex<std::collections::HashMap<String, String>>>);
-
-fn open_profile_database() -> Result<Connection, String> {
-    let profile = resolve_legacy_user_data_dir()?;
-    let parent = profile
-        .parent()
-        .ok_or_else(|| "The Kirea profile has no parent directory.".to_string())?;
-    let path = SettingsStore::legacy_database_path(parent);
-    let connection = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|error| format!("Could not open the existing Kirea database: {error}"))?;
-    connection
-        .busy_timeout(Duration::from_secs(5))
-        .map_err(|error| format!("Could not configure the Kirea database: {error}"))?;
-    connection
-        .execute_batch("PRAGMA foreign_keys = ON;")
-        .map_err(|error| format!("Could not configure the Kirea database: {error}"))?;
-    Ok(connection)
+#[derive(Default)]
+pub(crate) struct GenerationOrchestrator {
+    sender: Mutex<Option<UnboundedSender<String>>>,
+    cancelled_ids: Arc<Mutex<HashSet<String>>>,
+    deleted_ids: Arc<Mutex<HashSet<String>>>,
+    active_job_id: Arc<Mutex<Option<String>>>,
+    active_prompt_id: Arc<Mutex<Option<String>>>,
+    pending_ids: Arc<Mutex<Vec<String>>>,
 }
 
-fn parse_json(raw: String) -> Value {
-    serde_json::from_str(&raw).unwrap_or(Value::Null)
+impl GenerationOrchestrator {
+    fn ensure_sender(
+        &self,
+        app: &tauri::AppHandle,
+        process: RuntimeProcess,
+    ) -> UnboundedSender<String> {
+        let mut guard = self.sender.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(ref tx) = *guard {
+            if !tx.is_closed() {
+                return tx.clone();
+            }
+        }
+        let (tx, rx) = mpsc::unbounded_channel();
+        let worker_ctx = WorkerContext {
+            app: app.clone(),
+            process,
+            cancelled_ids: Arc::clone(&self.cancelled_ids),
+            deleted_ids: Arc::clone(&self.deleted_ids),
+            active_job_id: Arc::clone(&self.active_job_id),
+            active_prompt_id: Arc::clone(&self.active_prompt_id),
+            pending_ids: Arc::clone(&self.pending_ids),
+        };
+        tauri::async_runtime::spawn(async move {
+            worker_loop(worker_ctx, rx).await;
+        });
+        *guard = Some(tx.clone());
+        tx
+    }
+
+    fn is_deleted(&self, job_id: &str) -> bool {
+        self.deleted_ids
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(job_id)
+    }
 }
 
-fn list_workspace_data(connection: &Connection) -> Result<Value, String> {
-    let mut jobs_statement = connection
+struct WorkerContext {
+    app: tauri::AppHandle,
+    process: RuntimeProcess,
+    cancelled_ids: Arc<Mutex<HashSet<String>>>,
+    deleted_ids: Arc<Mutex<HashSet<String>>>,
+    active_job_id: Arc<Mutex<Option<String>>>,
+    active_prompt_id: Arc<Mutex<Option<String>>>,
+    pending_ids: Arc<Mutex<Vec<String>>>,
+}
+
+impl WorkerContext {
+    fn is_cancelled(&self, job_id: &str) -> bool {
+        self.cancelled_ids
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(job_id)
+    }
+
+    fn is_deleted(&self, job_id: &str) -> bool {
+        self.deleted_ids
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(job_id)
+    }
+
+    fn set_active(&self, job_id: Option<String>, prompt_id: Option<String>) {
+        *self.active_job_id.lock().unwrap_or_else(|p| p.into_inner()) = job_id;
+        *self
+            .active_prompt_id
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = prompt_id;
+    }
+
+    fn remove_pending(&self, job_id: &str) {
+        let mut pending = self.pending_ids.lock().unwrap_or_else(|p| p.into_inner());
+        pending.retain(|id| id != job_id);
+    }
+}
+
+pub(crate) fn reconcile_startup_interrupted_jobs(app: &tauri::AppHandle) {
+    let Ok(connection) = open_vault_db() else {
+        return;
+    };
+    let now = chrono_now();
+    let updated = connection.execute(
+        "UPDATE generation_jobs
+         SET status = 'FAILED',
+             error_kind = 'INTERRUPTED_RESTART',
+             error_message = 'Job was interrupted because the application restarted before completion.',
+             completed_at = COALESCE(completed_at, ?1),
+             current_node = NULL,
+             startup_interrupted = 1
+         WHERE status IN ('IDLE', 'LOCAL_QUEUED', 'PREPARING', 'SUBMITTING', 'QUEUED', 'RUNNING', 'PROCESSING_OUTPUT')",
+        params![now],
+    );
+    if let Ok(count) = updated {
+        if count > 0 {
+            if let Ok(jobs) = list_jobs_from_db(&connection) {
+                for job in jobs {
+                    if job.get("startupInterrupted").and_then(Value::as_bool) == Some(true) {
+                        let _ = app.emit("job-updated", job);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn map_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let settings_raw: String = row.get(11)?;
+    let output_paths_raw: String = row.get(15)?;
+    Ok(json!({
+        "id": row.get::<_, String>(0)?,
+        "promptId": row.get::<_, Option<String>>(1)?,
+        "status": row.get::<_, String>(2)?,
+        "errorKind": row.get::<_, String>(3)?,
+        "errorMessage": row.get::<_, Option<String>>(4)?,
+        "prompt": row.get::<_, String>(5)?,
+        "negativePrompt": row.get::<_, String>(6)?,
+        "checkpoint": row.get::<_, String>(7)?,
+        "workflowId": row.get::<_, String>(8)?,
+        "workflowVersion": row.get::<_, String>(9)?,
+        "mode": row.get::<_, String>(10)?,
+        "settings": parse_json_or(&settings_raw, json!({})),
+        "progressStep": row.get::<_, i64>(12)?,
+        "progressMax": row.get::<_, i64>(13)?,
+        "currentNode": row.get::<_, Option<String>>(14)?,
+        "previewDataUrl": Value::Null,
+        "outputPaths": parse_json_or(&output_paths_raw, json!([])),
+        "submittedAt": row.get::<_, String>(16)?,
+        "startedAt": row.get::<_, Option<String>>(17)?,
+        "completedAt": row.get::<_, Option<String>>(18)?,
+        "batchIndex": row.get::<_, i64>(19)?,
+        "batchTotal": row.get::<_, i64>(20)?,
+        "characterId": row.get::<_, Option<String>>(21)?,
+        "loraRecipeId": row.get::<_, Option<String>>(22)?,
+        "storyId": row.get::<_, Option<String>>(23)?,
+        "storySceneId": row.get::<_, Option<String>>(24)?,
+        "startupInterrupted": row.get::<_, i64>(25)? != 0
+    }))
+}
+
+fn get_job_from_db(connection: &Connection, job_id: &str) -> Result<Option<Value>, String> {
+    connection
+        .query_row(
+            "SELECT id, prompt_id, status, error_kind, error_message, prompt, negative_prompt,
+                    checkpoint, workflow_id, workflow_version, mode, settings_json,
+                    progress_step, progress_max, current_node, output_paths_json,
+                    submitted_at, started_at, completed_at, batch_index, batch_total,
+                    character_id, lora_recipe_id, story_id, story_scene_id, startup_interrupted
+             FROM generation_jobs WHERE id = ?1",
+            params![job_id],
+            map_job_row,
+        )
+        .optional()
+        .map_err(|error| format!("Could not read generation job: {error}"))
+}
+
+fn list_jobs_from_db(connection: &Connection) -> Result<Vec<Value>, String> {
+    let mut stmt = connection
         .prepare(
             "SELECT id, prompt_id, status, error_kind, error_message, prompt, negative_prompt,
-                    checkpoint, workflow_id, workflow_version, mode, settings_json, progress_step,
-                    progress_max, current_node, output_paths_json, submitted_at, started_at,
-                    completed_at, batch_index, batch_total
-             FROM generation_jobs ORDER BY submitted_at DESC LIMIT 150",
+                    checkpoint, workflow_id, workflow_version, mode, settings_json,
+                    progress_step, progress_max, current_node, output_paths_json,
+                    submitted_at, started_at, completed_at, batch_index, batch_total,
+                    character_id, lora_recipe_id, story_id, story_scene_id, startup_interrupted
+             FROM generation_jobs ORDER BY submitted_at DESC LIMIT 200",
         )
-        .map_err(|error| format!("Could not read generation history: {error}"))?;
-    let jobs = jobs_statement
-        .query_map([], |row| {
-            let settings: String = row.get(11)?;
-            let output_paths: String = row.get(15)?;
-            Ok(json!({
-                "id": row.get::<_, String>(0)?,
-                "promptId": row.get::<_, Option<String>>(1)?,
-                "status": row.get::<_, String>(2)?,
-                "errorKind": row.get::<_, String>(3)?,
-                "errorMessage": row.get::<_, Option<String>>(4)?,
-                "prompt": row.get::<_, String>(5)?,
-                "negativePrompt": row.get::<_, String>(6)?,
-                "checkpoint": row.get::<_, String>(7)?,
-                "workflowId": row.get::<_, String>(8)?,
-                "workflowVersion": row.get::<_, String>(9)?,
-                "mode": row.get::<_, String>(10)?,
-                "settings": parse_json(settings),
-                "progressStep": row.get::<_, i64>(12)?,
-                "progressMax": row.get::<_, i64>(13)?,
-                "currentNode": row.get::<_, Option<String>>(14)?,
-                "previewDataUrl": Value::Null,
-                "outputPaths": parse_json(output_paths),
-                "submittedAt": row.get::<_, String>(16)?,
-                "startedAt": row.get::<_, Option<String>>(17)?,
-                "completedAt": row.get::<_, Option<String>>(18)?,
-                "batchIndex": row.get::<_, i64>(19)?,
-                "batchTotal": row.get::<_, i64>(20)?,
-                "characterId": Value::Null,
-                "loraRecipeId": Value::Null,
-                "storyId": Value::Null,
-                "storySceneId": Value::Null,
-                "startupInterrupted": false
-            }))
-        })
-        .map_err(|error| format!("Could not query generation history: {error}"))?
+        .map_err(|error| format!("Could not query generation jobs: {error}"))?;
+    let rows = stmt
+        .query_map([], map_job_row)
+        .map_err(|error| format!("Could not map generation jobs: {error}"))?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("Could not map generation history: {error}"))?;
-
-    let mut images_statement = connection
-        .prepare(
-            "SELECT id, job_id, file_path, file_name, format, width, height, size_bytes, prompt,
-                    negative_prompt, seed, checkpoint, loras_json, workflow_id, sampler, scheduler,
-                    steps, cfg, denoise, mode, favorite, tags_json, collection_id, created_at
-             FROM generated_images ORDER BY created_at DESC LIMIT 150",
-        )
-        .map_err(|error| format!("Could not read the image library: {error}"))?;
-    let images = images_statement
-        .query_map([], |row| {
-            Ok(json!({
-                "id": row.get::<_, String>(0)?,
-                "jobId": row.get::<_, String>(1)?,
-                "filePath": row.get::<_, String>(2)?,
-                "fileName": row.get::<_, String>(3)?,
-                "format": row.get::<_, String>(4)?,
-                "width": row.get::<_, i64>(5)?,
-                "height": row.get::<_, i64>(6)?,
-                "sizeBytes": row.get::<_, i64>(7)?,
-                "prompt": row.get::<_, String>(8)?,
-                "negativePrompt": row.get::<_, String>(9)?,
-                "seed": row.get::<_, i64>(10)?,
-                "checkpoint": row.get::<_, String>(11)?,
-                "loras": parse_json(row.get::<_, String>(12)?),
-                "workflowId": row.get::<_, String>(13)?,
-                "sampler": row.get::<_, String>(14)?,
-                "scheduler": row.get::<_, String>(15)?,
-                "steps": row.get::<_, i64>(16)?,
-                "cfg": row.get::<_, f64>(17)?,
-                "denoise": row.get::<_, f64>(18)?,
-                "mode": row.get::<_, String>(19)?,
-                "favorite": row.get::<_, bool>(20)?,
-                "tags": parse_json(row.get::<_, String>(21)?),
-                "collectionId": row.get::<_, Option<String>>(22)?,
-                "createdAt": row.get::<_, String>(23)?
-            }))
-        })
-        .map_err(|error| format!("Could not query the image library: {error}"))?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("Could not map the image library: {error}"))?;
-    Ok(json!({ "jobs": jobs, "images": images }))
+        .map_err(|error| format!("Could not collect generation jobs: {error}"))?;
+    Ok(rows)
 }
 
-#[tauri::command]
-pub(crate) fn get_native_create_data() -> Result<Value, String> {
-    let connection = open_profile_database()?;
-    list_workspace_data(&connection)
-}
-
-#[tauri::command]
-pub(crate) fn toggle_native_image_favorite(id: String) -> Result<Option<Value>, String> {
-    if id.is_empty() || id.len() > 128 {
-        return Err("Image ID is invalid.".into());
-    }
-    let connection = open_profile_database()?;
-    let changed = connection
+fn upsert_job_in_db(connection: &Connection, job: &Value) -> Result<(), String> {
+    let settings_json = serde_json::to_string(&job["settings"]).unwrap_or_else(|_| "{}".into());
+    let output_paths_json =
+        serde_json::to_string(&job["outputPaths"]).unwrap_or_else(|_| "[]".into());
+    connection
         .execute(
-            "UPDATE generated_images SET favorite = CASE WHEN favorite = 1 THEN 0 ELSE 1 END WHERE id = ?1",
-            [&id],
+            "INSERT INTO generation_jobs (
+                id, prompt_id, status, error_kind, error_message, prompt, negative_prompt,
+                checkpoint, workflow_id, workflow_version, mode, settings_json,
+                progress_step, progress_max, current_node, output_paths_json,
+                submitted_at, started_at, completed_at, batch_index, batch_total,
+                character_id, lora_recipe_id, story_id, story_scene_id, startup_interrupted
+             ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+                ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
+             )
+             ON CONFLICT(id) DO UPDATE SET
+                prompt_id = excluded.prompt_id,
+                status = CASE
+                    WHEN generation_jobs.status = 'COMPLETED' THEN 'COMPLETED'
+                    ELSE excluded.status
+                END,
+                error_kind = CASE
+                    WHEN generation_jobs.status = 'COMPLETED' THEN 'NONE'
+                    ELSE excluded.error_kind
+                END,
+                error_message = CASE
+                    WHEN generation_jobs.status = 'COMPLETED' THEN NULL
+                    ELSE excluded.error_message
+                END,
+                progress_step = CASE
+                    WHEN generation_jobs.status = 'COMPLETED' THEN generation_jobs.progress_step
+                    ELSE excluded.progress_step
+                END,
+                progress_max = CASE
+                    WHEN generation_jobs.status = 'COMPLETED' THEN generation_jobs.progress_max
+                    ELSE excluded.progress_max
+                END,
+                current_node = CASE
+                    WHEN generation_jobs.status = 'COMPLETED' THEN NULL
+                    ELSE excluded.current_node
+                END,
+                output_paths_json = CASE
+                    WHEN generation_jobs.status = 'COMPLETED' AND excluded.output_paths_json = '[]'
+                        THEN generation_jobs.output_paths_json
+                    ELSE excluded.output_paths_json
+                END,
+                started_at = COALESCE(generation_jobs.started_at, excluded.started_at),
+                completed_at = COALESCE(generation_jobs.completed_at, excluded.completed_at),
+                character_id = COALESCE(excluded.character_id, generation_jobs.character_id),
+                lora_recipe_id = COALESCE(excluded.lora_recipe_id, generation_jobs.lora_recipe_id),
+                story_id = COALESCE(excluded.story_id, generation_jobs.story_id),
+                story_scene_id = COALESCE(excluded.story_scene_id, generation_jobs.story_scene_id),
+                startup_interrupted = MAX(generation_jobs.startup_interrupted, excluded.startup_interrupted)",
+            params![
+                job["id"].as_str(),
+                job["promptId"].as_str(),
+                job["status"].as_str(),
+                job["errorKind"].as_str(),
+                job["errorMessage"].as_str(),
+                job["prompt"].as_str(),
+                job["negativePrompt"].as_str(),
+                job["checkpoint"].as_str(),
+                job["workflowId"].as_str(),
+                job["workflowVersion"].as_str(),
+                job["mode"].as_str(),
+                settings_json,
+                job["progressStep"].as_i64().unwrap_or(0),
+                job["progressMax"].as_i64().unwrap_or(1),
+                job["currentNode"].as_str(),
+                output_paths_json,
+                job["submittedAt"].as_str(),
+                job["startedAt"].as_str(),
+                job["completedAt"].as_str(),
+                job["batchIndex"].as_i64().unwrap_or(1),
+                job["batchTotal"].as_i64().unwrap_or(1),
+                job["characterId"].as_str(),
+                job["loraRecipeId"].as_str(),
+                job["storyId"].as_str(),
+                job["storySceneId"].as_str(),
+                if job["startupInterrupted"].as_bool() == Some(true) {
+                    1_i64
+                } else {
+                    0_i64
+                }
+            ],
         )
-        .map_err(|error| format!("Could not update image favorite: {error}"))?;
-    if changed == 0 {
-        return Ok(None);
-    }
-    let data = list_workspace_data(&connection)?;
-    Ok(data["images"]
-        .as_array()
-        .and_then(|images| images.iter().find(|image| image["id"] == id))
-        .cloned())
-}
-
-fn required_string<'a>(value: &'a Value, key: &str, max_chars: usize) -> Result<&'a str, String> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|text| !text.trim().is_empty() && text.chars().count() <= max_chars)
-        .ok_or_else(|| format!("Generation field '{key}' is missing or invalid."))
-}
-
-fn bounded_integer(value: &Value, key: &str, minimum: u64, maximum: u64) -> Result<u64, String> {
-    value
-        .get(key)
-        .and_then(Value::as_u64)
-        .filter(|number| (minimum..=maximum).contains(number))
-        .ok_or_else(|| format!("Generation field '{key}' must be between {minimum} and {maximum}."))
-}
-
-fn validate_txt2img_request(
-    request: &Value,
-    checkpoints: &[String],
-    samplers: &[String],
-    schedulers: &[String],
-) -> Result<(Value, u64), String> {
-    if request.get("mode").and_then(Value::as_str) != Some("txt2img")
-        || request.get("workflowId").and_then(Value::as_str) != Some(WORKFLOW_ID)
-    {
-        return Err(
-            "The native Create slice supports the existing text-to-image workflow only.".into(),
-        );
-    }
-    let prompt = required_string(request, "prompt", MAX_PROMPT_CHARS)?;
-    if prompt.trim().is_empty() {
-        return Err("Enter a prompt before generating.".into());
-    }
-    if request
-        .get("negativePrompt")
-        .and_then(Value::as_str)
-        .is_none_or(|value| value.chars().count() > MAX_NEGATIVE_PROMPT_CHARS)
-    {
-        return Err("Negative prompt must be 5000 characters or fewer.".into());
-    }
-    let checkpoint = required_string(request, "checkpoint", 255)?;
-    if !checkpoints.iter().any(|candidate| candidate == checkpoint) {
-        return Err(
-            "The selected checkpoint is not available in the connected ComfyUI runtime.".into(),
-        );
-    }
-    let width = bounded_integer(request, "width", 64, 2048)?;
-    let height = bounded_integer(request, "height", 64, 2048)?;
-    if width % 8 != 0 || height % 8 != 0 {
-        return Err("Image width and height must be multiples of 8.".into());
-    }
-    bounded_integer(request, "steps", 1, 50)?;
-    request
-        .get("cfg")
-        .and_then(Value::as_f64)
-        .filter(|cfg| (1.0..=20.0).contains(cfg))
-        .ok_or_else(|| "CFG must be between 1 and 20.".to_string())?;
-    let sampler = required_string(request, "sampler", 64)?;
-    if !samplers.iter().any(|candidate| candidate == sampler) {
-        return Err(
-            "The selected sampler is not supported by the connected ComfyUI runtime.".into(),
-        );
-    }
-    let scheduler = required_string(request, "scheduler", 64)?;
-    if !schedulers.iter().any(|candidate| candidate == scheduler) {
-        return Err(
-            "The selected scheduler is not supported by the connected ComfyUI runtime.".into(),
-        );
-    }
-    if request.get("batchCount").and_then(Value::as_u64) != Some(1)
-        || request.get("batchSize").and_then(Value::as_u64) != Some(1)
-        || request
-            .get("loras")
-            .and_then(Value::as_array)
-            .is_none_or(|loras| !loras.is_empty())
-        || request
-            .get("inputImagePath")
-            .is_some_and(|path| !path.is_null())
-        || request
-            .get("hiresFix")
-            .is_some_and(|config| config.get("enabled").and_then(Value::as_bool) == Some(true))
-        || request.get("outputFormat").and_then(Value::as_str) != Some("png")
-    {
-        return Err("This native slice currently requires one PNG text-to-image output without LoRAs or high-resolution fix.".into());
-    }
-
-    let mut normalized = request.clone();
-    let seed = if request.get("randomSeed").and_then(Value::as_bool) == Some(true) {
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| format!("System clock is invalid: {error}"))?
-            .as_nanos() as u64;
-        (timestamp ^ NEXT_ID.fetch_add(1, Ordering::Relaxed)) & i64::MAX as u64
-    } else {
-        request
-            .get("seed")
-            .and_then(Value::as_u64)
-            .filter(|seed| *seed <= i64::MAX as u64)
-            .ok_or_else(|| "Seed must be an integer between 0 and 2^63-1.".to_string())?
-    };
-    if let Some(object) = normalized.as_object_mut() {
-        object.insert("seed".into(), json!(seed));
-        object.insert("randomSeed".into(), json!(false));
-    }
-    Ok((normalized, seed))
-}
-
-fn build_txt2img_graph(request: &Value, seed: u64) -> Value {
-    json!({
-        "1": {
-            "class_type": "CheckpointLoaderSimple",
-            "inputs": { "ckpt_name": request["checkpoint"] }
-        },
-        "2": {
-            "class_type": "CLIPTextEncode",
-            "inputs": { "text": request["prompt"], "clip": ["1", 1] }
-        },
-        "3": {
-            "class_type": "CLIPTextEncode",
-            "inputs": { "text": request["negativePrompt"], "clip": ["1", 1] }
-        },
-        "4": {
-            "class_type": "EmptyLatentImage",
-            "inputs": {
-                "width": request["width"],
-                "height": request["height"],
-                "batch_size": 1
-            }
-        },
-        "5": {
-            "class_type": "KSampler",
-            "inputs": {
-                "seed": seed,
-                "steps": request["steps"],
-                "cfg": request["cfg"],
-                "sampler_name": request["sampler"],
-                "scheduler": request["scheduler"],
-                "denoise": 1.0,
-                "model": ["1", 0],
-                "positive": ["2", 0],
-                "negative": ["3", 0],
-                "latent_image": ["4", 0]
-            }
-        },
-        "6": {
-            "class_type": "VAEDecode",
-            "inputs": { "samples": ["5", 0], "vae": ["1", 2] }
-        },
-        "7": {
-            "class_type": "SaveImage",
-            "inputs": { "filename_prefix": "Kirea", "images": ["6", 0] }
-        }
-    })
-}
-
-fn job_id() -> String {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    format!(
-        "kirea-{timestamp}-{}",
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    )
-}
-
-fn create_job_value(id: &str, prompt_id: Option<&str>, request: &Value, status: &str) -> Value {
-    let submitted_at = chrono_like_now();
-    json!({
-        "id": id,
-        "promptId": prompt_id,
-        "status": status,
-        "errorKind": "NONE",
-        "errorMessage": null,
-        "prompt": request["prompt"],
-        "negativePrompt": request["negativePrompt"],
-        "checkpoint": request["checkpoint"],
-        "workflowId": WORKFLOW_ID,
-        "workflowVersion": WORKFLOW_VERSION,
-        "mode": "txt2img",
-        "settings": request,
-        "progressStep": 0,
-        "progressMax": request["steps"],
-        "currentNode": null,
-        "previewDataUrl": null,
-        "outputPaths": [],
-        "submittedAt": submitted_at,
-        "startedAt": null,
-        "completedAt": null,
-        "batchIndex": 1,
-        "batchTotal": 1
-    })
-}
-
-fn chrono_like_now() -> String {
-    time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".into())
-}
-
-fn persist_job(connection: &Connection, job: &Value) -> Result<(), String> {
-    let settings = serde_json::to_string(&job["settings"])
-        .map_err(|error| format!("Could not serialize generation settings: {error}"))?;
-    let output_paths = serde_json::to_string(&job["outputPaths"])
-        .map_err(|error| format!("Could not serialize generation outputs: {error}"))?;
-    connection.execute(
-        "INSERT INTO generation_jobs (
-            id, prompt_id, status, error_kind, error_message, prompt, negative_prompt,
-            checkpoint, workflow_id, workflow_version, mode, settings_json, progress_step,
-            progress_max, current_node, output_paths_json, submitted_at, started_at,
-            completed_at, batch_index, batch_total
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
-         ON CONFLICT(id) DO UPDATE SET
-            prompt_id = excluded.prompt_id,
-            status = excluded.status,
-            error_kind = excluded.error_kind,
-            error_message = excluded.error_message,
-            settings_json = excluded.settings_json,
-            progress_step = excluded.progress_step,
-            progress_max = excluded.progress_max,
-            current_node = excluded.current_node,
-            output_paths_json = excluded.output_paths_json,
-            started_at = COALESCE(generation_jobs.started_at, excluded.started_at),
-            completed_at = excluded.completed_at",
-        params![
-            job["id"].as_str(),
-            job["promptId"].as_str(),
-            job["status"].as_str(),
-            job["errorKind"].as_str(),
-            job["errorMessage"].as_str(),
-            job["prompt"].as_str(),
-            job["negativePrompt"].as_str(),
-            job["checkpoint"].as_str(),
-            job["workflowId"].as_str(),
-            job["workflowVersion"].as_str(),
-            job["mode"].as_str(),
-            settings,
-            job["progressStep"].as_i64(),
-            job["progressMax"].as_i64(),
-            job["currentNode"].as_str(),
-            output_paths,
-            job["submittedAt"].as_str(),
-            job["startedAt"].as_str(),
-            job["completedAt"].as_str(),
-            1,
-            1
-        ],
-    )
-    .map_err(|error| format!("Could not persist generation status: {error}"))?;
+        .map_err(|error| format!("Could not persist generation job: {error}"))?;
     Ok(())
 }
 
-fn output_directory(settings: &crate::settings_store::AppSettings) -> Result<PathBuf, String> {
-    if settings.output_directory.trim().is_empty() {
-        return Err("The Kirea output directory is not configured.".into());
-    }
-    let directory = PathBuf::from(&settings.output_directory);
-    if !directory.is_absolute()
-        || directory
-            .components()
-            .any(|component| matches!(component, Component::ParentDir))
+fn classify_comfy_error(message: &str) -> &'static str {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("out of memory") || lower.contains("cuda error") || lower.contains("vram") {
+        "VRAM_OOM"
+    } else if lower.contains("missing_node")
+        || lower.contains("does not exist")
+        || lower.contains("unknown node")
     {
-        return Err("The Kirea output directory must be an absolute path.".into());
+        "VALIDATION_FAILED"
+    } else if lower.contains("cancel") || lower.contains("interrupt") {
+        "CANCELLED"
+    } else {
+        "RUNTIME_CRASH"
     }
-    let mut existing = directory.as_path();
-    while !existing.exists() {
-        existing = existing
-            .parent()
-            .ok_or_else(|| "The Kirea output directory has no existing parent.".to_string())?;
-    }
-    let existing_root = canonicalize_existing_path(existing)
-        .map_err(|error| format!("The Kirea output directory is unsafe: {error}"))?;
-    if !existing_root.is_dir() {
-        return Err("The Kirea output directory parent is not a directory.".into());
-    }
-    fs::create_dir_all(&directory)
-        .map_err(|error| format!("Could not create the Kirea output directory: {error}"))?;
-    let canonical = canonicalize_existing_path(&directory)
-        .map_err(|error| format!("The Kirea output directory is unsafe: {error}"))?;
-    if !canonical.is_dir() {
-        return Err("The Kirea output path is not a directory.".into());
-    }
-    Ok(canonical)
 }
 
-fn png_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
-    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
-        return Err("ComfyUI output is not a valid PNG image.".into());
+fn classify_image_operation(mode: &str, workflow_id: &str) -> &'static str {
+    let haystack = workflow_id.to_ascii_lowercase();
+    if haystack.contains("moss") {
+        if haystack.contains("edit") {
+            "image_edit"
+        } else {
+            "moss_image"
+        }
+    } else if haystack.contains("outpaint") || haystack.contains("inpaint") {
+        "inpaint"
+    } else if haystack.contains("face")
+        || haystack.contains("gfpgan")
+        || haystack.contains("codeformer")
+    {
+        "face_restore"
+    } else if haystack.contains("background")
+        || haystack.contains("rembg")
+        || haystack.contains("rmbg")
+        || haystack.contains("birefnet")
+    {
+        "background_remove"
+    } else if haystack.contains("edit")
+        || haystack.contains("kontext")
+        || haystack.contains("instruct")
+    {
+        "image_edit"
+    } else if mode == "upscale" || haystack.contains("upscale") {
+        "upscale"
+    } else if mode == "img2img" {
+        "img2img"
+    } else {
+        "txt2img"
     }
-    let width = u32::from_be_bytes(bytes[16..20].try_into().expect("four-byte PNG width"));
-    let height = u32::from_be_bytes(bytes[20..24].try_into().expect("four-byte PNG height"));
-    if width == 0 || height == 0 || width > 8192 || height > 8192 {
-        return Err("ComfyUI output has invalid dimensions.".into());
-    }
-    Ok((width, height))
 }
 
-fn save_png(
-    settings: &crate::settings_store::AppSettings,
-    job: &Value,
-    filename: &str,
-    bytes: &[u8],
-) -> Result<Value, String> {
-    if bytes.len() > MAX_IMAGE_BYTES {
-        return Err("Generated PNG exceeds the 64 MiB image limit.".into());
+fn commit_job(app: &tauri::AppHandle, job: &Value, deleted_ids: &Arc<Mutex<HashSet<String>>>) {
+    let Some(job_id) = job.get("id").and_then(Value::as_str) else {
+        return;
+    };
+    if deleted_ids
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(job_id)
+    {
+        return;
     }
-    let (width, height) = png_dimensions(bytes)?;
-    let directory = output_directory(settings)?;
-    let path = directory.join(filename);
-    let temp_path = directory.join(format!(".{filename}.tmp"));
-    let mut temp = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp_path)
-        .map_err(|error| format!("Could not create a temporary output file: {error}"))?;
-    if let Err(error) = temp.write_all(bytes).and_then(|_| temp.sync_all()) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("Could not persist generated PNG: {error}"));
+    if let Ok(conn) = open_vault_db() {
+        let _ = upsert_job_in_db(&conn, job);
     }
-    drop(temp);
-    if let Err(error) = fs::rename(&temp_path, &path) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("Could not finalize generated PNG: {error}"));
-    }
-    let file_path = path.to_string_lossy().into_owned();
-    let created_at = chrono_like_now();
-    let connection = open_profile_database()?;
-    if let Err(error) = connection.execute(
-        "INSERT INTO generated_images (
-            id, job_id, file_path, file_name, format, width, height, size_bytes, prompt,
-            negative_prompt, seed, checkpoint, loras_json, workflow_id, sampler, scheduler,
-            steps, cfg, denoise, mode, favorite, tags_json, collection_id, created_at
-         ) VALUES (?1, ?2, ?3, ?4, 'png', ?5, ?6, ?7, ?8, ?9, ?10, ?11, '[]', ?12, ?13, ?14, ?15, ?16, 1.0, 'txt2img', 0, '[]', NULL, ?17)",
-        params![
-            format!("image-{}", job["id"].as_str().unwrap_or_default()),
-            job["id"].as_str(),
-            file_path,
-            filename,
-            i64::from(width),
-            i64::from(height),
-            bytes.len() as i64,
-            job["prompt"].as_str(),
-            job["negativePrompt"].as_str(),
-            job["settings"]["seed"].as_i64(),
-            job["checkpoint"].as_str(),
-            job["workflowId"].as_str(),
-            job["settings"]["sampler"].as_str(),
-            job["settings"]["scheduler"].as_str(),
-            job["settings"]["steps"].as_i64(),
-            job["settings"]["cfg"].as_f64(),
-            created_at
-        ],
-    ) {
-        let _ = fs::remove_file(&path);
-        return Err(format!(
-            "Could not register generated image in the Kirea library: {error}"
-        ));
-    }
-    Ok(json!({
-        "id": format!("image-{}", job["id"].as_str().unwrap_or_default()),
-        "jobId": job["id"],
-        "filePath": file_path,
-        "fileName": filename,
-        "format": "png",
-        "width": width,
-        "height": height,
-        "sizeBytes": bytes.len(),
-        "prompt": job["prompt"],
-        "negativePrompt": job["negativePrompt"],
-        "seed": job["settings"]["seed"],
-        "checkpoint": job["checkpoint"],
-        "loras": [],
-        "workflowId": job["workflowId"],
-        "sampler": job["settings"]["sampler"],
-        "scheduler": job["settings"]["scheduler"],
-        "steps": job["settings"]["steps"],
-        "cfg": job["settings"]["cfg"],
-        "denoise": 1.0,
-        "mode": "txt2img",
-        "favorite": false,
-        "tags": [],
-        "collectionId": null,
-        "createdAt": created_at
-    }))
+    let _ = app.emit("job-updated", job.clone());
 }
 
 fn entry_for_prompt(history: &Value, prompt_id: &str) -> Option<Value> {
@@ -585,415 +436,1303 @@ fn entry_for_prompt(history: &Value, prompt_id: &str) -> Option<Value> {
     })
 }
 
-fn output_references(entry: &Value) -> Vec<(String, String, String)> {
-    entry
-        .get("outputs")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flat_map(|outputs| outputs.values())
-        .filter_map(|output| output.get("images").and_then(Value::as_array))
-        .flatten()
-        .filter_map(|image| {
-            Some((
-                image.get("filename")?.as_str()?.to_owned(),
-                image
-                    .get("subfolder")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                image
-                    .get("type")
-                    .and_then(Value::as_str)
-                    .unwrap_or("output")
-                    .to_owned(),
-            ))
-        })
-        .collect()
-}
-
-fn emit_update(app: &tauri::AppHandle, job: &Value, image: Option<Value>) {
-    let _ = app.emit(
-        "native-generation-update",
-        json!({ "job": job, "image": image }),
-    );
-}
-
-fn set_job_status(job: &mut Value, status: &str, error: Option<&str>) {
-    job["status"] = json!(status);
-    job["errorKind"] = json!(if error.is_some() {
-        "RUNTIME_CRASH"
-    } else {
-        "NONE"
-    });
-    job["errorMessage"] = error.map_or(Value::Null, |message| json!(message));
-    if status == "RUNNING" && job["startedAt"].is_null() {
-        job["startedAt"] = json!(chrono_like_now());
-    }
-    if matches!(status, "COMPLETED" | "FAILED" | "CANCELLED") {
-        job["completedAt"] = json!(chrono_like_now());
-        job["currentNode"] = Value::Null;
-    }
-}
-
-async fn finish_from_history(
-    app: &tauri::AppHandle,
-    client: &ComfyApiClient,
-    job: &mut Value,
-    settings: &crate::settings_store::AppSettings,
-    prompt_id: &str,
-) -> Result<bool, String> {
-    let history = client.get_history(prompt_id).await?;
-    let Some(entry) = entry_for_prompt(&history, prompt_id) else {
-        return Ok(false);
+fn extract_history_outputs(
+    entry: &Value,
+    preferred_node_id: &str,
+) -> Vec<(String, String, String)> {
+    let Some(outputs) = entry.get("outputs").and_then(Value::as_object) else {
+        return Vec::new();
     };
-    let outputs = output_references(&entry);
-    if outputs.is_empty() {
-        return Ok(false);
+    let collect_from_node = |node_val: &Value| -> Vec<(String, String, String)> {
+        node_val
+            .get("images")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|image| {
+                Some((
+                    image.get("filename")?.as_str()?.to_owned(),
+                    image
+                        .get("subfolder")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    image
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("output")
+                        .to_owned(),
+                ))
+            })
+            .collect()
+    };
+
+    let preferred = outputs
+        .get(preferred_node_id)
+        .map(collect_from_node)
+        .unwrap_or_default();
+    let all: Vec<(String, String, String)> = if !preferred.is_empty() {
+        preferred
+    } else {
+        outputs.values().flat_map(collect_from_node).collect()
+    };
+
+    let final_outputs: Vec<_> = all
+        .iter()
+        .filter(|(_, _, t)| t == "output")
+        .cloned()
+        .collect();
+    if !final_outputs.is_empty() {
+        final_outputs
+    } else {
+        all.into_iter().filter(|(_, _, t)| t == "temp").collect()
     }
-    set_job_status(job, "PROCESSING_OUTPUT", None);
-    let connection = open_profile_database()?;
-    persist_job(&connection, job)?;
-    emit_update(app, job, None);
-
-    let (filename, subfolder, output_type) = outputs[0].clone();
-    let bytes = client
-        .fetch_output(&filename, &subfolder, &output_type)
-        .await?;
-    let persisted_name = format!("Kirea-{}.png", job["id"].as_str().unwrap_or_default());
-    let image = save_png(settings, job, &persisted_name, &bytes)?;
-    job["outputPaths"] = json!([image["filePath"]]);
-    set_job_status(job, "COMPLETED", None);
-    persist_job(&connection, job)?;
-    emit_update(app, job, Some(image));
-    Ok(true)
 }
 
-struct GenerationWatch {
-    app: tauri::AppHandle,
-    client: ComfyApiClient,
-    settings: crate::settings_store::AppSettings,
-    job_id: String,
-    prompt_id: String,
-    job: Value,
-    socket: tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
-    active: ActiveGenerations,
+fn decode_mask_data_url(data_url: &str) -> Result<Vec<u8>, String> {
+    let trimmed = data_url.trim();
+    let raw_b64 = trimmed
+        .split_once(";base64,")
+        .map(|(_, rest)| rest)
+        .unwrap_or(trimmed);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw_b64)
+        .map_err(|error| format!("Invalid mask image data URL: {error}"))?;
+    if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
+        return Err("Inpainting mask exceeds allowed image size.".into());
+    }
+    Ok(bytes)
 }
 
-impl GenerationWatch {
-    async fn run(self) {
-        let Self {
-            app,
-            client,
-            settings,
-            job_id,
-            prompt_id,
-            mut job,
-            socket,
-            active,
-        } = self;
-        let connection = match open_profile_database() {
-            Ok(connection) => connection,
+fn read_validated_input_image(raw_path: &str) -> Result<(Vec<u8>, String, &'static str), String> {
+    let canonical = canonicalize_existing_path(Path::new(raw_path))
+        .map_err(|error| format!("Input image path '{raw_path}' is invalid: {error}"))?;
+    let meta = fs::metadata(&canonical)
+        .map_err(|error| format!("Could not read input image metadata: {error}"))?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_IMAGE_BYTES as u64 {
+        return Err("Input image file must be a regular file under 64 MiB.".into());
+    }
+    let bytes =
+        fs::read(&canonical).map_err(|error| format!("Could not read input image: {error}"))?;
+    let ext = canonical
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "png" => "image/png",
+        _ => "application/octet-stream",
+    };
+    let name = canonical
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("input.png")
+        .to_string();
+    Ok((bytes, name, mime))
+}
+
+fn record_completed_generation_tx(
+    connection: &mut Connection,
+    job: &Value,
+    saved_images: &[Value],
+    prompt_record: Option<(&str, &str, &str)>,
+) -> Result<Vec<Value>, String> {
+    let tx = connection
+        .transaction()
+        .map_err(|error| format!("Could not begin generation DB transaction: {error}"))?;
+
+    let settings_json = serde_json::to_string(&job["settings"]).unwrap_or_else(|_| "{}".into());
+    let output_paths_json =
+        serde_json::to_string(&job["outputPaths"]).unwrap_or_else(|_| "[]".into());
+    tx.execute(
+        "UPDATE generation_jobs
+         SET prompt_id = ?1,
+             status = 'COMPLETED',
+             error_kind = 'NONE',
+             error_message = NULL,
+             progress_step = ?2,
+             progress_max = ?3,
+             current_node = NULL,
+             output_paths_json = ?4,
+             settings_json = ?5,
+             started_at = COALESCE(started_at, ?6),
+             completed_at = ?7
+         WHERE id = ?8",
+        params![
+            job["promptId"].as_str(),
+            job["progressStep"].as_i64().unwrap_or(0),
+            job["progressMax"].as_i64().unwrap_or(1),
+            output_paths_json,
+            settings_json,
+            job["startedAt"].as_str(),
+            job["completedAt"].as_str(),
+            job["id"].as_str()
+        ],
+    )
+    .map_err(|error| format!("Could not update completed generation job: {error}"))?;
+
+    let mut inserted_ids = Vec::with_capacity(saved_images.len());
+    for img in saved_images {
+        let img_id = img["id"].as_str().unwrap_or_default().to_string();
+        let source_path = img["sourceImagePath"].as_str();
+        let parent_image_id: Option<String> = match source_path {
+            Some(path) if !path.is_empty() => tx
+                .query_row(
+                    "SELECT id FROM generated_images WHERE file_path = ?1 LIMIT 1",
+                    params![path],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| format!("Could not look up parent image: {error}"))?,
+            _ => None,
+        };
+
+        let loras_json = serde_json::to_string(&img["loras"]).unwrap_or_else(|_| "[]".into());
+        let tags_json = serde_json::to_string(&img["tags"]).unwrap_or_else(|_| "[]".into());
+        tx.execute(
+            "INSERT INTO generated_images (
+                id, job_id, file_path, file_name, format, width, height, size_bytes,
+                prompt, negative_prompt, seed, checkpoint, loras_json, workflow_id,
+                sampler, scheduler, steps, cfg, denoise, mode, favorite, tags_json,
+                collection_id, created_at, character_id, lora_recipe_id, story_id,
+                story_scene_id, parent_image_id
+             ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                ?9, ?10, ?11, ?12, ?13, ?14,
+                ?15, ?16, ?17, ?18, ?19, ?20, 0, ?21,
+                NULL, ?22, ?23, ?24, ?25, ?26, ?27
+             )",
+            params![
+                img_id,
+                img["jobId"].as_str(),
+                img["filePath"].as_str(),
+                img["fileName"].as_str(),
+                img["format"].as_str(),
+                img["width"].as_i64().unwrap_or(0),
+                img["height"].as_i64().unwrap_or(0),
+                img["sizeBytes"].as_i64().unwrap_or(0),
+                img["prompt"].as_str().unwrap_or_default(),
+                img["negativePrompt"].as_str().unwrap_or_default(),
+                img["seed"].as_i64().unwrap_or(0),
+                img["checkpoint"].as_str().unwrap_or_default(),
+                loras_json,
+                img["workflowId"].as_str().unwrap_or_default(),
+                img["sampler"].as_str().unwrap_or_default(),
+                img["scheduler"].as_str().unwrap_or_default(),
+                img["steps"].as_i64().unwrap_or(0),
+                img["cfg"].as_f64().unwrap_or(1.0),
+                img["denoise"].as_f64().unwrap_or(1.0),
+                img["mode"].as_str().unwrap_or("txt2img"),
+                tags_json,
+                img["createdAt"].as_str(),
+                job["characterId"].as_str(),
+                job["loraRecipeId"].as_str(),
+                job["storyId"].as_str(),
+                job["storySceneId"].as_str(),
+                parent_image_id
+            ],
+        )
+        .map_err(|error| format!("Could not insert generated image row: {error}"))?;
+
+        let parent_seq: i64 = match parent_image_id {
+            Some(ref pid) => tx
+                .query_row(
+                    "SELECT COALESCE(MAX(sequence), -1) FROM image_operations WHERE image_id = ?1",
+                    params![pid],
+                    |row| row.get(0),
+                )
+                .unwrap_or(-1),
+            None => -1,
+        };
+        let op_id = short_id("op");
+        let mode_str = img["mode"].as_str().unwrap_or("txt2img");
+        let wf_id_str = img["workflowId"].as_str().unwrap_or_default();
+        let op_kind = classify_image_operation(mode_str, wf_id_str);
+        tx.execute(
+            "INSERT INTO image_operations (
+                id, image_id, sequence, operation, workflow_id, workflow_version,
+                checkpoint, prompt, seed, parameters_json, parent_image_id, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![
+                op_id,
+                img_id,
+                parent_seq + 1,
+                op_kind,
+                wf_id_str,
+                job["workflowVersion"].as_str(),
+                img["checkpoint"].as_str().unwrap_or_default(),
+                img["prompt"].as_str().unwrap_or_default(),
+                img["seed"].as_i64().unwrap_or(0),
+                settings_json,
+                parent_image_id,
+                img["createdAt"].as_str()
+            ],
+        )
+        .map_err(|error| format!("Could not insert image lineage operation: {error}"))?;
+
+        inserted_ids.push(img_id);
+    }
+
+    if let Some((title, prompt_text, neg_text)) = prompt_record {
+        if !prompt_text.trim().is_empty() {
+            let existing: Option<(String, i64)> = tx
+                .query_row(
+                    "SELECT id, usage_count FROM prompts WHERE prompt = ?1 AND negative_prompt = ?2 LIMIT 1",
+                    params![prompt_text, neg_text],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(|error| format!("Could not inspect prompt library: {error}"))?;
+            let now = chrono_now();
+            if let Some((pid, count)) = existing {
+                tx.execute(
+                    "UPDATE prompts SET usage_count = ?1, last_used_at = ?2 WHERE id = ?3",
+                    params![count + 1, now, pid],
+                )
+                .map_err(|error| format!("Could not update prompt usage count: {error}"))?;
+            } else {
+                let pid = short_id("pr");
+                tx.execute(
+                    "INSERT INTO prompts (
+                        id, title, prompt, negative_prompt, tags_json, favorite,
+                        usage_count, last_used_at, created_at
+                     ) VALUES (?1, ?2, ?3, ?4, '[]', 0, 1, ?5, ?6)",
+                    params![pid, title, prompt_text, neg_text, now, now],
+                )
+                .map_err(|error| format!("Could not record prompt library entry: {error}"))?;
+            }
+        }
+    }
+
+    tx.commit()
+        .map_err(|error| format!("Could not commit generation DB transaction: {error}"))?;
+
+    let mut hydrated = Vec::with_capacity(inserted_ids.len());
+    for img_id in inserted_ids {
+        if let Some(record) = get_image_by_id_from_db(connection, &img_id)? {
+            hydrated.push(record);
+        }
+    }
+    Ok(hydrated)
+}
+
+async fn worker_loop(ctx: WorkerContext, mut rx: UnboundedReceiver<String>) {
+    while let Some(job_id) = rx.recv().await {
+        ctx.remove_pending(&job_id);
+        if ctx.is_deleted(&job_id) || ctx.is_cancelled(&job_id) {
+            continue;
+        }
+        process_single_job(&ctx, &job_id).await;
+        ctx.set_active(None, None);
+    }
+}
+
+async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
+    let conn = match open_vault_db() {
+        Ok(c) => c,
+        Err(error) => {
+            eprintln!("Generation worker could not open database: {error}");
+            return;
+        }
+    };
+    let Some(mut job) = (match get_job_from_db(&conn, job_id) {
+        Ok(j) => j,
+        Err(error) => {
+            eprintln!("Generation worker could not read job {job_id}: {error}");
+            return;
+        }
+    }) else {
+        return;
+    };
+
+    let fail_job = |job: &mut Value, error_kind: &str, message: &str| {
+        if ctx.is_deleted(job_id) {
+            return;
+        }
+        job["status"] = json!(if error_kind == "CANCELLED" {
+            "CANCELLED"
+        } else {
+            "FAILED"
+        });
+        job["errorKind"] = json!(error_kind);
+        job["errorMessage"] = json!(message);
+        job["currentNode"] = Value::Null;
+        if job["completedAt"].is_null() {
+            job["completedAt"] = json!(chrono_now());
+        }
+        commit_job(&ctx.app, job, &ctx.deleted_ids);
+    };
+
+    if ctx.is_cancelled(job_id) {
+        fail_job(&mut job, "CANCELLED", "Cancelled by user.");
+        return;
+    }
+
+    ctx.set_active(Some(job_id.to_string()), None);
+    job["status"] = json!("PREPARING");
+    commit_job(&ctx.app, &job, &ctx.deleted_ids);
+
+    let (store, defaults, _) = match settings_context(&ctx.app) {
+        Ok(ctx_tuple) => ctx_tuple,
+        Err(error) => {
+            fail_job(&mut job, "VALIDATION_FAILED", &error);
+            return;
+        }
+    };
+    let settings = match store.load(&defaults) {
+        Ok(s) => s,
+        Err(error) => {
+            fail_job(&mut job, "VALIDATION_FAILED", &error.to_string());
+            return;
+        }
+    };
+
+    let client = match ComfyApiClient::new(&settings.comfy_host, settings.comfy_port) {
+        Ok(c) => c,
+        Err(error) => {
+            fail_job(&mut job, "RUNTIME_CRASH", &error);
+            return;
+        }
+    };
+
+    if client.get_system_stats().await.is_err() {
+        if settings.auto_start_runtime {
+            let configured_root = if !settings.external_comfy_path.trim().is_empty() {
+                settings.external_comfy_path.clone()
+            } else {
+                discover_existing_comfy_paths()
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default()
+            };
+            if resolve_comfy_install_layout(&configured_root).is_some() {
+                if let Err(err) =
+                    start_runtime_on_startup(ctx.app.clone(), ctx.process.clone()).await
+                {
+                    fail_job(
+                        &mut job,
+                        "RUNTIME_CRASH",
+                        &format!("Could not auto-start ComfyUI runtime: {err}"),
+                    );
+                    return;
+                }
+            } else {
+                fail_job(
+                    &mut job,
+                    "RUNTIME_CRASH",
+                    "ComfyUI runtime is not running and no valid ComfyUI path is configured.",
+                );
+                return;
+            }
+        } else {
+            fail_job(
+                &mut job,
+                "RUNTIME_CRASH",
+                "ComfyUI runtime is not running. Start or connect ComfyUI from the top status bar or Settings.",
+            );
+            return;
+        }
+    }
+
+    if ctx.is_cancelled(job_id) || ctx.is_deleted(job_id) {
+        fail_job(&mut job, "CANCELLED", "Cancelled by user.");
+        return;
+    }
+
+    job["status"] = json!("SUBMITTING");
+    commit_job(&ctx.app, &job, &ctx.deleted_ids);
+
+    let mode = job["mode"].as_str().unwrap_or("txt2img").to_string();
+    let req = job["settings"].clone();
+    let mut uploaded_input_name: Option<String> = None;
+    let mut uploaded_mask_name: Option<String> = None;
+
+    if matches!(mode.as_str(), "img2img" | "upscale") {
+        let input_path = req
+            .get("inputImagePath")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        if input_path.is_empty() {
+            fail_job(
+                &mut job,
+                "VALIDATION_FAILED",
+                "Input image file is required for this workflow mode.",
+            );
+            return;
+        }
+        let (bytes, file_name, mime) = match read_validated_input_image(input_path) {
+            Ok(v) => v,
             Err(error) => {
-                eprintln!("Kirea generation watcher could not open the database: {error}");
+                fail_job(&mut job, "VALIDATION_FAILED", &error);
                 return;
             }
         };
-        let mut socket = Some(socket);
-        let mut ticker = tokio::time::interval(Duration::from_secs(2));
-        loop {
-            let message = tokio::select! {
-                message = async {
-                    match socket.as_mut() {
-                        Some(socket) => socket.next().await,
-                        None => futures_util::future::pending().await,
-                    }
-                } => message,
-                _ = ticker.tick() => {
-                    match finish_from_history(&app, &client, &mut job, &settings, &prompt_id).await {
-                        Ok(true) => break,
-                        Ok(false) => {},
-                        Err(error) => {
-                            eprintln!("Kirea generation history check failed: {error}");
-                        }
-                    }
-                    continue;
+        uploaded_input_name = match client
+            .upload_image_bytes(bytes, &file_name, mime, true)
+            .await
+        {
+            Ok(name) => Some(name),
+            Err(error) => {
+                fail_job(&mut job, "VALIDATION_FAILED", &error);
+                return;
+            }
+        };
+
+        if let Some(mask_data_url) = req
+            .get("maskDataUrl")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            let mask_bytes = match decode_mask_data_url(mask_data_url) {
+                Ok(b) => b,
+                Err(error) => {
+                    fail_job(&mut job, "VALIDATION_FAILED", &error);
+                    return;
                 }
             };
-            let Some(message) = message else {
-                socket = None;
-                continue;
+            let mask_filename = format!("kirea_mask_{job_id}.png");
+            uploaded_mask_name = match client
+                .upload_image_bytes(mask_bytes, &mask_filename, "image/png", true)
+                .await
+            {
+                Ok(name) => Some(name),
+                Err(error) => {
+                    fail_job(&mut job, "VALIDATION_FAILED", &error);
+                    return;
+                }
             };
-            match message {
-                Ok(Message::Binary(data)) => {
-                    let Some((mime, preview)) = decode_preview_frame(&data) else {
-                        continue;
-                    };
+        } else if let Some(mask_path) = req
+            .get("maskPath")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            let (mask_bytes, mask_name, mask_mime) = match read_validated_input_image(mask_path) {
+                Ok(v) => v,
+                Err(error) => {
+                    fail_job(&mut job, "VALIDATION_FAILED", &error);
+                    return;
+                }
+            };
+            uploaded_mask_name = match client
+                .upload_image_bytes(mask_bytes, &mask_name, mask_mime, true)
+                .await
+            {
+                Ok(name) => Some(name),
+                Err(error) => {
+                    fail_job(&mut job, "VALIDATION_FAILED", &error);
+                    return;
+                }
+            };
+        }
+    }
+
+    let upscaler_name = req
+        .get("upscale")
+        .and_then(|u| u.get("upscaler"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let hires_upscaler = req
+        .get("hiresFix")
+        .and_then(|h| h.get("upscaler"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let hires_enabled = req
+        .get("hiresFix")
+        .and_then(|h| h.get("enabled"))
+        .and_then(Value::as_bool)
+        == Some(true);
+    let needs_upscale_node = (mode == "upscale" && upscaler_name != "lanczos")
+        || (hires_enabled && !hires_upscaler.starts_with("latent_"));
+    let supports_upscale_model = if needs_upscale_node {
+        client.has_node("UpscaleModelLoader").await
+    } else {
+        true
+    };
+
+    let installed_models = match list_models_from_db(&conn, None) {
+        Ok(m) => m,
+        Err(error) => {
+            fail_job(&mut job, "VALIDATION_FAILED", &error);
+            return;
+        }
+    };
+
+    let resolved_seed = req
+        .get("seed")
+        .and_then(Value::as_i64)
+        .filter(|s| *s >= 0)
+        .unwrap_or_else(next_random_seed_u32);
+    let filename_prefix = format!("kirea_{job_id}");
+
+    let (spec, graph) = match build_comfy_prompt_graph(
+        &req,
+        uploaded_input_name.as_deref(),
+        uploaded_mask_name.as_deref(),
+        &installed_models,
+        &filename_prefix,
+        resolved_seed,
+        supports_upscale_model,
+    ) {
+        Ok(built) => built,
+        Err(error) => {
+            fail_job(&mut job, "VALIDATION_FAILED", &error);
+            return;
+        }
+    };
+
+    let client_id = format!("kirea-tauri-{job_id}");
+    let ws_stream =
+        match tokio_tungstenite::connect_async(client.websocket_url(&client_id).as_str()).await {
+            Ok((socket, _)) => Some(socket),
+            Err(error) => {
+                eprintln!("Warning: ComfyUI WebSocket preview stream unavailable: {error}");
+                None
+            }
+        };
+
+    let prompt_id = match client.submit_prompt(&graph, &client_id).await {
+        Ok(id) => id,
+        Err(error) => {
+            let kind = classify_comfy_error(&error);
+            fail_job(&mut job, kind, &error);
+            return;
+        }
+    };
+
+    ctx.set_active(Some(job_id.to_string()), Some(prompt_id.clone()));
+    job["promptId"] = json!(prompt_id);
+    job["status"] = json!("QUEUED");
+    if let Some(obj) = job.get_mut("settings").and_then(Value::as_object_mut) {
+        obj.insert("seed".into(), json!(resolved_seed));
+        obj.insert("randomSeed".into(), json!(false));
+    }
+    commit_job(&ctx.app, &job, &ctx.deleted_ids);
+
+    // Wait for ComfyUI execution via WS + periodic /history fallback
+    let mut socket = ws_stream;
+    let mut poll_tick = tokio::time::interval(Duration::from_millis(1200));
+    let deadline = tokio::time::Instant::now() + GENERATION_TIMEOUT;
+
+    loop {
+        if ctx.is_deleted(job_id) {
+            return;
+        }
+        if ctx.is_cancelled(job_id) {
+            let _ = client.interrupt_prompt(&prompt_id).await;
+            let _ = client
+                .delete_queue_items(std::slice::from_ref(&prompt_id))
+                .await;
+            fail_job(&mut job, "CANCELLED", "Cancelled by user.");
+            return;
+        }
+
+        let ws_or_poll = tokio::select! {
+            _ = tokio::time::sleep_until(deadline) => {
+                fail_job(&mut job, "RUNTIME_CRASH", "Generation timed out waiting for ComfyUI.");
+                return;
+            }
+            _ = poll_tick.tick() => {
+                if let Ok(history) = client.get_history(&prompt_id).await {
+                    if let Some(entry) = entry_for_prompt(&history, &prompt_id) {
+                        let status_str = entry
+                            .pointer("/status/status_str")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        if status_str == "error" {
+                            let details = entry
+                                .pointer("/status/messages")
+                                .map(|m| m.to_string())
+                                .unwrap_or_else(|| "ComfyUI reported execution error.".into());
+                            let kind = classify_comfy_error(&details);
+                            fail_job(&mut job, kind, &format!("ComfyUI reported execution error: {details}"));
+                            return;
+                        }
+                        if !extract_history_outputs(&entry, spec.output_node_id).is_empty()
+                            || entry.pointer("/status/completed").and_then(Value::as_bool) == Some(true)
+                        {
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
+            msg = async {
+                match socket.as_mut() {
+                    Some(s) => s.next().await,
+                    None => futures_util::future::pending().await,
+                }
+            } => msg,
+        };
+
+        let Some(message) = ws_or_poll else {
+            socket = None;
+            continue;
+        };
+
+        match message {
+            Ok(Message::Binary(frame)) => {
+                if let Some((mime, bytes)) = decode_preview_frame(&frame) {
                     job["previewDataUrl"] = json!(format!(
                         "data:{mime};base64,{}",
-                        base64::engine::general_purpose::STANDARD.encode(preview)
+                        base64::engine::general_purpose::STANDARD.encode(bytes)
                     ));
-                    emit_update(&app, &job, None);
+                    let _ = ctx.app.emit("job-updated", job.clone());
                 }
-                Ok(Message::Text(text)) => {
-                    let Ok(event) = serde_json::from_str::<Value>(text.as_ref()) else {
-                        continue;
-                    };
-                    let event_type = event
-                        .get("type")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let data = &event["data"];
-                    if data
-                        .get("prompt_id")
-                        .and_then(Value::as_str)
-                        .is_some_and(|id| id != prompt_id)
-                    {
-                        continue;
-                    }
-                    match event_type {
-                        "execution_start" => set_job_status(&mut job, "RUNNING", None),
-                        "progress" => {
-                            if let Some(value) = data.get("value").and_then(Value::as_i64) {
-                                job["progressStep"] = json!(value);
-                            }
-                            if let Some(max) = data.get("max").and_then(Value::as_i64) {
-                                job["progressMax"] = json!(max);
-                            }
-                            set_job_status(&mut job, "RUNNING", None);
-                        }
-                        "executing" => {
-                            job["currentNode"] = data.get("node").cloned().unwrap_or(Value::Null);
-                            set_job_status(&mut job, "RUNNING", None);
-                        }
-                        "execution_error" => {
-                            let error = data
-                                .get("exception_message")
-                                .and_then(Value::as_str)
-                                .unwrap_or("ComfyUI reported a generation error.");
-                            set_job_status(&mut job, "FAILED", Some(error));
-                            if let Err(persist_error) = persist_job(&connection, &job) {
-                                eprintln!("Could not persist failed generation: {persist_error}");
-                            }
-                            emit_update(&app, &job, None);
-                            break;
-                        }
-                        "execution_interrupted" => {
-                            set_job_status(&mut job, "CANCELLED", None);
-                            if let Err(persist_error) = persist_job(&connection, &job) {
-                                eprintln!(
-                                    "Could not persist cancelled generation: {persist_error}"
-                                );
-                            }
-                            emit_update(&app, &job, None);
-                            break;
-                        }
-                        "execution_success" => {
-                            let _ =
-                                finish_from_history(&app, &client, &mut job, &settings, &prompt_id)
-                                    .await;
-                            if job["status"] == "COMPLETED" {
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                    if let Err(error) = persist_job(&connection, &job) {
-                        eprintln!("Could not persist generation progress: {error}");
-                    }
-                    emit_update(&app, &job, None);
+            }
+            Ok(Message::Text(text)) => {
+                let Ok(event) = serde_json::from_str::<Value>(text.as_ref()) else {
+                    continue;
+                };
+                let event_type = event
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let data = &event["data"];
+                if data
+                    .get("prompt_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id != prompt_id)
+                {
+                    continue;
                 }
-                Ok(Message::Close(_)) | Err(_) => {
-                    socket = None;
-                }
-                Ok(Message::Ping(payload)) => {
-                    if let Some(socket) = socket.as_mut() {
-                        let _ = socket.send(Message::Pong(payload)).await;
+                match event_type {
+                    "execution_start" => {
+                        job["status"] = json!("RUNNING");
+                        if job["startedAt"].is_null() {
+                            job["startedAt"] = json!(chrono_now());
+                        }
+                        commit_job(&ctx.app, &job, &ctx.deleted_ids);
                     }
+                    "executing" => {
+                        let node_val = data.get("node").cloned().unwrap_or(Value::Null);
+                        if !node_val.is_null() {
+                            job["status"] = json!("RUNNING");
+                            if job["startedAt"].is_null() {
+                                job["startedAt"] = json!(chrono_now());
+                            }
+                            job["currentNode"] = node_val;
+                            commit_job(&ctx.app, &job, &ctx.deleted_ids);
+                        }
+                    }
+                    "progress" => {
+                        job["status"] = json!("RUNNING");
+                        if job["startedAt"].is_null() {
+                            job["startedAt"] = json!(chrono_now());
+                        }
+                        if let Some(v) = data.get("value").and_then(Value::as_i64) {
+                            job["progressStep"] = json!(v);
+                        }
+                        if let Some(m) = data.get("max").and_then(Value::as_i64) {
+                            job["progressMax"] = json!(m);
+                        }
+                        if let Some(node) = data.get("node").and_then(Value::as_str) {
+                            job["currentNode"] = json!(node);
+                        }
+                        commit_job(&ctx.app, &job, &ctx.deleted_ids);
+                    }
+                    "execution_error" => {
+                        let msg = data
+                            .get("exception_message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("ComfyUI reported a generation error.");
+                        let node_type = data
+                            .get("node_type")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        let full = if node_type.is_empty() {
+                            msg.to_string()
+                        } else {
+                            format!("{node_type}: {msg}")
+                        };
+                        let kind = classify_comfy_error(&full);
+                        fail_job(&mut job, kind, &full);
+                        return;
+                    }
+                    "execution_interrupted" => {
+                        fail_job(&mut job, "CANCELLED", "Execution interrupted by user.");
+                        return;
+                    }
+                    "execution_success" => {
+                        break;
+                    }
+                    _ => {}
                 }
-                _ => {}
+            }
+            Ok(Message::Ping(payload)) => {
+                if let Some(ref mut s) = socket {
+                    let _ = s.send(Message::Pong(payload)).await;
+                }
+            }
+            Ok(Message::Close(_)) | Err(_) => {
+                socket = None;
+            }
+            _ => {}
+        }
+    }
+
+    if ctx.is_deleted(job_id) {
+        return;
+    }
+    if ctx.is_cancelled(job_id) {
+        fail_job(&mut job, "CANCELLED", "Cancelled by user.");
+        return;
+    }
+
+    job["status"] = json!("PROCESSING_OUTPUT");
+    commit_job(&ctx.app, &job, &ctx.deleted_ids);
+
+    // Fetch history with short retry for filesystem sync
+    let mut history_entry = None;
+    for attempt in 0..8 {
+        if let Ok(history) = client.get_history(&prompt_id).await {
+            if let Some(entry) = entry_for_prompt(&history, &prompt_id) {
+                if !extract_history_outputs(&entry, spec.output_node_id).is_empty() || attempt == 7
+                {
+                    history_entry = Some(entry);
+                    break;
+                }
             }
         }
-        if let Ok(mut active) = active.0.lock() {
-            active.remove(&job_id);
-        };
+        tokio::time::sleep(Duration::from_millis(250)).await;
     }
-}
 
-#[tauri::command]
-pub(crate) async fn submit_generation(
-    app: tauri::AppHandle,
-    request: Value,
-    active: State<'_, ActiveGenerations>,
-) -> Result<Vec<Value>, String> {
-    let (store, defaults, _) = settings_context(&app)?;
-    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
-    let client = ComfyApiClient::new(&settings.comfy_host, settings.comfy_port)?;
-    let (samplers, schedulers) = client.get_samplers_and_schedulers().await?;
-    let checkpoints = client.list_checkpoints().await?;
-    let (request, seed) = validate_txt2img_request(&request, &checkpoints, &samplers, &schedulers)?;
-    let job_id = job_id();
-    let client_id = format!("kirea-client-{job_id}");
-    let websocket_url = client.websocket_url(&client_id);
-    let (socket, _) = tokio_tungstenite::connect_async(websocket_url.as_str())
-        .await
-        .map_err(|error| format!("Could not connect to ComfyUI progress stream: {error}"))?;
-    let graph = build_txt2img_graph(&request, seed);
-    let prompt_id = client.submit_prompt(&graph, &client_id).await?;
-    let job = create_job_value(&job_id, Some(&prompt_id), &request, "QUEUED");
-    let connection = open_profile_database()?;
-    persist_job(&connection, &job)?;
-    emit_update(&app, &job, None);
-    {
-        let mut active = active
-            .0
-            .lock()
-            .map_err(|_| "The active generation registry is unavailable.".to_string())?;
-        active.insert(job_id.clone(), prompt_id.clone());
+    let Some(entry) = history_entry else {
+        fail_job(
+            &mut job,
+            "MISSING_OUTPUT",
+            "ComfyUI completed execution but history entry was missing.",
+        );
+        return;
+    };
+
+    if entry.pointer("/status/status_str").and_then(Value::as_str) == Some("error") {
+        let details = entry
+            .pointer("/status/messages")
+            .map(|m| m.to_string())
+            .unwrap_or_else(|| "ComfyUI execution error.".into());
+        let kind = classify_comfy_error(&details);
+        fail_job(
+            &mut job,
+            kind,
+            &format!("ComfyUI reported execution error: {details}"),
+        );
+        return;
     }
-    let watcher_app = app.clone();
-    let watcher_client = client.clone();
-    let watcher_settings = settings.clone();
-    let watcher_active = active.inner().clone();
-    let watcher_job_id = job_id.clone();
-    tokio::spawn(async move {
-        GenerationWatch {
-            app: watcher_app,
-            client: watcher_client,
-            settings: watcher_settings,
-            job_id: watcher_job_id,
-            prompt_id,
-            job,
-            socket,
-            active: watcher_active,
-        }
-        .run()
-        .await;
+
+    let outputs = extract_history_outputs(&entry, spec.output_node_id);
+    if outputs.is_empty() {
+        fail_job(
+            &mut job,
+            "MISSING_OUTPUT",
+            "ComfyUI finished without producing any output image files.",
+        );
+        return;
+    }
+
+    let created_at = chrono_now();
+    let output_format = req
+        .get("outputFormat")
+        .and_then(Value::as_str)
+        .unwrap_or("png");
+    let source_input_path = req
+        .get("inputImagePath")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.to_string());
+
+    let mut saved_paths = Vec::with_capacity(outputs.len());
+    let mut saved_records = Vec::with_capacity(outputs.len());
+
+    let kirea_meta = json!({
+        "app": "Kirea Studio",
+        "version": "1.0.0",
+        "jobId": job_id,
+        "workflowId": spec.id,
+        "workflowVersion": spec.version,
+        "mode": mode,
+        "prompt": job["prompt"],
+        "negativePrompt": job["negativePrompt"],
+        "checkpoint": job["checkpoint"],
+        "vae": req.get("vae").cloned().unwrap_or_else(|| json!("auto")),
+        "loras": req.get("loras").cloned().unwrap_or_else(|| json!([])),
+        "seed": resolved_seed,
+        "width": req.get("width").and_then(Value::as_i64).unwrap_or(1024),
+        "height": req.get("height").and_then(Value::as_i64).unwrap_or(1024),
+        "steps": req.get("steps").and_then(Value::as_i64).unwrap_or(28),
+        "cfg": req.get("cfg").and_then(Value::as_f64).unwrap_or(6.0),
+        "sampler": req.get("sampler").and_then(Value::as_str).unwrap_or("euler_ancestral"),
+        "scheduler": req.get("scheduler").and_then(Value::as_str).unwrap_or("normal"),
+        "denoise": req.get("denoise").and_then(Value::as_f64).unwrap_or(1.0),
+        "hiresFix": req.get("hiresFix").cloned().unwrap_or(Value::Null),
+        "upscale": req.get("upscale").cloned().unwrap_or(Value::Null),
+        "createdAt": created_at
     });
-    Ok(vec![create_job_value(&job_id, None, &request, "QUEUED")])
+
+    for (idx, (filename, subfolder, out_type)) in outputs.iter().enumerate() {
+        let raw_png = match client.fetch_output(filename, subfolder, out_type).await {
+            Ok(b) => b,
+            Err(error) => {
+                fail_job(&mut job, "MISSING_OUTPUT", &error);
+                return;
+            }
+        };
+        let saved = match save_generated_image(
+            &raw_png,
+            &settings.output_directory,
+            output_format,
+            &kirea_meta,
+            resolved_seed,
+            idx,
+            &created_at,
+        ) {
+            Ok(s) => s,
+            Err(error) => {
+                fail_job(&mut job, "RUNTIME_CRASH", &error);
+                return;
+            }
+        };
+        saved_paths.push(saved.file_path.clone());
+        saved_records.push(json!({
+            "id": short_id("img"),
+            "jobId": job_id,
+            "filePath": saved.file_path,
+            "fileName": saved.file_name,
+            "format": saved.format,
+            "width": saved.width,
+            "height": saved.height,
+            "sizeBytes": saved.size_bytes,
+            "prompt": job["prompt"],
+            "negativePrompt": job["negativePrompt"],
+            "seed": resolved_seed,
+            "checkpoint": job["checkpoint"],
+            "loras": req.get("loras").cloned().unwrap_or_else(|| json!([])),
+            "workflowId": spec.id,
+            "sampler": req.get("sampler").and_then(Value::as_str).unwrap_or("euler_ancestral"),
+            "scheduler": req.get("scheduler").and_then(Value::as_str).unwrap_or("normal"),
+            "steps": req.get("steps").and_then(Value::as_i64).unwrap_or(28),
+            "cfg": req.get("cfg").and_then(Value::as_f64).unwrap_or(6.0),
+            "denoise": req.get("denoise").and_then(Value::as_f64).unwrap_or(1.0),
+            "mode": mode,
+            "tags": [],
+            "createdAt": created_at,
+            "sourceImagePath": source_input_path
+        }));
+    }
+
+    if ctx.is_deleted(job_id) {
+        return;
+    }
+
+    let completed_max = if mode == "upscale" {
+        1
+    } else {
+        req.get("steps").and_then(Value::as_i64).unwrap_or(28)
+    };
+    job["status"] = json!("COMPLETED");
+    job["errorKind"] = json!("NONE");
+    job["errorMessage"] = Value::Null;
+    job["progressStep"] = json!(completed_max);
+    job["progressMax"] = json!(completed_max);
+    job["currentNode"] = Value::Null;
+    job["outputPaths"] = json!(saved_paths);
+    job["completedAt"] = json!(created_at);
+
+    let prompt_text = job["prompt"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let title_snippet: String = {
+        let mut chars = prompt_text.chars();
+        let taken: String = chars.by_ref().take(48).collect();
+        if chars.next().is_some() {
+            format!("{taken}…")
+        } else if taken.is_empty() {
+            "Untitled Prompt".into()
+        } else {
+            taken
+        }
+    };
+    let neg_text = job["negativePrompt"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let prompt_entry = if mode == "upscale" || prompt_text.is_empty() {
+        None
+    } else {
+        Some((title_snippet, prompt_text, neg_text))
+    };
+
+    let mut db_conn = match open_vault_db() {
+        Ok(c) => c,
+        Err(error) => {
+            fail_job(&mut job, "RUNTIME_CRASH", &error);
+            return;
+        }
+    };
+    let hydrated_images = match record_completed_generation_tx(
+        &mut db_conn,
+        &job,
+        &saved_records,
+        prompt_entry
+            .as_ref()
+            .map(|(t, p, n)| (t.as_str(), p.as_str(), n.as_str())),
+    ) {
+        Ok(list) => list,
+        Err(error) => {
+            fail_job(&mut job, "RUNTIME_CRASH", &error);
+            return;
+        }
+    };
+
+    let _ = ctx.app.emit("job-updated", job);
+    for img in hydrated_images {
+        let _ = ctx.app.emit("image-created", img);
+    }
 }
 
 #[tauri::command]
-pub(crate) async fn cancel_generation(
+pub(crate) fn validate_job(request: Value) -> Result<Vec<ValidationIssue>, String> {
+    let conn = open_vault_db()?;
+    let models = list_models_from_db(&conn, None)?;
+    Ok(validate_generation_request(&request, &models))
+}
+
+#[tauri::command]
+pub(crate) fn submit_job(
     app: tauri::AppHandle,
-    job_id: String,
-    active: State<'_, ActiveGenerations>,
-) -> Result<bool, String> {
-    if job_id.is_empty() || job_id.len() > 128 {
-        return Err("Generation job ID is invalid.".into());
+    orchestrator: State<'_, GenerationOrchestrator>,
+    process: State<'_, RuntimeProcess>,
+    request: Value,
+) -> Result<Vec<Value>, String> {
+    let mode = request
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("txt2img");
+    if matches!(mode, "t2v" | "i2v") {
+        return Err("Video generation is outside the current Image Studio Tauri milestone.".into());
     }
-    let prompt_id = active
-        .0
-        .lock()
-        .map_err(|_| "The active generation registry is unavailable.".to_string())?
-        .get(&job_id)
-        .cloned();
-    let Some(prompt_id) = prompt_id else {
+
+    let conn = open_vault_db()?;
+    let models = list_models_from_db(&conn, None)?;
+    let issues = validate_generation_request(&request, &models);
+    let errors: Vec<String> = issues
+        .iter()
+        .filter(|i| i.severity == "error")
+        .map(|i| i.message.clone())
+        .collect();
+    if !errors.is_empty() {
+        return Err(errors.join(" "));
+    }
+
+    let workflow_id = request
+        .get("workflowId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "Missing workflowId.".to_string())?;
+    let spec = get_workflow_spec(workflow_id)
+        .ok_or_else(|| format!("Unknown image workflow '{workflow_id}'."))?;
+
+    let batch_total = request
+        .get("batchCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .clamp(1, 8);
+    let req_seed = request.get("seed").and_then(Value::as_i64).unwrap_or(-1);
+    let is_random =
+        req_seed == -1 || request.get("randomSeed").and_then(Value::as_bool) == Some(true);
+    let base_seed = if is_random {
+        next_random_seed_u32()
+    } else {
+        req_seed.max(0)
+    };
+
+    let sender = orchestrator.ensure_sender(&app, process.inner().clone());
+    let mut created = Vec::with_capacity(batch_total as usize);
+
+    for idx in 0..batch_total {
+        let job_seed = if is_random {
+            next_random_seed_u32()
+        } else {
+            base_seed + idx as i64
+        };
+        let mut per_job_req = request.clone();
+        if let Some(obj) = per_job_req.as_object_mut() {
+            obj.insert("seed".into(), json!(job_seed));
+            obj.insert("randomSeed".into(), json!(false));
+            obj.insert("batchCount".into(), json!(1));
+        }
+
+        let is_upscale = mode == "upscale";
+        let display_checkpoint = if is_upscale {
+            per_job_req
+                .pointer("/upscale/upscaler")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("lanczos")
+                .to_string()
+        } else {
+            per_job_req
+                .get("checkpoint")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let display_prompt = if is_upscale {
+            let scale = per_job_req
+                .pointer("/upscale/scale")
+                .and_then(Value::as_u64)
+                .unwrap_or(4);
+            format!("AI Upscale {scale}× ({display_checkpoint})")
+        } else {
+            per_job_req
+                .get("prompt")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let negative_prompt = if is_upscale {
+            String::new()
+        } else {
+            per_job_req
+                .get("negativePrompt")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let initial_progress_max = if is_upscale {
+            1
+        } else {
+            per_job_req
+                .get("steps")
+                .and_then(Value::as_i64)
+                .unwrap_or(28)
+        };
+
+        let job = json!({
+            "id": short_id("job"),
+            "promptId": Value::Null,
+            "status": "IDLE",
+            "errorKind": "NONE",
+            "errorMessage": Value::Null,
+            "prompt": display_prompt,
+            "negativePrompt": negative_prompt,
+            "checkpoint": display_checkpoint,
+            "workflowId": spec.id,
+            "workflowVersion": spec.version,
+            "mode": mode,
+            "settings": per_job_req,
+            "progressStep": 0,
+            "progressMax": initial_progress_max,
+            "currentNode": Value::Null,
+            "previewDataUrl": Value::Null,
+            "outputPaths": [],
+            "submittedAt": chrono_now(),
+            "startedAt": Value::Null,
+            "completedAt": Value::Null,
+            "batchIndex": idx + 1,
+            "batchTotal": batch_total,
+            "characterId": request.get("characterId").cloned().unwrap_or(Value::Null),
+            "loraRecipeId": request.get("loraRecipeId").cloned().unwrap_or(Value::Null),
+            "storyId": request.get("storyId").cloned().unwrap_or(Value::Null),
+            "storySceneId": request.get("storySceneId").cloned().unwrap_or(Value::Null),
+            "startupInterrupted": false
+        });
+
+        let job_id = job["id"].as_str().unwrap_or_default().to_string();
+        upsert_job_in_db(&conn, &job)?;
+        {
+            let mut pending = orchestrator
+                .pending_ids
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            pending.push(job_id.clone());
+        }
+        let _ = app.emit("job-updated", job.clone());
+        let _ = sender.send(job_id);
+        created.push(job);
+    }
+
+    if let Some(recipe_id) = request.get("loraRecipeId").and_then(Value::as_str) {
+        if !recipe_id.trim().is_empty() {
+            let now = chrono_now();
+            let _ = conn.execute(
+                "UPDATE lora_recipes SET usage_count = usage_count + 1, last_used_at = ?1 WHERE id = ?2",
+                params![now, recipe_id],
+            );
+        }
+    }
+
+    Ok(created)
+}
+
+#[tauri::command]
+pub(crate) fn list_jobs() -> Result<Vec<Value>, String> {
+    let conn = open_vault_db()?;
+    list_jobs_from_db(&conn)
+}
+
+#[tauri::command]
+pub(crate) async fn cancel_job(
+    app: tauri::AppHandle,
+    orchestrator: State<'_, GenerationOrchestrator>,
+    job_id: String,
+) -> Result<bool, String> {
+    if orchestrator.is_deleted(&job_id) {
+        return Ok(false);
+    }
+
+    let conn = open_vault_db()?;
+    let Some(mut job) = get_job_from_db(&conn, &job_id)? else {
         return Ok(false);
     };
-    let (store, defaults, _) = settings_context(&app)?;
-    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
-    let client = ComfyApiClient::new(&settings.comfy_host, settings.comfy_port)?;
-    client.interrupt_prompt(&prompt_id).await?;
-    Ok(true)
+    let status = job["status"].as_str().unwrap_or_default();
+    if matches!(status, "COMPLETED" | "FAILED" | "CANCELLED") {
+        return Ok(false);
+    }
+
+    {
+        orchestrator
+            .cancelled_ids
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(job_id.clone());
+    }
+
+    let was_pending = {
+        let mut pending = orchestrator
+            .pending_ids
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let had = pending.iter().any(|id| id == &job_id);
+        pending.retain(|id| id != &job_id);
+        had
+    };
+
+    if was_pending {
+        job["status"] = json!("CANCELLED");
+        job["errorKind"] = json!("CANCELLED");
+        job["errorMessage"] = json!("Cancelled before starting.");
+        job["completedAt"] = json!(chrono_now());
+        job["currentNode"] = Value::Null;
+        upsert_job_in_db(&conn, &job)?;
+        let _ = app.emit("job-updated", job);
+        return Ok(true);
+    }
+
+    let is_active = orchestrator
+        .active_job_id
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_deref()
+        == Some(job_id.as_str());
+    if is_active {
+        let prompt_id = orchestrator
+            .active_prompt_id
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        if let Ok((store, defaults, _)) = settings_context(&app) {
+            if let Ok(settings) = store.load(&defaults) {
+                if let Ok(client) = ComfyApiClient::new(&settings.comfy_host, settings.comfy_port) {
+                    if let Some(ref pid) = prompt_id {
+                        let _ = client.interrupt_prompt(pid).await;
+                        let _ = client.delete_queue_items(std::slice::from_ref(pid)).await;
+                    }
+                }
+            }
+        }
+        return Ok(true);
+    }
+
+    Ok(false)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{
-        build_txt2img_graph, decode_preview_frame, png_dimensions, validate_txt2img_request,
-    };
-    use serde_json::json;
-
-    fn request() -> serde_json::Value {
-        json!({
-            "workflowId": "t2i_sdxl_base",
-            "mode": "txt2img",
-            "prompt": "A watercolor landscape at sunrise",
-            "negativePrompt": "blurry",
-            "checkpoint": "NovaCartoonILV6.safetensors",
-            "width": 1024,
-            "height": 1024,
-            "steps": 24,
-            "cfg": 6.5,
-            "sampler": "dpmpp_2m",
-            "scheduler": "karras",
-            "seed": 42,
-            "randomSeed": false,
-            "batchCount": 1,
-            "batchSize": 1,
-            "outputFormat": "png",
-            "inputImagePath": null,
-            "loras": [],
-            "hiresFix": { "enabled": false }
-        })
+#[tauri::command]
+pub(crate) fn retry_job(
+    app: tauri::AppHandle,
+    orchestrator: State<'_, GenerationOrchestrator>,
+    process: State<'_, RuntimeProcess>,
+    job_id: String,
+) -> Result<Vec<Value>, String> {
+    let conn = open_vault_db()?;
+    let prev =
+        get_job_from_db(&conn, &job_id)?.ok_or_else(|| format!("Job '{job_id}' not found."))?;
+    let mut settings = prev.get("settings").cloned().unwrap_or_else(|| json!({}));
+    if let Some(obj) = settings.as_object_mut() {
+        if obj
+            .get("workflowId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            obj.insert("workflowId".into(), prev["workflowId"].clone());
+        }
+        if obj
+            .get("checkpoint")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            obj.insert("checkpoint".into(), prev["checkpoint"].clone());
+        }
+        if obj
+            .get("prompt")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            obj.insert("prompt".into(), prev["prompt"].clone());
+        }
+        obj.insert("batchCount".into(), json!(1));
     }
+    submit_job(app, orchestrator, process, settings)
+}
 
-    #[test]
-    fn accepts_the_supported_text_to_image_request_and_builds_comfy_graph() {
-        let (validated, seed) = validate_txt2img_request(
-            &request(),
-            &["NovaCartoonILV6.safetensors".into()],
-            &["dpmpp_2m".into()],
-            &["karras".into()],
-        )
-        .expect("valid T2I request");
-        let graph = build_txt2img_graph(&validated, seed);
-
-        assert_eq!(seed, 42);
-        assert_eq!(graph["1"]["class_type"], "CheckpointLoaderSimple");
-        assert_eq!(
-            graph["1"]["inputs"]["ckpt_name"],
-            "NovaCartoonILV6.safetensors"
-        );
-        assert_eq!(graph["5"]["class_type"], "KSampler");
-        assert_eq!(graph["5"]["inputs"]["seed"], 42);
-        assert_eq!(graph["7"]["class_type"], "SaveImage");
+#[tauri::command]
+pub(crate) async fn delete_job(
+    app: tauri::AppHandle,
+    orchestrator: State<'_, GenerationOrchestrator>,
+    job_id: String,
+) -> Result<bool, String> {
+    let _ = cancel_job(app.clone(), orchestrator.clone(), job_id.clone()).await;
+    {
+        orchestrator
+            .deleted_ids
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(job_id.clone());
+        let mut pending = orchestrator
+            .pending_ids
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        pending.retain(|id| id != &job_id);
     }
-
-    #[test]
-    fn rejects_generation_modes_or_models_outside_the_native_slice() {
-        let mut unsupported_mode = request();
-        unsupported_mode["mode"] = json!("img2img");
-        assert!(validate_txt2img_request(
-            &unsupported_mode,
-            &["NovaCartoonILV6.safetensors".into()],
-            &["dpmpp_2m".into()],
-            &["karras".into()],
-        )
-        .is_err());
-
-        assert!(validate_txt2img_request(
-            &request(),
-            &["DifferentCheckpoint.safetensors".into()],
-            &["dpmpp_2m".into()],
-            &["karras".into()],
-        )
-        .is_err());
+    let conn = open_vault_db()?;
+    let changes = conn
+        .execute("DELETE FROM generation_jobs WHERE id = ?1", params![job_id])
+        .map_err(|error| format!("Could not delete generation job: {error}"))?;
+    if changes > 0 {
+        let _ = app.emit("job-deleted", job_id);
+        Ok(true)
+    } else {
+        Ok(false)
     }
+}
 
-    #[test]
-    fn validates_png_output_header_before_persistence() {
-        let mut png_header = [0_u8; 24];
-        png_header[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
-        png_header[12..16].copy_from_slice(b"IHDR");
-        png_header[16..20].copy_from_slice(&1024_u32.to_be_bytes());
-        png_header[20..24].copy_from_slice(&768_u32.to_be_bytes());
-        assert_eq!(
-            png_dimensions(&png_header).expect("valid PNG header"),
-            (1024, 768)
-        );
-        assert!(png_dimensions(b"not a PNG").is_err());
+#[tauri::command]
+pub(crate) async fn delete_jobs(
+    app: tauri::AppHandle,
+    orchestrator: State<'_, GenerationOrchestrator>,
+    job_ids: Vec<String>,
+) -> Result<usize, String> {
+    let mut deleted_count = 0_usize;
+    for id in job_ids {
+        if delete_job(app.clone(), orchestrator.clone(), id).await? {
+            deleted_count += 1;
+        }
     }
-
-    #[test]
-    fn decodes_comfyui_preview_frame_headers() {
-        let mut frame = [0_u8, 0, 0, 2, 0, 0, 0, 1].to_vec();
-        frame.extend_from_slice(b"\xff\xd8\xffjpeg-data");
-
-        let (mime, image) = decode_preview_frame(&frame).expect("valid ComfyUI preview");
-        assert_eq!(mime, "image/jpeg");
-        assert_eq!(image, b"\xff\xd8\xffjpeg-data");
-    }
+    Ok(deleted_count)
 }
