@@ -90,3 +90,8 @@ export async function setNativeHuggingFaceToken(token: string): Promise<boolean>
   assertTauriRuntime();
   return invoke<boolean>("set_huggingface_token", { token });
 }
+
+export async function openNativePath(targetPath: string): Promise<void> {
+  assertTauriRuntime();
+  await invoke("open_path", { targetPath });
+}

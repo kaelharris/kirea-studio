@@ -11,7 +11,7 @@ mod path_safety;
 pub mod settings_store;
 
 use credential_store::{CredentialKind, CredentialStore};
-use path_safety::is_reparse_point;
+use path_safety::{canonicalize_approved_path, is_reparse_point};
 use settings_store::{default_settings, AppSettings, SettingsPatch, SettingsStore};
 
 #[derive(Debug, Serialize)]
@@ -143,6 +143,60 @@ fn set_huggingface_token(token: String) -> Result<bool, String> {
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn open_path(app: tauri::AppHandle, target_path: String) -> Result<(), String> {
+    if target_path.is_empty() || target_path.encode_utf16().count() > 1024 {
+        return Err("Path must contain 1 to 1024 characters.".into());
+    }
+
+    let (store, defaults, _) = settings_context(&app)?;
+    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
+    let user_data_dir = resolve_legacy_user_data_dir()?;
+    let pictures_dir = app
+        .path()
+        .picture_dir()
+        .map_err(|error| format!("Could not resolve the Pictures directory: {error}"))?;
+
+    let mut approved_roots = vec![
+        user_data_dir.clone(),
+        user_data_dir.join("logs"),
+        pictures_dir.join("Kirea Studio"),
+        user_data_dir.join("models"),
+        user_data_dir.join("runtime").join("comfyui-managed"),
+    ];
+    approved_roots.extend(
+        [
+            settings.output_directory,
+            settings.download_directory,
+            settings.external_comfy_path,
+            settings.managed_comfy_path,
+        ]
+        .into_iter()
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from),
+    );
+    approved_roots.extend(
+        settings
+            .extra_model_dirs
+            .into_iter()
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from),
+    );
+
+    let resolved = canonicalize_approved_path(&PathBuf::from(target_path), &approved_roots)
+        .map_err(|error| error.to_string())?;
+    let resolved_text = resolved.to_string_lossy().into_owned();
+    if resolved.is_file() {
+        app.opener()
+            .reveal_item_in_dir(resolved_text)
+            .map_err(|error| format!("Could not reveal path: {error}"))
+    } else {
+        app.opener()
+            .open_path(resolved_text, None::<&str>)
+            .map_err(|error| format!("Could not open path: {error}"))
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -153,7 +207,8 @@ pub fn run() {
             get_settings,
             update_settings,
             set_civitai_api_key,
-            set_huggingface_token
+            set_huggingface_token,
+            open_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");

@@ -7,6 +7,7 @@ fn main() {
             "update_settings",
             "set_civitai_api_key",
             "set_huggingface_token",
+            "open_path",
         ]),
     ))
     .expect("failed to build Tauri application metadata");

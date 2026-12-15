@@ -11,6 +11,7 @@
     "allow-get-settings",
     "allow-update-settings",
     "allow-set-civitai-api-key",
-    "allow-set-huggingface-token"
+    "allow-set-huggingface-token",
+    "allow-open-path"
   ]
 }
