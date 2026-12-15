@@ -9,6 +9,7 @@
     "dialog:allow-open",
     "allow-open-external-url",
     "allow-get-settings",
+    "allow-get-comfy-system-stats",
     "allow-update-settings",
     "allow-set-civitai-api-key",
     "allow-set-huggingface-token",

@@ -1,9 +1,27 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { z } from "zod";
 import type { AppSettings } from "../../shared/types";
 
 const MAX_DIALOG_TITLE_LENGTH = 128;
 const MAX_EXTERNAL_URL_LENGTH = 2048;
+
+const NativeComfySystemStatsSchema = z.object({
+  comfyVersion: z.string().nullable(),
+  pythonVersion: z.string().nullable(),
+  pytorchVersion: z.string().nullable(),
+  devices: z.array(
+    z.object({
+      name: z.string(),
+      type: z.string(),
+      index: z.number().int().nonnegative(),
+      vramTotal: z.number().nonnegative(),
+      vramFree: z.number().nonnegative(),
+    })
+  ),
+});
+
+export type NativeComfySystemStats = z.infer<typeof NativeComfySystemStatsSchema>;
 
 function assertTauriRuntime(): void {
   if (!isTauri()) {
@@ -66,6 +84,12 @@ export async function openNativeExternalUrl(rawUrl: string): Promise<void> {
 export async function getNativeSettings(): Promise<AppSettings> {
   assertTauriRuntime();
   return invoke<AppSettings>("get_settings");
+}
+
+export async function getNativeComfySystemStats(): Promise<NativeComfySystemStats> {
+  assertTauriRuntime();
+  const result: unknown = await invoke("get_comfy_system_stats");
+  return NativeComfySystemStatsSchema.parse(result);
 }
 
 export async function updateNativeSettings(

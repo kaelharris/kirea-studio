@@ -4,6 +4,7 @@ fn main() {
             "native_bootstrap",
             "open_external_url",
             "get_settings",
+            "get_comfy_system_stats",
             "update_settings",
             "set_civitai_api_key",
             "set_huggingface_token",

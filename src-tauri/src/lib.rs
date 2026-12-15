@@ -1,3 +1,4 @@
+use comfy_client::{ComfyApiClient, ComfySystemStats};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -9,6 +10,7 @@ use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+mod comfy_client;
 pub mod credential_store;
 mod path_safety;
 pub mod settings_store;
@@ -125,6 +127,14 @@ fn get_settings(app: tauri::AppHandle) -> Result<AppSettings, String> {
     let mut settings = store.load(&defaults).map_err(|error| error.to_string())?;
     apply_credential_status(&mut settings, &credentials)?;
     Ok(settings)
+}
+
+#[tauri::command]
+async fn get_comfy_system_stats(app: tauri::AppHandle) -> Result<ComfySystemStats, String> {
+    let (store, defaults, _) = settings_context(&app)?;
+    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
+    let client = ComfyApiClient::new(&settings.comfy_host, settings.comfy_port)?;
+    client.get_system_stats().await
 }
 
 #[tauri::command]
@@ -374,6 +384,7 @@ pub fn run() {
             native_bootstrap,
             open_external_url,
             get_settings,
+            get_comfy_system_stats,
             update_settings,
             set_civitai_api_key,
             set_huggingface_token,
