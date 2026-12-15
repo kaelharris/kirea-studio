@@ -101,6 +101,7 @@ interface CreateCreativeModeProps {
   onDeleteImage?: (id: string) => Promise<void> | void;
   onDeleteJob?: (jobId: string) => Promise<void> | void;
   onToast?: (msg: string, tone?: "info" | "error") => void;
+  nativeTxt2ImgOnly?: boolean;
 }
 
 export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
@@ -134,6 +135,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
   onDeleteImage,
   onDeleteJob,
   onToast,
+  nativeTxt2ImgOnly = false,
 }) => {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [showNegative, setShowNegative] = useState(false);
@@ -242,12 +244,12 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
         },
         separator: true,
       },
-      {
+      ...(!nativeTxt2ImgOnly ? [{
         id: "prompt-magic",
         label: "Magic Prompt Enhancement...",
         icon: <Wand2 className="w-3.5 h-3.5 text-accent" />,
         onClick: () => setMagicModalOpen(true),
-      },
+      }] : []),
       {
         id: "prompt-snippets",
         label: "Append Snippet",
@@ -415,7 +417,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
         icon: <FolderIcon className="w-3.5 h-3.5" />,
         onClick: () => void window.kirea.openPath(img.filePath),
       },
-      {
+      ...(!nativeTxt2ImgOnly ? [{
         id: "img-delete",
         label: "Delete Generation",
         icon: <Trash2 className="w-3.5 h-3.5 text-danger" />,
@@ -428,7 +430,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
             label: `Generation (${img.width}×${img.height}, Seed ${img.seed})`,
           });
         },
-      },
+      }] : []),
     ];
 
     showContextMenu({
@@ -453,6 +455,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
   // Keyboard deletion shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (nativeTxt2ImgOnly) return;
       if (!shouldHandleGenerationDeleteKey(e, e.target, Boolean(deleteConfirmTarget))) return;
 
       if (failedJob && !activeJob) {
@@ -476,7 +479,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [deleteConfirmTarget, failedJob, activeJob, threadImages]);
+  }, [deleteConfirmTarget, failedJob, activeJob, threadImages, nativeTxt2ImgOnly]);
   const characterAvatar = activeCharacter?.references[0]?.filePath;
   const hasReference = draft.mode === "img2img" && Boolean(draft.inputImagePath);
   const engineOnline = runtime.status === "connected";
@@ -537,7 +540,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
             </span>
           </div>
 
-          {failedJob && !activeJob && (
+          {failedJob && !activeJob && !nativeTxt2ImgOnly && (
             <div className="mt-4 rounded-xl border-2 border-danger/40 bg-danger/10 p-4 shadow-[2px_2px_0px_#0B0C10]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -886,14 +889,18 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
 
               <span aria-hidden="true" className="h-4 w-px bg-border" />
 
-              <Button size="sm" variant="ghost" onClick={onOpenCharacters}>
-                <Users className="h-3.5 w-3.5" />
-                Character
-              </Button>
-              <Button size="sm" variant="ghost" onClick={onPickReference}>
-                <ImagePlus className="h-3.5 w-3.5" />
-                Reference
-              </Button>
+              {!nativeTxt2ImgOnly && (
+                <>
+                  <Button size="sm" variant="ghost" onClick={onOpenCharacters}>
+                    <Users className="h-3.5 w-3.5" />
+                    Character
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={onPickReference}>
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    Reference
+                  </Button>
+                </>
+              )}
 
               <div className="ml-auto flex items-center gap-2">
                 <label className="sr-only" htmlFor="creative-batch">
@@ -933,7 +940,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
 
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-              <button
+              {!nativeTxt2ImgOnly && <button
                 type="button"
                 aria-expanded={showNegative}
                 onClick={() => setShowNegative((open) => !open)}
@@ -941,7 +948,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
               >
                 Negative prompt
                 {draft.negativePrompt.trim() ? " · set" : ""}
-              </button>
+              </button>}
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -1034,22 +1041,24 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
         </div>
       </div>
 
-      <MagicPromptModal
-        open={magicModalOpen}
-        onClose={() => setMagicModalOpen(false)}
-        currentPrompt={draft.prompt}
-        architecture={inferModelArchitecture(draft.checkpoint)}
-        onApply={(newPrompt) => {
-          setDraft((p) => ({ ...p, prompt: newPrompt }));
-          setMagicModalOpen(false);
-        }}
-        onAppend={(appendedPrompt) => {
-          setDraft((p) => ({ ...p, prompt: appendedPrompt }));
-          setMagicModalOpen(false);
-        }}
-      />
+      {!nativeTxt2ImgOnly && (
+        <MagicPromptModal
+          open={magicModalOpen}
+          onClose={() => setMagicModalOpen(false)}
+          currentPrompt={draft.prompt}
+          architecture={inferModelArchitecture(draft.checkpoint)}
+          onApply={(newPrompt) => {
+            setDraft((p) => ({ ...p, prompt: newPrompt }));
+            setMagicModalOpen(false);
+          }}
+          onAppend={(appendedPrompt) => {
+            setDraft((p) => ({ ...p, prompt: appendedPrompt }));
+            setMagicModalOpen(false);
+          }}
+        />
+      )}
 
-      <ConfirmDialog
+      {!nativeTxt2ImgOnly && <ConfirmDialog
         open={Boolean(deleteConfirmTarget)}
         onClose={() => setDeleteConfirmTarget(null)}
         onConfirm={handleConfirmDelete}
@@ -1058,7 +1067,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
         confirmLabel="Yes, Delete"
         danger
         defaultFocusConfirm
-      />
+      />}
     </div>
   );
 };

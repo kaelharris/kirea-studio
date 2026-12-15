@@ -49,6 +49,7 @@ export interface CreatePageProps {
   }) => Promise<void>;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onToast: (msg: string, tone?: "info" | "error") => void;
+  nativeTxt2ImgOnly?: boolean;
 }
 
 export const DEFAULT_HIRES_CONFIG: HiresFixConfig = {

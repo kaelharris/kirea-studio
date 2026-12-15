@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { ImageOff } from "lucide-react";
+import { getNativeFileDataUrl } from "../../app/nativeDesktop";
 
 export const MediaImage: React.FC<
   React.ImgHTMLAttributes<HTMLImageElement> & {
@@ -14,9 +16,54 @@ export const MediaImage: React.FC<
   compact = false,
   onLoadFailure,
   alt,
+  src,
   ...rest
 }) => {
   const [failed, setFailed] = useState(false);
+  const [resolvedSrc, setResolvedSrc] = useState(src);
+  const onLoadFailureRef = useRef(onLoadFailure);
+
+  useEffect(() => {
+    onLoadFailureRef.current = onLoadFailure;
+  }, [onLoadFailure]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setFailed(false);
+    if (!isTauri() || typeof src !== "string" || !src.startsWith("kirea-media://image/")) {
+      setResolvedSrc(src);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    let filePath: string | null = null;
+    try {
+      filePath = new URL(src).searchParams.get("p");
+    } catch {
+      filePath = null;
+    }
+    if (!filePath) {
+      setFailed(true);
+      onLoadFailureRef.current?.();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void getNativeFileDataUrl(filePath)
+      .then((dataUrl) => {
+        if (!cancelled) setResolvedSrc(dataUrl);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFailed(true);
+        onLoadFailureRef.current?.();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
 
   if (failed) {
     const decorative = !alt;
@@ -51,6 +98,7 @@ export const MediaImage: React.FC<
     <img
       alt={alt}
       className={normalizedClass}
+      src={resolvedSrc}
       onError={() => {
         setFailed(true);
         onLoadFailure?.();

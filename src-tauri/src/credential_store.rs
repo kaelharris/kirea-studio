@@ -71,7 +71,10 @@ impl CredentialStore {
     }
 
     pub fn has_secret(&self, kind: CredentialKind) -> Result<bool, CredentialStoreError> {
-        Ok(self.get(kind)?.is_some())
+        let Some(serialized) = self.read_envelope(kind)? else {
+            return Ok(false);
+        };
+        decode_electron_safe_storage_payload(&serialized).map(|_| true)
     }
 
     pub fn set(&self, kind: CredentialKind, plaintext: &str) -> Result<bool, CredentialStoreError> {
@@ -305,6 +308,13 @@ pub fn decrypt_safe_storage_payload(
 pub fn decrypt_electron_safe_storage_envelope(
     serialized_envelope: &[u8],
 ) -> Result<SecretValue, CredentialStoreError> {
+    let ciphertext = decode_electron_safe_storage_payload(serialized_envelope)?;
+    decrypt_safe_storage_payload(&ciphertext)
+}
+
+fn decode_electron_safe_storage_payload(
+    serialized_envelope: &[u8],
+) -> Result<Vec<u8>, CredentialStoreError> {
     if serialized_envelope.is_empty() || serialized_envelope.len() > MAX_ENVELOPE_SIZE {
         return Err(CredentialStoreError::InvalidEnvelope);
     }
@@ -325,7 +335,10 @@ pub fn decrypt_electron_safe_storage_envelope(
     let ciphertext = base64::engine::general_purpose::STANDARD
         .decode(envelope.value)
         .map_err(|_| CredentialStoreError::InvalidEnvelope)?;
-    decrypt_safe_storage_payload(&ciphertext)
+    if ciphertext.is_empty() || ciphertext.len() > MAX_DPAPI_PAYLOAD_SIZE {
+        return Err(CredentialStoreError::InvalidPayload);
+    }
+    Ok(ciphertext)
 }
 
 pub fn encrypt_electron_safe_storage_envelope(
@@ -537,6 +550,32 @@ mod tests {
         assert!(!store
             .has_secret(CredentialKind::HuggingFace)
             .expect("check cleared credential"));
+    }
+
+    #[test]
+    fn credential_presence_does_not_require_dpapi_decryption() {
+        let profile = TestProfile::create();
+        let secret_dir = profile.0.join("secrets");
+        fs::create_dir(&secret_dir).expect("create isolated secrets directory");
+        let envelope = serde_json::json!({
+            "version": 1,
+            "encrypted": true,
+            "value": base64::engine::general_purpose::STANDARD.encode([1, 2, 3])
+        });
+        fs::write(
+            secret_dir.join("civitai.json"),
+            serde_json::to_vec(&envelope).expect("serialize encrypted fixture"),
+        )
+        .expect("write encrypted fixture");
+        let store = CredentialStore::new(profile.0.clone());
+
+        assert!(store
+            .has_secret(CredentialKind::Civitai)
+            .expect("check encrypted credential presence"));
+        assert!(matches!(
+            store.get(CredentialKind::Civitai),
+            Err(CredentialStoreError::DecryptionFailed)
+        ));
     }
 
     #[test]

@@ -12,6 +12,8 @@ use url::Url;
 
 mod comfy_client;
 pub mod credential_store;
+mod native_generation;
+mod native_runtime;
 mod path_safety;
 pub mod settings_store;
 
@@ -380,11 +382,51 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(ApprovedInputFiles::default())
+        .manage(native_runtime::RuntimeProcess::default())
+        .manage(native_generation::ActiveGenerations::default())
+        .setup(|app| {
+            let app_handle = app.handle().clone();
+            let process = app
+                .state::<native_runtime::RuntimeProcess>()
+                .inner()
+                .clone();
+            if settings_context(&app_handle)
+                .and_then(|(store, defaults, _)| {
+                    store.load(&defaults).map_err(|error| error.to_string())
+                })
+                .is_ok_and(|settings| settings.auto_start_runtime)
+            {
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) =
+                        native_runtime::start_runtime_on_startup(app_handle, process).await
+                    {
+                        eprintln!("Kirea ComfyUI auto-start failed: {error}");
+                    }
+                });
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(process) = window.try_state::<native_runtime::RuntimeProcess>() {
+                    native_runtime::stop_owned_runtime(process.inner());
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             native_bootstrap,
             open_external_url,
             get_settings,
             get_comfy_system_stats,
+            native_runtime::get_runtime_state,
+            native_runtime::test_runtime_connection,
+            native_runtime::start_runtime,
+            native_runtime::stop_runtime,
+            native_runtime::get_comfy_create_support,
+            native_generation::get_native_create_data,
+            native_generation::toggle_native_image_favorite,
+            native_generation::submit_generation,
+            native_generation::cancel_generation,
             update_settings,
             set_civitai_api_key,
             set_huggingface_token,

@@ -97,11 +97,12 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
             </>
           )}
 
-          <div
-            role="tablist"
-            aria-label="Create workspace mode"
-            className="inline-flex rounded-lg border border-border bg-surface p-0.5"
-          >
+          {!props.nativeTxt2ImgOnly && (
+            <div
+              role="tablist"
+              aria-label="Create workspace mode"
+              className="inline-flex rounded-lg border border-border bg-surface p-0.5"
+            >
             <button
               type="button"
               role="tab"
@@ -128,7 +129,8 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
             >
               Advanced
             </button>
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -164,10 +166,11 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
           onToggleFavorite={(id) => void onToggleFavorite(id)}
           onDeleteImage={props.onDeleteImage}
           onDeleteJob={props.onDeleteJob}
+          nativeTxt2ImgOnly={props.nativeTxt2ImgOnly}
           jobs={props.jobs}
           onToast={props.onToast}
         />
-      ) : (
+      ) : !props.nativeTxt2ImgOnly ? (
       <div className="flex min-h-0 flex-1 gap-0">
       {/* LEFT PARAMETER INSPECTOR */}
       <div
@@ -227,9 +230,9 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
       <CreateCenterStage ctrl={ctrl} />
       <CreateRightInspector ctrl={ctrl} />
       </div>
-      )}
+      ) : null}
 
-      <CreateModals ctrl={ctrl} />
+      {!props.nativeTxt2ImgOnly && <CreateModals ctrl={ctrl} />}
     </div>
   );
 };

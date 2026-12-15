@@ -16,6 +16,10 @@ tauri-build = { version = "2", features = [] }
 base64 = "0.22"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = "0.26"
+futures-util = "0.3"
+time = { version = "0.3", features = ["formatting"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
@@ -24,9 +28,6 @@ tauri-plugin-opener = "2"
 thiserror = "2"
 url = "2"
 zeroize = "1"
-
-[dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
