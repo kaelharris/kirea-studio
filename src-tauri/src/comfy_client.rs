@@ -74,6 +74,7 @@ impl ComfyApiClient {
         let system_stats_url = Url::parse(&format!("http://{formatted_host}:{port}/system_stats"))
             .map_err(|_| "ComfyUI address is invalid.".to_string())?;
         let client = Client::builder()
+            .no_proxy()
             .redirect(Policy::none())
             .timeout(REQUEST_TIMEOUT)
             .build()
@@ -176,6 +177,10 @@ mod tests {
         assert_eq!(stats.devices.len(), 1);
         assert_eq!(stats.devices[0].device_type, "cuda");
         assert_eq!(stats.devices[0].vram_total, 17_171_480_576);
+        let serialized = serde_json::to_value(stats).expect("serialize native response");
+        assert_eq!(serialized["comfyVersion"], "0.3.26");
+        assert_eq!(serialized["devices"][0]["type"], "cuda");
+        assert_eq!(serialized["devices"][0]["vramTotal"], 17_171_480_576_u64);
     }
 
     #[tokio::test]
@@ -199,6 +204,7 @@ mod tests {
                 "unexpectedly accepted host {host:?}"
             );
         }
+        assert!(ComfyApiClient::new("::1", 8188).is_ok());
         for port in [0, 80, 65_536] {
             assert!(
                 ComfyApiClient::new("127.0.0.1", port).is_err(),
