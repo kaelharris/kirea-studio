@@ -65,12 +65,24 @@ SQLite through `better-sqlite3` in WAL mode, opened by `src/main/db/database.ts`
 Migrations are append-only and live in `src/main/db/migrations.ts`:
 
 | Version | Name | Adds |
-|---|---|---|
-| 1 | `initial_schema` | Generations, models, settings, collections, saved prompts |
-| 2 | `model_metadata_and_lora_recipes` | Model metadata, favourites, LoRA recipes |
+|---:|---|---|
+| 1 | `initial_schema` | Generations, models, settings, collections, saved prompts, downloads |
+| 2 | `model_metadata_and_lora_recipes` | Model metadata, discovery records, favourites, LoRA recipes |
 | 3 | `character_profiles` | Character identity profiles and reference links |
-| 4 | `story_studio_and_canvas` | Stories, scenes, cast, canvas records |
+| 4 | `story_studio_and_canvas` | Stories, scenes, cast, canvas records and exports |
 | 5 | `canvas_overlays` | Overlay elements for canvas layouts |
+| 6 | `pixel_studio` | Pixel projects, characters, assets, frames, versions and exports |
+| 7 | `pixel_frame_ids` | Stable IDs for pixel animation frames |
+| 8 | `pixel_palette_library` | Saved pixel palettes |
+| 9 | `pixel_version_palette` | Palette snapshots in pixel asset versions |
+| 10 | `generated_videos` | Generated video records |
+| 11 | `image_operation_lineage` | Parent-image links and image operation history |
+| 12 | `model_discovery_source_metadata` | Additional source metadata for discovered models |
+| 13 | `character_dna_system` | Character DNA and knowledge data |
+| 14 | `character_archetype` | Character archetype |
+| 15 | `character_gender` | Character gender |
+| 16 | `character_reference_vision_tags` | Vision tags for character references |
+| 17 | `generation_job_startup_interrupted` | Startup-interrupted generation job state |
 
 Repositories in `src/main/db/repos` are the only code that writes SQL: `generations-repo`, `models-repo`, `characters-repo`, and `stories-repo`. Services receive a `StudioRepository` and never open their own connection.
 

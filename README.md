@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-d9c9a8?style=flat-square&labelColor=17171a" /></a>
   <img alt="Electron 45" src="https://img.shields.io/badge/Electron-45-d9c9a8?style=flat-square&labelColor=17171a" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-4f7bfc?style=flat-square&labelColor=17171a" />
-  <img alt="108 tests passing" src="https://img.shields.io/badge/tests-108%20passing-3f9b6e?style=flat-square&labelColor=17171a" />
+  <img alt="663 tests passing" src="https://img.shields.io/badge/tests-663%20passing-3f9b6e?style=flat-square&labelColor=17171a" />
   <img alt="Local first, no telemetry" src="https://img.shields.io/badge/local--first-no%20telemetry-8b877e?style=flat-square&labelColor=17171a" />
 </p>
 
@@ -165,7 +165,7 @@ Nothing is uploaded. There is no account system, no analytics, and no telemetry.
 
 ## Status — v1.1.1
 
-Version **1.1.1** plus the Pixel Studio workspace. Typecheck is clean and 113 tests pass; the live end-to-end generation test is opt-in via `KIREA_E2E_COMFY_PATH`. Pixel Studio was exercised in the packaged app: generation, playback, editing, versioning, character facings, exports, and persistence. The NSIS installer is built, smoke-tested, and published on the [releases page](https://github.com/kaelharris/kirea-studio/releases/latest).
+Version **1.1.1** plus the Pixel Studio workspace. Typecheck is clean and the current suite passes 663 tests (11 skipped); the live end-to-end generation test is opt-in via `KIREA_E2E_COMFY_PATH`. Pixel Studio was exercised in the packaged app: generation, playback, editing, versioning, character facings, exports, and persistence. The NSIS installer is built, smoke-tested, and published on the [releases page](https://github.com/kaelharris/kirea-studio/releases/latest).
 
 ## License
 
