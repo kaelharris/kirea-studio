@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Initial main-window capability with only the bootstrap command.",
+  "description": "Main-window capability for the bootstrap command, native pickers, and HTTPS links.",
   "windows": ["main"],
-  "permissions": ["core:default", "allow-native-bootstrap"]
+  "permissions": [
+    "core:default",
+    "allow-native-bootstrap",
+    "dialog:allow-open",
+    "allow-open-external-url"
+  ]
 }
