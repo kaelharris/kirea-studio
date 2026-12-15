@@ -1,9 +1,18 @@
 use serde::Serialize;
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 pub mod credential_store;
+mod path_safety;
 pub mod settings_store;
+
+use credential_store::{CredentialKind, CredentialStore};
+use path_safety::is_reparse_point;
+use settings_store::{default_settings, AppSettings, SettingsPatch, SettingsStore};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,13 +57,103 @@ fn open_external_url(app: tauri::AppHandle, raw_url: String) -> Result<(), Strin
         .map_err(|error| format!("Could not open external URL: {error}"))
 }
 
+fn resolve_legacy_user_data_dir() -> Result<PathBuf, String> {
+    let roaming_app_data = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .ok_or_else(|| "Windows APPDATA environment variable is unavailable.".to_string())?;
+    let profile = roaming_app_data.join("ai-image-studio-desktop");
+    let metadata = fs::symlink_metadata(&profile)
+        .map_err(|error| format!("Could not access the existing Kirea profile: {error}"))?;
+    if is_reparse_point(&metadata) {
+        return Err("The existing Kirea profile is a symbolic link or reparse point.".into());
+    }
+    if !metadata.is_dir() {
+        return Err("The existing Kirea profile is not a directory.".into());
+    }
+    fs::canonicalize(&profile)
+        .map_err(|error| format!("Could not resolve the existing Kirea profile: {error}"))
+}
+
+fn settings_context(
+    app: &tauri::AppHandle,
+) -> Result<(SettingsStore, AppSettings, CredentialStore), String> {
+    let user_data_dir = resolve_legacy_user_data_dir()?;
+    let database_path = SettingsStore::legacy_database_path(
+        user_data_dir
+            .parent()
+            .ok_or_else(|| "The Kirea profile has no parent directory.".to_string())?,
+    );
+    let pictures_dir = app
+        .path()
+        .picture_dir()
+        .map_err(|error| format!("Could not resolve the Pictures directory: {error}"))?;
+    let defaults = default_settings(&user_data_dir, &pictures_dir);
+    let settings = SettingsStore::open(database_path).map_err(|error| error.to_string())?;
+    let credentials = CredentialStore::new(user_data_dir);
+    Ok((settings, defaults, credentials))
+}
+
+fn apply_credential_status(
+    settings: &mut AppSettings,
+    credentials: &CredentialStore,
+) -> Result<(), String> {
+    settings.civitai_api_key_set = credentials
+        .has_secret(CredentialKind::Civitai)
+        .map_err(|error| error.to_string())?;
+    settings.huggingface_token_set = Some(
+        credentials
+            .has_secret(CredentialKind::HuggingFace)
+            .map_err(|error| error.to_string())?,
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn get_settings(app: tauri::AppHandle) -> Result<AppSettings, String> {
+    let (store, defaults, credentials) = settings_context(&app)?;
+    let mut settings = store.load(&defaults).map_err(|error| error.to_string())?;
+    apply_credential_status(&mut settings, &credentials)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+fn update_settings(app: tauri::AppHandle, patch: Value) -> Result<AppSettings, String> {
+    let (store, defaults, credentials) = settings_context(&app)?;
+    let patch = SettingsPatch::parse_json(patch).map_err(|error| error.to_string())?;
+    let mut settings = store
+        .save(&defaults, &patch)
+        .map_err(|error| error.to_string())?;
+    apply_credential_status(&mut settings, &credentials)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+fn set_civitai_api_key(api_key: String) -> Result<bool, String> {
+    let credentials = CredentialStore::new(resolve_legacy_user_data_dir()?);
+    credentials
+        .set(CredentialKind::Civitai, &api_key)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_huggingface_token(token: String) -> Result<bool, String> {
+    let credentials = CredentialStore::new(resolve_legacy_user_data_dir()?);
+    credentials
+        .set(CredentialKind::HuggingFace, &token)
+        .map_err(|error| error.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             native_bootstrap,
-            open_external_url
+            open_external_url,
+            get_settings,
+            update_settings,
+            set_civitai_api_key,
+            set_huggingface_token
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");

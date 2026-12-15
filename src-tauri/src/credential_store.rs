@@ -1,3 +1,4 @@
+use crate::path_safety::is_reparse_point;
 use base64::Engine;
 use serde::Deserialize;
 use std::fs::{self, File, OpenOptions};
@@ -280,17 +281,6 @@ fn validate_contained_path(
         return Err(CredentialStoreError::ReparsePoint(candidate.to_path_buf()));
     }
     Ok(())
-}
-
-#[cfg(windows)]
-fn is_reparse_point(metadata: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    metadata.file_attributes() & 0x0000_0400 != 0
-}
-
-#[cfg(not(windows))]
-fn is_reparse_point(metadata: &fs::Metadata) -> bool {
-    metadata.file_type().is_symlink()
 }
 
 pub fn decrypt_safe_storage_payload(

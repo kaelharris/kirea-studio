@@ -7,6 +7,10 @@
     "core:default",
     "allow-native-bootstrap",
     "dialog:allow-open",
-    "allow-open-external-url"
+    "allow-open-external-url",
+    "allow-get-settings",
+    "allow-update-settings",
+    "allow-set-civitai-api-key",
+    "allow-set-huggingface-token"
   ]
 }

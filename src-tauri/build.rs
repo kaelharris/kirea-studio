@@ -1,6 +1,13 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["native_bootstrap", "open_external_url"]),
+        tauri_build::AppManifest::new().commands(&[
+            "native_bootstrap",
+            "open_external_url",
+            "get_settings",
+            "update_settings",
+            "set_civitai_api_key",
+            "set_huggingface_token",
+        ]),
     ))
     .expect("failed to build Tauri application metadata");
 }

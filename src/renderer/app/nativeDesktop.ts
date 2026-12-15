@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { AppSettings } from "../../shared/types";
 
 const MAX_DIALOG_TITLE_LENGTH = 128;
 const MAX_EXTERNAL_URL_LENGTH = 2048;
@@ -66,4 +67,26 @@ export async function pickNativeImage(): Promise<string | null> {
 export async function openNativeExternalUrl(rawUrl: string): Promise<void> {
   assertTauriRuntime();
   await invoke("open_external_url", { rawUrl: validateExternalHttpsUrl(rawUrl) });
+}
+
+export async function getNativeSettings(): Promise<AppSettings> {
+  assertTauriRuntime();
+  return invoke<AppSettings>("get_settings");
+}
+
+export async function updateNativeSettings(
+  patch: Partial<AppSettings>
+): Promise<AppSettings> {
+  assertTauriRuntime();
+  return invoke<AppSettings>("update_settings", { patch });
+}
+
+export async function setNativeCivitaiApiKey(apiKey: string): Promise<boolean> {
+  assertTauriRuntime();
+  return invoke<boolean>("set_civitai_api_key", { apiKey });
+}
+
+export async function setNativeHuggingFaceToken(token: string): Promise<boolean> {
+  assertTauriRuntime();
+  return invoke<boolean>("set_huggingface_token", { token });
 }

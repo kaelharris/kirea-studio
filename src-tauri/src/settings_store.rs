@@ -1,3 +1,4 @@
+use crate::path_safety::is_reparse_point;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -20,6 +21,8 @@ pub enum SettingsStoreError {
     DatabaseMissing(PathBuf),
     #[error("The configured Kirea database path is not a regular file: {0}")]
     DatabaseNotFile(PathBuf),
+    #[error("The configured Kirea database path is a symbolic link or reparse point: {0}")]
+    DatabaseReparsePoint(PathBuf),
     #[error("Could not access the Kirea database: {0}")]
     Io(#[from] std::io::Error),
     #[error("SQLite operation failed: {0}")]
@@ -138,6 +141,52 @@ pub struct SettingsPatch {
     pub nsfw_filter: Option<bool>,
 }
 
+pub fn default_settings(user_data_dir: &Path, pictures_dir: &Path) -> AppSettings {
+    AppSettings {
+        runtime_mode: "external".into(),
+        external_comfy_path: String::new(),
+        comfy_host: "127.0.0.1".into(),
+        comfy_port: 8188,
+        pixel_backend_host: "127.0.0.1".into(),
+        pixel_backend_port: 8189,
+        pixel_backend_workflow_root: String::new(),
+        managed_comfy_path: user_data_dir
+            .join("runtime")
+            .join("comfyui-managed")
+            .to_string_lossy()
+            .into_owned(),
+        auto_start_runtime: false,
+        output_directory: pictures_dir
+            .join("Kirea Studio")
+            .to_string_lossy()
+            .into_owned(),
+        extra_model_dirs: Vec::new(),
+        download_directory: user_data_dir
+            .join("downloads")
+            .to_string_lossy()
+            .into_owned(),
+        cache_directory: user_data_dir.join("cache").to_string_lossy().into_owned(),
+        temp_directory: user_data_dir.join("temp").to_string_lossy().into_owned(),
+        performance_profile: "balanced".into(),
+        max_active_jobs: 1,
+        default_batch_size: 1,
+        enable_memory_warnings: true,
+        theme: "dark".into(),
+        gallery_layout: "comfortable".into(),
+        startup_page: "home".into(),
+        default_sampler: "dpmpp_2m".into(),
+        default_scheduler: "karras".into(),
+        default_steps: 24,
+        default_cfg: 6.5,
+        default_output_format: "png".into(),
+        check_updates_automatically: true,
+        nsfw_filter: true,
+        civitai_api_key_set: false,
+        huggingface_token_set: Some(false),
+        extra: Map::new(),
+    }
+}
+
 impl SettingsPatch {
     pub fn parse_json(raw: Value) -> Result<Self, SettingsStoreError> {
         let Some(fields) = raw.as_object() else {
@@ -217,7 +266,10 @@ impl SettingsStore {
 }
 
 fn open_existing_database(path: &Path) -> Result<Connection, SettingsStoreError> {
-    match fs::metadata(path) {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if is_reparse_point(&metadata) => {
+            return Err(SettingsStoreError::DatabaseReparsePoint(path.to_path_buf()));
+        }
         Ok(metadata) if metadata.is_file() => {}
         Ok(_) => return Err(SettingsStoreError::DatabaseNotFile(path.to_path_buf())),
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -575,6 +627,40 @@ mod tests {
             huggingface_token_set: Some(false),
             extra: Map::new(),
         }
+    }
+
+    #[test]
+    fn default_settings_keep_the_legacy_directory_layout() {
+        let user_data_dir = Path::new("profile");
+        let pictures_dir = Path::new("pictures");
+
+        let defaults = default_settings(user_data_dir, pictures_dir);
+
+        assert_eq!(
+            defaults.managed_comfy_path,
+            user_data_dir
+                .join("runtime")
+                .join("comfyui-managed")
+                .to_string_lossy()
+        );
+        assert_eq!(
+            defaults.output_directory,
+            pictures_dir.join("Kirea Studio").to_string_lossy()
+        );
+        assert_eq!(
+            defaults.download_directory,
+            user_data_dir.join("downloads").to_string_lossy()
+        );
+        assert_eq!(
+            defaults.cache_directory,
+            user_data_dir.join("cache").to_string_lossy()
+        );
+        assert_eq!(
+            defaults.temp_directory,
+            user_data_dir.join("temp").to_string_lossy()
+        );
+        assert_eq!(defaults.comfy_host, "127.0.0.1");
+        assert_eq!(defaults.comfy_port, 8188);
     }
 
     #[test]
