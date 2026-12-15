@@ -45,7 +45,15 @@ export interface NativeCreateData {
 
 export type NativeCreateBridge = Pick<
   KireaDesktopApi,
-  "cancelJob" | "getFileDataUrl" | "openPath" | "pickImage" | "submitJob"
+  | "cancelJob"
+  | "getFileDataUrl"
+  | "getRuntimeState"
+  | "openPath"
+  | "pickImage"
+  | "startRuntime"
+  | "stopRuntime"
+  | "submitJob"
+  | "testRuntimeConnection"
 >;
 
 function assertTauriRuntime(): void {
@@ -170,9 +178,13 @@ export function installNativeCreateBridge(): void {
   const bridge: NativeCreateBridge = {
     cancelJob: cancelNativeGeneration,
     getFileDataUrl: getNativeFileDataUrl,
+    getRuntimeState: getNativeRuntimeState,
     openPath: openNativePath,
     pickImage: pickNativeImage,
+    startRuntime: startNativeRuntime,
+    stopRuntime: stopNativeRuntime,
     submitJob: submitNativeGeneration,
+    testRuntimeConnection: testNativeRuntimeConnection,
   };
   const guardedBridge = new Proxy(bridge, {
     get(target, property, receiver) {

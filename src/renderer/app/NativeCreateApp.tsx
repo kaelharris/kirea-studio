@@ -4,11 +4,7 @@ import { INITIAL_DRAFT, DEFAULT_RUNTIME } from "./app-constants";
 import {
   getNativeCreateData,
   getNativeCreateSupport,
-  getNativeRuntimeState,
   getNativeSettings,
-  startNativeRuntime,
-  stopNativeRuntime,
-  testNativeRuntimeConnection,
   toggleNativeImageFavorite,
   updateNativeSettings,
   type NativeCreateSupport,
@@ -116,7 +112,7 @@ export function NativeCreateApp() {
         if (disposed) return;
         setSettings(loadedSettings);
         const [runtimeResult, supportResult, dataResult] = await Promise.allSettled([
-          getNativeRuntimeState(),
+          window.kirea.getRuntimeState(),
           getNativeCreateSupport(),
           getNativeCreateData(),
         ]);
@@ -182,7 +178,7 @@ export function NativeCreateApp() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      void getNativeRuntimeState()
+      void window.kirea.getRuntimeState()
         .then(setRuntime)
         .catch((reason: unknown) =>
           setToast({
@@ -303,7 +299,7 @@ export function NativeCreateApp() {
             size="sm"
             variant="secondary"
             disabled={runtimeAction}
-            onClick={() => void runRuntimeAction(testNativeRuntimeConnection)}
+            onClick={() => void runRuntimeAction(window.kirea.testRuntimeConnection)}
           >
             Test connection
           </Button>
@@ -313,7 +309,7 @@ export function NativeCreateApp() {
               variant="accent"
               loading={runtimeAction}
               disabled={!runtime.isConfiguredPathValid}
-              onClick={() => void runRuntimeAction(startNativeRuntime)}
+              onClick={() => void runRuntimeAction(window.kirea.startRuntime)}
               title={
                 runtime.isConfiguredPathValid
                   ? "Start the configured ComfyUI installation"
@@ -329,7 +325,7 @@ export function NativeCreateApp() {
               variant="danger"
               loading={runtimeAction}
               disabled={runtimeAction}
-              onClick={() => void runRuntimeAction(stopNativeRuntime)}
+              onClick={() => void runRuntimeAction(window.kirea.stopRuntime)}
             >
               Stop owned runtime
             </Button>
