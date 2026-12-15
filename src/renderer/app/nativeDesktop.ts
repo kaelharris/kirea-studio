@@ -55,13 +55,7 @@ export async function pickNativeDirectory(title?: string): Promise<string | null
 
 export async function pickNativeImage(): Promise<string | null> {
   assertTauriRuntime();
-  const selected = await open({
-    title: "Select Input Image",
-    multiple: false,
-    filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }],
-  });
-  if (selected === null || typeof selected === "string") return selected;
-  throw new Error("The image picker returned an unexpected selection.");
+  return invoke<string | null>("pick_native_image");
 }
 
 export async function openNativeExternalUrl(rawUrl: string): Promise<void> {
@@ -94,4 +88,9 @@ export async function setNativeHuggingFaceToken(token: string): Promise<boolean>
 export async function openNativePath(targetPath: string): Promise<void> {
   assertTauriRuntime();
   await invoke("open_path", { targetPath });
+}
+
+export async function getNativeFileDataUrl(filePath: string): Promise<string> {
+  assertTauriRuntime();
+  return invoke<string>("get_file_data_url", { filePath });
 }

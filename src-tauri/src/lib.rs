@@ -1,7 +1,10 @@
 use serde::Serialize;
 use serde_json::Value;
-use std::fs;
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
@@ -11,8 +14,16 @@ mod path_safety;
 pub mod settings_store;
 
 use credential_store::{CredentialKind, CredentialStore};
-use path_safety::{canonicalize_approved_path, is_reparse_point};
+use path_safety::{
+    canonicalize_approved_path, canonicalize_existing_path, is_reparse_point, PathSafetyError,
+};
 use settings_store::{default_settings, AppSettings, SettingsPatch, SettingsStore};
+
+const MAX_APPROVED_INPUT_FILES: usize = 4096;
+const MAX_IMAGE_DATA_URL_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Default)]
+struct ApprovedInputFiles(Mutex<HashSet<PathBuf>>);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -197,10 +208,168 @@ fn open_path(app: tauri::AppHandle, target_path: String) -> Result<(), String> {
     }
 }
 
+fn image_mime_type(path: &Path) -> Result<&'static str, String> {
+    match path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => Ok("image/png"),
+        Some("jpg" | "jpeg") => Ok("image/jpeg"),
+        Some("webp") => Ok("image/webp"),
+        _ => Err("Unsupported image extension.".into()),
+    }
+}
+
+fn image_data_url(path: &Path) -> Result<String, String> {
+    let mime = image_mime_type(path)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000);
+    }
+    let file = options
+        .open(path)
+        .map_err(|error| format!("Could not read image: {error}"))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("Could not inspect image: {error}"))?;
+    if is_reparse_point(&metadata) || !metadata.is_file() {
+        return Err("Image path is not a regular file.".into());
+    }
+    if metadata.len() > MAX_IMAGE_DATA_URL_BYTES {
+        return Err("Image exceeds the 64 MiB in-memory preview limit.".into());
+    }
+    let prefix = format!("data:{mime};base64,");
+    let encoded_capacity = (metadata.len() as usize).div_ceil(3) * 4;
+    let mut output = Vec::with_capacity(prefix.len() + encoded_capacity);
+    output.extend_from_slice(prefix.as_bytes());
+    let mut encoder =
+        base64::write::EncoderWriter::new(output, &base64::engine::general_purpose::STANDARD);
+    let mut limited_file = file.take(MAX_IMAGE_DATA_URL_BYTES + 1);
+    let bytes_read = io::copy(&mut limited_file, &mut encoder)
+        .map_err(|error| format!("Could not read image: {error}"))?;
+    let output = encoder
+        .finish()
+        .map_err(|error| format!("Could not encode image: {error}"))?;
+    if bytes_read > MAX_IMAGE_DATA_URL_BYTES {
+        return Err("Image exceeds the 64 MiB in-memory preview limit.".into());
+    }
+    String::from_utf8(output).map_err(|error| format!("Could not encode image: {error}"))
+}
+
+fn resolve_media_path(
+    requested: &Path,
+    approved_roots: &[PathBuf],
+    approved_inputs: &HashSet<PathBuf>,
+) -> Result<PathBuf, String> {
+    match canonicalize_approved_path(requested, approved_roots) {
+        Ok(path) => Ok(path),
+        Err(PathSafetyError::OutsideApprovedRoots) => {
+            let selected =
+                canonicalize_existing_path(requested).map_err(|error| error.to_string())?;
+            if approved_inputs.contains(&selected) {
+                Ok(selected)
+            } else {
+                Err("Unauthorized image path access rejected.".into())
+            }
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+async fn pick_native_image(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let dialog_app = app.clone();
+    let selected = tauri::async_runtime::spawn_blocking(move || {
+        dialog_app
+            .dialog()
+            .file()
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|error| format!("Image picker failed: {error}"))?;
+
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let selected = selected
+        .into_path()
+        .map_err(|error| format!("Image picker returned an invalid path: {error}"))?;
+    let canonical = canonicalize_existing_path(&selected).map_err(|error| error.to_string())?;
+    image_mime_type(&canonical)?;
+    if !canonical.is_file() {
+        return Err("The selected image is not a regular file.".into());
+    }
+
+    let approved = app.state::<ApprovedInputFiles>();
+    let mut paths = approved
+        .0
+        .lock()
+        .map_err(|_| "The approved input path registry is unavailable.".to_string())?;
+    if !paths.contains(&canonical) && paths.len() >= MAX_APPROVED_INPUT_FILES {
+        return Err(
+            "Too many external input images are open; restart Kirea Studio to clear the limit."
+                .into(),
+        );
+    }
+    paths.insert(canonical.clone());
+    Ok(Some(canonical.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+fn get_file_data_url(app: tauri::AppHandle, file_path: String) -> Result<String, String> {
+    if file_path.is_empty() || file_path.encode_utf16().count() > 1024 {
+        return Err("Image path must contain 1 to 1024 characters.".into());
+    }
+
+    let (store, defaults, _) = settings_context(&app)?;
+    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
+    let user_data_dir = resolve_legacy_user_data_dir()?;
+    let pictures_dir = app
+        .path()
+        .picture_dir()
+        .map_err(|error| format!("Could not resolve the Pictures directory: {error}"))?;
+    let media_roots = [
+        settings.output_directory,
+        pictures_dir
+            .join("Kirea Studio")
+            .to_string_lossy()
+            .into_owned(),
+        user_data_dir
+            .join("cache")
+            .join("inputs")
+            .to_string_lossy()
+            .into_owned(),
+        user_data_dir.join("cache").to_string_lossy().into_owned(),
+    ]
+    .into_iter()
+    .filter(|path| !path.is_empty())
+    .map(PathBuf::from)
+    .collect::<Vec<_>>();
+    let requested = PathBuf::from(file_path);
+    let approved = app.state::<ApprovedInputFiles>();
+    let canonical = {
+        let paths = approved
+            .0
+            .lock()
+            .map_err(|_| "The approved input path registry is unavailable.".to_string())?;
+        resolve_media_path(&requested, &media_roots, &paths)?
+    };
+    image_data_url(&canonical)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(ApprovedInputFiles::default())
         .invoke_handler(tauri::generate_handler![
             native_bootstrap,
             open_external_url,
@@ -208,7 +377,9 @@ pub fn run() {
             update_settings,
             set_civitai_api_key,
             set_huggingface_token,
-            open_path
+            open_path,
+            pick_native_image,
+            get_file_data_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");
@@ -216,7 +387,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{native_bootstrap, validate_external_https_url};
+    use super::{
+        image_data_url, native_bootstrap, resolve_media_path, validate_external_https_url,
+    };
+    use std::collections::HashSet;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
     #[test]
     fn bootstrap_reports_compiled_runtime_metadata() {
@@ -245,5 +423,95 @@ mod tests {
             assert!(validate_external_https_url(invalid).is_err(), "{invalid}");
         }
         assert!(validate_external_https_url(&format!("https://{}", "a".repeat(2048))).is_err());
+    }
+
+    #[test]
+    fn image_data_url_preserves_supported_media_type_and_bytes() {
+        let path = std::env::temp_dir().join(format!(
+            "kirea-image-data-url-{}-{}.PNG",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, [0x89, b'P', b'N', b'G']).expect("write fixture");
+
+        assert_eq!(
+            image_data_url(&path).expect("encode image fixture"),
+            "data:image/png;base64,iVBORw=="
+        );
+        fs::remove_file(path).expect("remove fixture");
+    }
+
+    #[test]
+    fn image_data_url_rejects_unsupported_media_types() {
+        let path = std::env::temp_dir().join(format!(
+            "kirea-image-data-url-{}-{}.unsupported",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"fixture").expect("write fixture");
+
+        assert_eq!(
+            image_data_url(&path).expect_err("reject unsupported extension"),
+            "Unsupported image extension."
+        );
+        fs::remove_file(path).expect("remove fixture");
+    }
+
+    #[test]
+    fn image_data_url_rejects_files_over_the_preview_limit() {
+        let path = std::env::temp_dir().join(format!(
+            "kirea-image-data-url-{}-{}.png",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let file = fs::File::create(&path).expect("create sparse fixture");
+        file.set_len(64 * 1024 * 1024 + 1)
+            .expect("size sparse fixture");
+        drop(file);
+
+        assert_eq!(
+            image_data_url(&path).expect_err("reject oversized image"),
+            "Image exceeds the 64 MiB in-memory preview limit."
+        );
+        fs::remove_file(path).expect("remove fixture");
+    }
+
+    #[test]
+    fn media_access_requires_an_approved_root_or_a_native_selection() {
+        let directory = std::env::temp_dir().join(format!(
+            "kirea-media-authorization-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let approved_root = directory.join("approved");
+        let external = directory.join("external");
+        fs::create_dir_all(&approved_root).expect("create approved fixture root");
+        fs::create_dir_all(&external).expect("create external fixture root");
+        let selected = external.join("selected.png");
+        let unselected = external.join("unselected.png");
+        fs::write(&selected, b"selected").expect("write selected fixture");
+        fs::write(&unselected, b"unselected").expect("write unselected fixture");
+        let approved_inputs =
+            HashSet::from([fs::canonicalize(&selected).expect("canonical selected fixture")]);
+
+        assert_eq!(
+            resolve_media_path(
+                &selected,
+                std::slice::from_ref(&approved_root),
+                &approved_inputs
+            )
+            .expect("allow native selection"),
+            fs::canonicalize(&selected).expect("canonical selected fixture")
+        );
+        assert_eq!(
+            resolve_media_path(
+                &unselected,
+                std::slice::from_ref(&approved_root),
+                &approved_inputs
+            )
+            .expect_err("reject arbitrary external file"),
+            "Unauthorized image path access rejected."
+        );
+        fs::remove_dir_all(directory).expect("remove authorization fixtures");
     }
 }

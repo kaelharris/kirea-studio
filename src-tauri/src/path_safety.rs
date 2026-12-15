@@ -35,21 +35,7 @@ pub(crate) fn canonicalize_approved_path(
     target: &Path,
     approved_roots: &[PathBuf],
 ) -> Result<PathBuf, PathSafetyError> {
-    if !target.is_absolute()
-        || target
-            .components()
-            .any(|component| matches!(component, Component::ParentDir))
-    {
-        return Err(PathSafetyError::InvalidInput);
-    }
-
-    reject_reparse_ancestors(target)?;
-    let target_metadata = fs::symlink_metadata(target)?;
-    if !target_metadata.is_file() && !target_metadata.is_dir() {
-        return Err(PathSafetyError::InvalidInput);
-    }
-    let canonical_target = fs::canonicalize(target)?;
-
+    let canonical_target = canonicalize_existing_path(target)?;
     for root in approved_roots {
         let Some(canonical_root) = canonicalize_root(root)? else {
             continue;
@@ -59,6 +45,22 @@ pub(crate) fn canonicalize_approved_path(
         }
     }
     Err(PathSafetyError::OutsideApprovedRoots)
+}
+
+pub(crate) fn canonicalize_existing_path(target: &Path) -> Result<PathBuf, PathSafetyError> {
+    if !target.is_absolute()
+        || target
+            .components()
+            .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(PathSafetyError::InvalidInput);
+    }
+    reject_reparse_ancestors(target)?;
+    let target_metadata = fs::symlink_metadata(target)?;
+    if !target_metadata.is_file() && !target_metadata.is_dir() {
+        return Err(PathSafetyError::InvalidInput);
+    }
+    fs::canonicalize(target).map_err(PathSafetyError::Io)
 }
 
 fn canonicalize_root(root: &Path) -> Result<Option<PathBuf>, PathSafetyError> {
@@ -139,6 +141,18 @@ mod tests {
         assert_eq!(
             canonicalize_approved_path(&target, std::slice::from_ref(&root.0))
                 .expect("approved path"),
+            fs::canonicalize(&target).expect("canonical fixture path")
+        );
+    }
+
+    #[test]
+    fn canonicalizes_an_existing_file_for_explicit_user_approval() {
+        let root = TempDir::create();
+        let target = root.0.join("selected.png");
+        fs::write(&target, b"fixture").expect("write fixture");
+
+        assert_eq!(
+            canonicalize_existing_path(&target).expect("canonical selected file"),
             fs::canonicalize(&target).expect("canonical fixture path")
         );
     }

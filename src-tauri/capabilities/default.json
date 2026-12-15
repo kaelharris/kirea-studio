@@ -12,6 +12,8 @@
     "allow-update-settings",
     "allow-set-civitai-api-key",
     "allow-set-huggingface-token",
-    "allow-open-path"
+    "allow-open-path",
+    "allow-pick-native-image",
+    "allow-get-file-data-url"
   ]
 }

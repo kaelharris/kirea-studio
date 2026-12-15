@@ -8,6 +8,8 @@ fn main() {
             "set_civitai_api_key",
             "set_huggingface_token",
             "open_path",
+            "pick_native_image",
+            "get_file_data_url",
         ]),
     ))
     .expect("failed to build Tauri application metadata");
