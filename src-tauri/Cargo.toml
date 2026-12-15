@@ -1,0 +1,20 @@
+[package]
+name = "kirea-studio-tauri-preview"
+version = "1.1.1"
+description = "Kirea Studio Tauri migration preview"
+authors = ["kaellabsstudio"]
+edition = "2021"
+
+[lib]
+name = "kirea_studio_tauri_preview"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+thiserror = "2"

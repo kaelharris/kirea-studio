@@ -10,7 +10,7 @@
 | Phase | Status | Evidence / remaining work |
 |---|---|---|
 | 0. Repository audit and baseline | Complete | Clean baseline verified; API/dependency/storage/runtime/release inventory recorded; typecheck/build/Vitest pass; packaged Electron startup/memory/CPU sampled. See [Plan](RUST_MIGRATION_PLAN.md) and [Baseline Benchmarks](BASELINE_BENCHMARKS.md). |
-| 1. Tauri foundation | Not started | Add a parallel Tauri shell, capabilities, typed compatibility bridge, window/theme/media/native integration, and production/development configuration. Preserve Electron build. |
+| 1. Tauri foundation | In progress | Added isolated Tauri preview configuration, a main-window capability restricted to core APIs, a compile-time command allowlist, and a typed/validated native bootstrap command. Renderer compatibility for the 200-method `window.kirea` contract, theme/media/native integrations, and an end-to-end Tauri UI launch remain unimplemented and unqualified. |
 | 2. Rust persistence and desktop core | Not started | Preserve and test data contracts, user-data paths, 17 SQLite migrations, credentials, and safe filesystem semantics. |
 | 3. ComfyUI and runtime services | Not started | Port and qualify both external and managed runtime modes, WebSocket progress, jobs, downloads, and owned-process lifecycle. |
 | 4. Creative workspace parity | Not started | Port/qualify every matrix row, including real video/training and deterministic Pixel Studio fixtures. |
@@ -28,8 +28,9 @@
 - Local user data exists at `%APPDATA%\ai-image-studio-desktop`; it was not inspected or modified. Generated image default is `%USERPROFILE%\Pictures\Kirea Studio`.
 - The existing Electron app, NSIS installer, Electron updater, Python training adapter/sd-scripts, ComfyUI integrations, Pixelbolt, and SpriteKiln must remain independently operational during migration.
 - The original release pipeline is tag-triggered and publishes Windows NSIS/update artifacts through electron-builder. The remote v1.1.1 installer hash matches the local asset.
-- Phase 1 host readiness: Rust and Cargo 1.100.0 are installed and Edge WebView2 runtime versions 158.0.4370.61 and 159.0.4402.55 are present; the Tauri CLI is not currently on `PATH`.
+- Phase 1 host readiness: Rust and Cargo 1.100.0 are installed and Edge WebView2 runtime versions 158.0.4370.61 and 159.0.4402.55 are present. The Tauri CLI is available as a project-local npm dependency (2.13.1); it is not installed globally on `PATH`.
 - Security work remains unimplemented: lexical-only path-root checks, development-origin prefix validation, symlink/junction-safe authorization, secure media serving, and command-level least privilege require focused remediation and tests. These are review targets, not claims of a confirmed exploit.
+- The first Tauri slice uses a distinct preview application identifier and disables bundling, so it does not share or migrate the live Electron data directory and cannot replace the existing installation. Only `native_bootstrap` is currently registered; the React renderer still depends on the Electron-provided `window.kirea` API and is not yet a qualified Tauri launch.
 
 ## Verification run in Phase 0
 
@@ -39,4 +40,14 @@
 - Packaged Electron UI smoke — Home and all 12 workspace destinations appeared in the accessibility snapshot.
 - Packaged Electron process-tree benchmark — five runs; exit code 0 and zero remaining app processes after each.
 
-No Rust source, Tauri manifest, dependency, installer, or user-data migration has been added in Phase 0.
+Phase 0 made no Rust source, Tauri manifest, or dependency changes. The first Phase 1 slice is tracked separately and does not alter Electron runtime behavior or live user data.
+
+## Phase 1 work to date
+
+- Added Tauri 2.13.1 CLI and JavaScript API 2.13.0, plus an isolated Windows preview configuration. Its application identifier is distinct from Electron and bundling is disabled, preventing the preview from sharing or replacing the existing installation or user-data directory.
+- Added the initial main window, existing Kirea ICO branding, core-only window capability, and compile-time allowlist containing only `native_bootstrap`.
+- Added a Serde command and a TypeScript caller that validates the response with Zod and is invoked non-blockingly at renderer startup only under Tauri. The command reports only application version and compiled platform/architecture; it does not inspect user files or touch persisted data.
+- Added the first SQLite-backed settings service against the existing `settings` table contract. It requires an existing database, verifies integrity, keeps WAL and transaction behavior, merges defaults without dropping unknown JSON keys, validates strict settings patches, and serializes access through one mutex-protected connection. Tests use isolated temporary databases only; this service is not yet attached to the live profile or a Tauri command.
+- The React renderer has not yet been adapted from `window.kirea`. Its startup requires 17 backend calls, so Tauri shows an explicit bridge-in-progress notice instead of mounting workspace components. This avoids uncaught calls or implying parity; the Electron preload and services remain unchanged.
+- Verification: `cargo fmt --check`; `cargo test` (7 Rust tests passed); `cargo clippy --all-targets -- -D warnings`; `npm run typecheck`; `npm run build`; existing Vitest suite (70 files passed, 3 skipped; 663 passed, 11 skipped); `npm run tauri:build -- --debug` (native executable built with bundling disabled).
+- No Tauri window smoke test, installer, live-profile access, database migration, or feature-parity claim has been made. Continue Phase 1 with the boot-time `window.kirea` contract and native bridge before qualifying the React application inside Tauri.

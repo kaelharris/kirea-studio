@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Initial main-window capability with only the bootstrap command.",
+  "windows": ["main"],
+  "permissions": ["core:default", "allow-native-bootstrap"]
+}
