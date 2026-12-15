@@ -2,6 +2,7 @@ use serde::Serialize;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+pub mod credential_store;
 pub mod settings_store;
 
 #[derive(Debug, Serialize)]
