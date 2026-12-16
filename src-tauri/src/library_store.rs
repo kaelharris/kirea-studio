@@ -2,6 +2,7 @@ use crate::image_export::export_image_to_destination;
 use crate::model_vault::open_vault_db;
 use crate::path_safety::canonicalize_approved_path;
 use crate::settings_context;
+use crate::video_store::{delete_video_inner, get_video_by_id_from_db, list_videos_from_db};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -349,6 +350,54 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
         }));
     }
 
+    for video in list_videos_from_db(&connection)? {
+        let file_path = video["filePath"].as_str().unwrap_or_default().to_string();
+        let available = !file_path.is_empty() && Path::new(&file_path).is_file();
+        let prompt = video["prompt"].as_str().unwrap_or_default();
+        let file_name = video["fileName"].as_str().unwrap_or_default();
+        let checkpoint = video["checkpoint"].as_str().unwrap_or_default().trim();
+        if !checkpoint.is_empty() {
+            models_set.insert(checkpoint.to_string());
+        }
+        let title = {
+            let s = summarize_prompt(prompt);
+            if s.is_empty() {
+                file_name.to_string()
+            } else {
+                s
+            }
+        };
+        let id = video["id"].as_str().unwrap_or_default().to_string();
+        let duration_seconds = video["durationSeconds"].clone();
+        let fps = video["fps"].clone();
+        let frame_count = video["frameCount"].clone();
+        all_items.push(json!({
+            "id": format!("video:{id}"),
+            "mediaType": "video",
+            "sourceId": id,
+            "title": title,
+            "description": prompt,
+            "thumbnailPath": if available { Value::String(file_path.clone()) } else { Value::Null },
+            "mediaPath": if available { Value::String(file_path) } else { Value::Null },
+            "width": video["width"],
+            "height": video["height"],
+            "model": if checkpoint.is_empty() { Value::Null } else { Value::String(checkpoint.to_string()) },
+            "workflowId": video["workflowId"],
+            "tags": video["tags"],
+            "favorite": video["favorite"],
+            "favoriteSupported": true,
+            "collectionId": Value::Null,
+            "createdAt": video["createdAt"],
+            "updatedAt": video["createdAt"],
+            "available": available,
+            "workspace": "video",
+            "video": video,
+            "durationSeconds": duration_seconds,
+            "fps": fps,
+            "frameCount": frame_count
+        }));
+    }
+
     let search_lower = q
         .search
         .as_deref()
@@ -449,13 +498,21 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
         }),
     }
 
-    let image_count = filtered.len();
+    let image_count = filtered
+        .iter()
+        .filter(|item| item["mediaType"].as_str() == Some("image"))
+        .count();
+    let video_count = filtered
+        .iter()
+        .filter(|item| item["mediaType"].as_str() == Some("video"))
+        .count();
     let requested_type = q.media_type.as_deref().unwrap_or("all");
-    let items: Vec<Value> = if requested_type == "all" || requested_type == "image" {
-        filtered
-    } else {
-        Vec::new()
-    };
+    let items: Vec<Value> = filtered
+        .into_iter()
+        .filter(|item| {
+            requested_type == "all" || item["mediaType"].as_str() == Some(requested_type)
+        })
+        .collect();
 
     let mut models: Vec<String> = models_set.into_iter().collect();
     models.sort();
@@ -463,9 +520,9 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
     Ok(json!({
         "items": items,
         "counts": {
-            "all": image_count,
+            "all": image_count + video_count,
             "image": image_count,
-            "video": 0,
+            "video": video_count,
             "pixel": 0,
             "character": 0,
             "animation": 0
@@ -665,6 +722,11 @@ pub(crate) fn batch_delete_library_media(
                 Ok(true) => deleted_ids.push(id),
                 _ => failed_ids.push(id),
             }
+        } else if let Some(source_id) = id.strip_prefix("video:") {
+            match delete_video_inner(&connection, &roots, source_id) {
+                Ok(true) => deleted_ids.push(id),
+                _ => failed_ids.push(id),
+            }
         } else {
             failed_ids.push(id);
         }
@@ -684,19 +746,30 @@ pub(crate) fn batch_export_library_media(
     let connection = open_vault_db()?;
     let mut exported_count = 0_usize;
     for id in ids {
-        let Some(source_id) = id.strip_prefix("image:") else {
-            continue;
-        };
-        let Ok(Some(img)) = get_image_by_id_from_db(&connection, source_id) else {
-            continue;
-        };
-        let Some(src) = img["filePath"].as_str() else {
-            continue;
-        };
-        let file_name = img["fileName"].as_str().unwrap_or("image.png");
-        let target = dest.join(file_name);
-        if export_image_to_destination(Path::new(src), &target, "png", false).is_ok() {
-            exported_count += 1;
+        if let Some(source_id) = id.strip_prefix("image:") {
+            let Ok(Some(img)) = get_image_by_id_from_db(&connection, source_id) else {
+                continue;
+            };
+            let Some(src) = img["filePath"].as_str() else {
+                continue;
+            };
+            let file_name = img["fileName"].as_str().unwrap_or("image.png");
+            let target = dest.join(file_name);
+            if export_image_to_destination(Path::new(src), &target, "png", false).is_ok() {
+                exported_count += 1;
+            }
+        } else if let Some(source_id) = id.strip_prefix("video:") {
+            let Ok(Some(video)) = get_video_by_id_from_db(&connection, source_id) else {
+                continue;
+            };
+            let Some(src) = video["filePath"].as_str() else {
+                continue;
+            };
+            let file_name = video["fileName"].as_str().unwrap_or("video.mp4");
+            let target = dest.join(file_name);
+            if fs::copy(src, &target).is_ok() {
+                exported_count += 1;
+            }
         }
     }
     Ok(json!({ "exportedCount": exported_count, "destinationDir": destination_dir }))
@@ -738,6 +811,16 @@ pub(crate) fn batch_set_library_favorite(
             if connection
                 .execute(
                     "UPDATE generated_images SET favorite = ?1 WHERE id = ?2 AND favorite != ?1",
+                    params![target_val, source_id],
+                )
+                .is_ok_and(|n| n > 0)
+            {
+                updated_count += 1;
+            }
+        } else if let Some(source_id) = id.strip_prefix("video:") {
+            if connection
+                .execute(
+                    "UPDATE generated_videos SET favorite = ?1 WHERE id = ?2 AND favorite != ?1",
                     params![target_val, source_id],
                 )
                 .is_ok_and(|n| n > 0)

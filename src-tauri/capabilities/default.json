@@ -63,6 +63,10 @@
     "allow-delete-prompt",
     "allow-list-lora-recipes",
     "allow-save-lora-recipe",
-    "allow-delete-lora-recipe"
+    "allow-delete-lora-recipe",
+    "allow-list-videos",
+    "allow-toggle-video-favorite",
+    "allow-delete-video",
+    "allow-export-video"
   ]
 }

@@ -57,6 +57,10 @@ fn main() {
             "list_lora_recipes",
             "save_lora_recipe",
             "delete_lora_recipe",
+            "list_videos",
+            "toggle_video_favorite",
+            "delete_video",
+            "export_video",
         ]),
     ))
     .expect("failed to build Tauri application metadata");

@@ -22,6 +22,7 @@ mod native_generation;
 mod native_runtime;
 mod path_safety;
 pub mod settings_store;
+mod video_store;
 mod workflow_graph;
 
 use credential_store::{CredentialKind, CredentialStatus, CredentialStore};
@@ -932,7 +933,11 @@ pub fn run() {
             library_store::delete_prompt,
             library_store::list_lora_recipes,
             library_store::save_lora_recipe,
-            library_store::delete_lora_recipe
+            library_store::delete_lora_recipe,
+            video_store::list_videos,
+            video_store::toggle_video_favorite,
+            video_store::delete_video,
+            video_store::export_video
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");

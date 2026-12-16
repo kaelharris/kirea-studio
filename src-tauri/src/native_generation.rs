@@ -9,7 +9,8 @@ use crate::native_runtime::{
 use crate::path_safety::canonicalize_existing_path;
 use crate::settings_context;
 use crate::workflow_graph::{
-    build_comfy_prompt_graph, get_workflow_spec, validate_generation_request, ValidationIssue,
+    build_comfy_prompt_graph, get_video_spec, get_workflow_spec, resolve_video_frame_count,
+    validate_generation_request, ValidationIssue,
 };
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
@@ -718,6 +719,198 @@ fn record_completed_generation_tx(
     Ok(hydrated)
 }
 
+pub(crate) fn detect_video_container(filename: &str) -> Option<&'static str> {
+    let lower = filename.to_ascii_lowercase();
+    if lower.ends_with(".mp4") || lower.ends_with(".m4v") {
+        Some("mp4")
+    } else if lower.ends_with(".webm") {
+        Some("webm")
+    } else {
+        None
+    }
+}
+
+pub(crate) fn collision_free_path(target: &std::path::Path) -> std::path::PathBuf {
+    if !target.exists() {
+        return target.to_path_buf();
+    }
+    let stem = target
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("kirea")
+        .to_string();
+    let ext = target.extension().and_then(|s| s.to_str()).unwrap_or("");
+    let dir = target.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let mut counter = 1u32;
+    loop {
+        let candidate = if ext.is_empty() {
+            dir.join(format!("{stem}-{counter}"))
+        } else {
+            dir.join(format!("{stem}-{counter}.{ext}"))
+        };
+        if !candidate.exists() {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
+/// Port of `saveGeneratedVideo` in `src/main/videos/video-exporter.ts`.
+#[allow(clippy::too_many_arguments)]
+fn save_generated_video(
+    bytes: &[u8],
+    source_filename: &str,
+    output_root: &str,
+    meta: &Value,
+    video_index: usize,
+    created_at: &str,
+) -> Result<Value, String> {
+    if bytes.is_empty() {
+        return Err("ComfyUI returned an empty video file.".into());
+    }
+    let container = detect_video_container(source_filename).ok_or_else(|| {
+        format!("ComfyUI returned '{source_filename}', which is not an MP4 or WebM video.")
+    })?;
+    let date_folder = if created_at.len() >= 10 {
+        &created_at[..10]
+    } else {
+        "1970-01-01"
+    };
+    let target_dir = Path::new(output_root).join(date_folder);
+    fs::create_dir_all(&target_dir)
+        .map_err(|error| format!("Could not create video output directory: {error}"))?;
+    let stamp: String = chrono_now()
+        .chars()
+        .map(|c| if c == ':' || c == '.' { '-' } else { c })
+        .take(19)
+        .collect();
+    let seed = meta.get("seed").and_then(Value::as_i64).unwrap_or(0);
+    let base_name = format!("kirea_{stamp}_s{seed}_v{}.{container}", video_index + 1);
+    let target_path = collision_free_path(&target_dir.join(base_name));
+    fs::write(&target_path, bytes)
+        .map_err(|error| format!("Could not save generated video: {error}"))?;
+    let sidecar_path = format!("{}.json", target_path.display());
+    let meta_text = serde_json::to_string_pretty(meta).unwrap_or_else(|_| "{}".into());
+    fs::write(&sidecar_path, meta_text)
+        .map_err(|error| format!("Could not save generated video metadata: {error}"))?;
+    Ok(json!({
+        "filePath": target_path.display().to_string(),
+        "fileName": target_path.file_name().and_then(|s| s.to_str()).unwrap_or_default(),
+        "container": container,
+        "sizeBytes": bytes.len() as i64,
+    }))
+}
+
+/// Port of `recordCompletedVideoTx` in `src/main/db/repos/generations-repo.ts`.
+fn record_completed_video_tx(
+    connection: &mut Connection,
+    job: &Value,
+    videos: &[Value],
+    prompt_record: Option<(&str, &str, &str)>,
+) -> Result<Vec<Value>, String> {
+    let tx = connection
+        .transaction()
+        .map_err(|error| format!("Could not begin video DB transaction: {error}"))?;
+    let settings_json = serde_json::to_string(&job["settings"]).unwrap_or_else(|_| "{}".into());
+    let output_paths_json =
+        serde_json::to_string(&job["outputPaths"]).unwrap_or_else(|_| "[]".into());
+    tx.execute(
+        "UPDATE generation_jobs
+         SET prompt_id = ?1, status = 'COMPLETED', error_kind = 'NONE',
+             error_message = NULL, progress_step = ?2, progress_max = ?3,
+             current_node = NULL, output_paths_json = ?4, settings_json = ?5,
+             started_at = COALESCE(started_at, ?6), completed_at = ?7
+         WHERE id = ?8",
+        params![
+            job["promptId"].as_str(),
+            job["progressStep"].as_i64().unwrap_or(0),
+            job["progressMax"].as_i64().unwrap_or(1),
+            output_paths_json,
+            settings_json,
+            job["startedAt"].as_str(),
+            job["completedAt"].as_str(),
+            job["id"].as_str()
+        ],
+    )
+    .map_err(|error| format!("Could not update completed video job: {error}"))?;
+
+    for video in videos {
+        let loras_json = serde_json::to_string(&video["loras"]).unwrap_or_else(|_| "[]".into());
+        let tags_json = serde_json::to_string(&video["tags"]).unwrap_or_else(|_| "[]".into());
+        tx.execute(
+            "INSERT INTO generated_videos (
+                id, job_id, file_path, file_name, container, width, height, size_bytes,
+                duration_seconds, fps, frame_count, prompt, negative_prompt, seed,
+                checkpoint, loras_json, workflow_id, sampler, scheduler, steps, cfg,
+                denoise, mode, favorite, tags_json, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, 0, ?24, ?25)",
+            params![
+                video["id"].as_str(),
+                video["jobId"].as_str(),
+                video["filePath"].as_str(),
+                video["fileName"].as_str(),
+                video["container"].as_str(),
+                video["width"].as_i64().unwrap_or(0),
+                video["height"].as_i64().unwrap_or(0),
+                video["sizeBytes"].as_i64().unwrap_or(0),
+                video["durationSeconds"].as_f64().unwrap_or(0.0),
+                video["fps"].as_f64().unwrap_or(0.0),
+                video["frameCount"].as_i64().unwrap_or(0),
+                video["prompt"].as_str().unwrap_or_default(),
+                video["negativePrompt"].as_str().unwrap_or_default(),
+                video["seed"].as_i64().unwrap_or(0),
+                video["checkpoint"].as_str().unwrap_or_default(),
+                loras_json,
+                video["workflowId"].as_str().unwrap_or_default(),
+                video["sampler"].as_str().unwrap_or_default(),
+                video["scheduler"].as_str().unwrap_or_default(),
+                video["steps"].as_i64().unwrap_or(0),
+                video["cfg"].as_f64().unwrap_or(1.0),
+                video["denoise"].as_f64().unwrap_or(1.0),
+                video["mode"].as_str().unwrap_or_default(),
+                tags_json,
+                video["createdAt"].as_str(),
+            ],
+        )
+        .map_err(|error| format!("Could not insert generated video row: {error}"))?;
+    }
+
+    if let Some((title, prompt_text, neg_text)) = prompt_record {
+        if !prompt_text.trim().is_empty() {
+            let existing: Option<(String, i64)> = tx
+                .query_row(
+                    "SELECT id, usage_count FROM prompts WHERE prompt = ?1 AND negative_prompt = ?2 LIMIT 1",
+                    params![prompt_text, neg_text],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(|error| format!("Could not inspect prompt library: {error}"))?;
+            let now = chrono_now();
+            if let Some((pid, count)) = existing {
+                tx.execute(
+                    "UPDATE prompts SET usage_count = ?1, last_used_at = ?2 WHERE id = ?3",
+                    params![count + 1, now, pid],
+                )
+                .map_err(|error| format!("Could not update prompt usage count: {error}"))?;
+            } else {
+                let pid = short_id("pr");
+                tx.execute(
+                    "INSERT INTO prompts (
+                        id, title, prompt, negative_prompt, tags_json, favorite,
+                        usage_count, last_used_at, created_at
+                     ) VALUES (?1, ?2, ?3, ?4, '[]', 0, 1, ?5, ?6)",
+                    params![pid, title, prompt_text, neg_text, now, now],
+                )
+                .map_err(|error| format!("Could not record prompt library entry: {error}"))?;
+            }
+        }
+    }
+
+    tx.commit()
+        .map_err(|error| format!("Could not commit video DB transaction: {error}"))?;
+    Ok(videos.to_vec())
+}
+
 async fn worker_loop(ctx: WorkerContext, mut rx: UnboundedReceiver<String>) {
     while let Some(job_id) = rx.recv().await {
         ctx.remove_pending(&job_id);
@@ -849,7 +1042,7 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
     let mut uploaded_input_name: Option<String> = None;
     let mut uploaded_mask_name: Option<String> = None;
 
-    if matches!(mode.as_str(), "img2img" | "upscale") {
+    if matches!(mode.as_str(), "img2img" | "upscale" | "i2v") {
         let input_path = req
             .get("inputImagePath")
             .and_then(Value::as_str)
@@ -960,6 +1153,24 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
         }
     };
 
+    if matches!(mode.as_str(), "t2v" | "i2v") {
+        let required_nodes: &[&str] = if mode == "i2v" {
+            &["CreateVideo", "SaveVideo", "LTXVImgToVideo"]
+        } else {
+            &["CreateVideo", "SaveVideo"]
+        };
+        for node_class in required_nodes {
+            if !client.has_node(node_class).await {
+                let workflow_label = job["workflowId"].as_str().unwrap_or_default().to_string();
+                let message = format!(
+                    "ComfyUI does not expose the '{node_class}' node required by '{workflow_label}'. Update ComfyUI to a version with native video nodes (0.3.30+)."
+                );
+                fail_job(&mut job, "VALIDATION_FAILED", &message);
+                return;
+            }
+        }
+    }
+
     let resolved_seed = req
         .get("seed")
         .and_then(Value::as_i64)
@@ -1014,7 +1225,12 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
     // Wait for ComfyUI execution via WS + periodic /history fallback
     let mut socket = ws_stream;
     let mut poll_tick = tokio::time::interval(Duration::from_millis(1200));
-    let deadline = tokio::time::Instant::now() + GENERATION_TIMEOUT;
+    let deadline = tokio::time::Instant::now()
+        + if matches!(job["mode"].as_str(), Some("t2v" | "i2v")) {
+            Duration::from_secs(45 * 60)
+        } else {
+            GENERATION_TIMEOUT
+        };
 
     loop {
         if ctx.is_deleted(job_id) {
@@ -1227,8 +1443,204 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
         fail_job(
             &mut job,
             "MISSING_OUTPUT",
-            "ComfyUI finished without producing any output image files.",
+            if matches!(mode.as_str(), "t2v" | "i2v") {
+                "ComfyUI finished without producing any output video files."
+            } else {
+                "ComfyUI finished without producing any output image files."
+            },
         );
+        return;
+    }
+
+    if matches!(mode.as_str(), "t2v" | "i2v") {
+        let video_outputs: Vec<_> = outputs
+            .iter()
+            .filter(|(filename, _, _)| detect_video_container(filename).is_some())
+            .collect();
+        if video_outputs.is_empty() {
+            let got = outputs
+                .iter()
+                .map(|(name, _, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            fail_job(
+                &mut job,
+                "MISSING_OUTPUT",
+                &format!("ComfyUI finished without producing an MP4 or WebM video (got: {got})."),
+            );
+            return;
+        }
+        let Some(video_spec) = get_video_spec(spec.id) else {
+            fail_job(&mut job, "RUNTIME_CRASH", "Video workflow spec is missing.");
+            return;
+        };
+        let requested_duration = req
+            .get("video")
+            .and_then(|v| v.get("durationSeconds"))
+            .and_then(Value::as_f64)
+            .unwrap_or(video_spec.default_frame_count as f64 / video_spec.fps);
+        let (frame_count, duration_seconds, _, _) =
+            resolve_video_frame_count(requested_duration, video_spec);
+        let created_at = chrono_now();
+        let width = req.get("width").and_then(Value::as_i64).unwrap_or(0);
+        let height = req.get("height").and_then(Value::as_i64).unwrap_or(0);
+        let steps = req.get("steps").and_then(Value::as_i64).unwrap_or(30);
+        let cfg = req.get("cfg").and_then(Value::as_f64).unwrap_or(6.0);
+        let sampler_name = req
+            .get("sampler")
+            .and_then(Value::as_str)
+            .unwrap_or("euler")
+            .to_string();
+        let scheduler_name = req
+            .get("scheduler")
+            .and_then(Value::as_str)
+            .unwrap_or("normal")
+            .to_string();
+        let denoise = req.get("denoise").and_then(Value::as_f64).unwrap_or(1.0);
+
+        let mut saved_paths = Vec::with_capacity(video_outputs.len());
+        let mut saved_videos = Vec::with_capacity(video_outputs.len());
+        for (idx, (filename, subfolder, out_type)) in video_outputs.iter().enumerate() {
+            let raw_video = match client.fetch_output(filename, subfolder, out_type).await {
+                Ok(b) => b,
+                Err(error) => {
+                    fail_job(&mut job, "MISSING_OUTPUT", &error);
+                    return;
+                }
+            };
+            let meta = json!({
+                "app": "Kirea Studio",
+                "version": "1.0.0",
+                "jobId": job_id,
+                "workflowId": spec.id,
+                "workflowVersion": spec.version,
+                "mode": mode,
+                "prompt": job["prompt"],
+                "negativePrompt": job["negativePrompt"],
+                "checkpoint": job["checkpoint"],
+                "loras": req.get("loras").cloned().unwrap_or_else(|| json!([])),
+                "seed": resolved_seed,
+                "width": width,
+                "height": height,
+                "steps": steps,
+                "cfg": cfg,
+                "sampler": sampler_name,
+                "scheduler": scheduler_name,
+                "denoise": denoise,
+                "durationSeconds": duration_seconds,
+                "fps": video_spec.fps,
+                "frameCount": frame_count,
+                "createdAt": created_at
+            });
+            let saved = match save_generated_video(
+                &raw_video,
+                filename,
+                &settings.output_directory,
+                &meta,
+                idx,
+                &created_at,
+            ) {
+                Ok(s) => s,
+                Err(error) => {
+                    fail_job(&mut job, "RUNTIME_CRASH", &error);
+                    return;
+                }
+            };
+            saved_paths.push(saved["filePath"].as_str().unwrap_or_default().to_string());
+            saved_videos.push(json!({
+                "id": short_id("vid"),
+                "jobId": job_id,
+                "filePath": saved["filePath"],
+                "fileName": saved["fileName"],
+                "container": saved["container"],
+                "width": width,
+                "height": height,
+                "sizeBytes": saved["sizeBytes"],
+                "durationSeconds": duration_seconds,
+                "fps": video_spec.fps,
+                "frameCount": frame_count,
+                "prompt": job["prompt"],
+                "negativePrompt": job["negativePrompt"],
+                "seed": resolved_seed,
+                "checkpoint": job["checkpoint"],
+                "loras": req.get("loras").cloned().unwrap_or_else(|| json!([])),
+                "workflowId": spec.id,
+                "sampler": sampler_name,
+                "scheduler": scheduler_name,
+                "steps": steps,
+                "cfg": cfg,
+                "denoise": denoise,
+                "mode": mode,
+                "favorite": false,
+                "tags": [],
+                "createdAt": created_at
+            }));
+        }
+
+        if ctx.is_deleted(job_id) {
+            return;
+        }
+        job["status"] = json!("COMPLETED");
+        job["errorKind"] = json!("NONE");
+        job["errorMessage"] = Value::Null;
+        job["progressStep"] = json!(steps);
+        job["progressMax"] = json!(steps);
+        job["currentNode"] = Value::Null;
+        job["outputPaths"] = json!(saved_paths);
+        job["completedAt"] = json!(created_at.clone());
+
+        let prompt_text = job["prompt"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let title_snippet: String = {
+            let mut chars = prompt_text.chars();
+            let taken: String = chars.by_ref().take(48).collect();
+            if chars.next().is_some() {
+                format!("{taken}.")
+            } else if taken.is_empty() {
+                "Untitled Prompt".into()
+            } else {
+                taken
+            }
+        };
+        let neg_text = job["negativePrompt"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let prompt_entry = if prompt_text.is_empty() {
+            None
+        } else {
+            Some((title_snippet, prompt_text, neg_text))
+        };
+
+        let mut db_conn = match open_vault_db() {
+            Ok(c) => c,
+            Err(error) => {
+                fail_job(&mut job, "RUNTIME_CRASH", &error);
+                return;
+            }
+        };
+        let hydrated_videos = match record_completed_video_tx(
+            &mut db_conn,
+            &job,
+            &saved_videos,
+            prompt_entry
+                .as_ref()
+                .map(|(t, p, n)| (t.as_str(), p.as_str(), n.as_str())),
+        ) {
+            Ok(list) => list,
+            Err(error) => {
+                fail_job(&mut job, "RUNTIME_CRASH", &error);
+                return;
+            }
+        };
+
+        let _ = ctx.app.emit("job-updated", job);
+        for video in hydrated_videos {
+            let _ = ctx.app.emit("video-created", video);
+        }
         return;
     }
 
@@ -1412,9 +1824,7 @@ pub(crate) fn submit_job(
         .get("mode")
         .and_then(Value::as_str)
         .unwrap_or("txt2img");
-    if matches!(mode, "t2v" | "i2v") {
-        return Err("Video generation is outside the current Image Studio Tauri milestone.".into());
-    }
+    // t2v/i2v are supported via the video workflow specs in workflow_graph.rs.
 
     let conn = open_vault_db()?;
     let models = list_models_from_db(&conn, None)?;

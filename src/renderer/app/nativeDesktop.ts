@@ -204,7 +204,15 @@ export function installNativeImageStudioBridge(): void {
       invoke<PromptRecord>("save_prompt", { record }),
     deletePrompt: (id: string) => invoke<void>("delete_prompt", { id }),
 
+    // Videos
+    listVideos: () => invoke("list_videos"),
+    toggleVideoFavorite: (id: string) => invoke("toggle_video_favorite", { id }),
+    deleteVideo: (id: string) => invoke<void>("delete_video", { id }),
+    exportVideo: (id: string) => invoke<string | null>("export_video", { id }),
+
     // Events
+    onVideoCreated: (cb: (video: import("../../shared/types").GeneratedVideoRecord) => void) =>
+      subscribeTauriEvent("video-created", cb),
     onRuntimeChanged: (cb: (state: RuntimeState) => void) =>
       subscribeTauriEvent<RuntimeState>("runtime-changed", cb),
     onJobUpdated: (cb: (job: GenerationJob) => void) =>

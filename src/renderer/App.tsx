@@ -365,27 +365,17 @@ export const App: React.FC = () => {
           )}
 
           {activePage === "video" && (
-            isTauri() ? (
-              <div className="mx-auto max-w-xl my-12 rounded-2xl border border-border bg-surface p-8 text-center space-y-4">
-                <h2 className="text-lg font-bold text-fg">Video Studio</h2>
-                <p className="text-sm text-fg-muted">
-                  Video generation is outside the current Tauri Image Studio milestone. Use Create, Library, Models, Queue, and Settings here, or launch Electron for Video Studio.
-                </p>
-                <Button onClick={() => setActivePage("create")}>Return to Create Studio</Button>
-              </div>
-            ) : (
-              <VideoStudioPage
-                workflows={workflows}
-                models={models}
-                settings={settings}
-                runtime={runtime}
-                hardware={hardware}
-                jobs={jobs}
-                initialVideoId={libraryFocus?.videoId}
-                onFocusApplied={clearLibraryFocus}
-                onToast={pushToast}
-              />
-            )
+            <VideoStudioPage
+              workflows={workflows}
+              models={models}
+              settings={settings}
+              runtime={runtime}
+              hardware={hardware}
+              jobs={jobs}
+              initialVideoId={libraryFocus?.videoId}
+              onFocusApplied={clearLibraryFocus}
+              onToast={pushToast}
+            />
           )}
 
           {activePage === "library" && (

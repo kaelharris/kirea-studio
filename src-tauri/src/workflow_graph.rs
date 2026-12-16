@@ -268,7 +268,251 @@ pub(crate) const WORKFLOW_SPECS: &[WorkflowSpec] = &[
         dim_step: 8,
         supported_architectures: &["sd15", "sdxl", "illustrious", "pony", "unknown"],
     },
+    WorkflowSpec {
+        id: "t2v_wan21_1_3b",
+        version: "1.0.0",
+        name: "Wan 2.1 1.3B Text-to-Video",
+        mode: "t2v",
+        output_node_id: "11",
+        max_loras: 0,
+        min_dim: 256,
+        max_dim: 1280,
+        dim_step: 16,
+        supported_architectures: &["wan_video"],
+    },
+    WorkflowSpec {
+        id: "t2v_wan21_14b",
+        version: "1.0.0",
+        name: "Wan 2.1 14B Text-to-Video",
+        mode: "t2v",
+        output_node_id: "11",
+        max_loras: 0,
+        min_dim: 256,
+        max_dim: 1280,
+        dim_step: 16,
+        supported_architectures: &["wan_video"],
+    },
+    WorkflowSpec {
+        id: "t2v_ltx_2b",
+        version: "1.0.0",
+        name: "LTX-Video 2B Text-to-Video",
+        mode: "t2v",
+        output_node_id: "10",
+        max_loras: 0,
+        min_dim: 256,
+        max_dim: 1280,
+        dim_step: 32,
+        supported_architectures: &["ltx_video"],
+    },
+    WorkflowSpec {
+        id: "i2v_ltx_2b",
+        version: "1.0.0",
+        name: "LTX-Video 2B Image-to-Video",
+        mode: "i2v",
+        output_node_id: "11",
+        max_loras: 0,
+        min_dim: 256,
+        max_dim: 1280,
+        dim_step: 32,
+        supported_architectures: &["ltx_video"],
+    },
 ];
+
+#[derive(Debug, Clone)]
+pub(crate) struct VideoCompanion {
+    pub(crate) category: &'static str,
+    pub(crate) file_name: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) approx_size_gb: f64,
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)] // VRAM fields mirror the shared templates; used by HF compatibility port.
+pub(crate) struct VideoSpec {
+    pub(crate) workflow_id: &'static str,
+    pub(crate) family: &'static str,
+    pub(crate) fps: f64,
+    pub(crate) min_frames: u32,
+    pub(crate) max_frames: u32,
+    pub(crate) frame_step: u32,
+    pub(crate) default_frame_count: u32,
+    pub(crate) formats: &'static [&'static str],
+    pub(crate) companion_models: &'static [VideoCompanion],
+    pub(crate) min_vram_mb: u32,
+    pub(crate) recommended_vram_mb: u32,
+}
+
+/// Mirrors the `video` blocks in `src/shared/workflow-templates.ts`.
+pub(crate) const VIDEO_SPECS: &[VideoSpec] = &[
+    VideoSpec {
+        workflow_id: "t2v_wan21_1_3b",
+        family: "wan21_t2v",
+        fps: 16.0,
+        min_frames: 17,
+        max_frames: 81,
+        frame_step: 4,
+        default_frame_count: 33,
+        formats: &["mp4", "webm"],
+        companion_models: &[
+            VideoCompanion {
+                category: "text_encoder",
+                file_name: "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+                label: "Wan UMT5-XXL text encoder (fp8)",
+                approx_size_gb: 6.74,
+            },
+            VideoCompanion {
+                category: "vae",
+                file_name: "wan_2.1_vae.safetensors",
+                label: "Wan 2.1 VAE",
+                approx_size_gb: 0.25,
+            },
+        ],
+        min_vram_mb: 8192,
+        recommended_vram_mb: 12288,
+    },
+    VideoSpec {
+        workflow_id: "t2v_wan21_14b",
+        family: "wan21_t2v",
+        fps: 16.0,
+        min_frames: 17,
+        max_frames: 81,
+        frame_step: 4,
+        default_frame_count: 33,
+        formats: &["mp4", "webm"],
+        companion_models: &[
+            VideoCompanion {
+                category: "text_encoder",
+                file_name: "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+                label: "Wan UMT5-XXL text encoder (fp8)",
+                approx_size_gb: 6.74,
+            },
+            VideoCompanion {
+                category: "vae",
+                file_name: "wan_2.1_vae.safetensors",
+                label: "Wan 2.1 VAE",
+                approx_size_gb: 0.25,
+            },
+        ],
+        min_vram_mb: 12288,
+        recommended_vram_mb: 16384,
+    },
+    VideoSpec {
+        workflow_id: "t2v_ltx_2b",
+        family: "ltx_video",
+        fps: 24.0,
+        min_frames: 25,
+        max_frames: 121,
+        frame_step: 8,
+        default_frame_count: 97,
+        formats: &["mp4", "webm"],
+        companion_models: &[VideoCompanion {
+            category: "text_encoder",
+            file_name: "t5xxl_fp16.safetensors",
+            label: "T5-XXL text encoder (fp16)",
+            approx_size_gb: 9.79,
+        }],
+        min_vram_mb: 10240,
+        recommended_vram_mb: 16384,
+    },
+    VideoSpec {
+        workflow_id: "i2v_ltx_2b",
+        family: "ltx_video",
+        fps: 24.0,
+        min_frames: 25,
+        max_frames: 121,
+        frame_step: 8,
+        default_frame_count: 97,
+        formats: &["mp4", "webm"],
+        companion_models: &[VideoCompanion {
+            category: "text_encoder",
+            file_name: "t5xxl_fp16.safetensors",
+            label: "T5-XXL text encoder (fp16)",
+            approx_size_gb: 9.79,
+        }],
+        min_vram_mb: 10240,
+        recommended_vram_mb: 16384,
+    },
+];
+
+pub(crate) fn get_video_spec(workflow_id: &str) -> Option<&'static VideoSpec> {
+    VIDEO_SPECS.iter().find(|s| s.workflow_id == workflow_id)
+}
+
+pub(crate) fn is_video_mode(mode: &str) -> bool {
+    matches!(mode, "t2v" | "i2v")
+}
+
+/// Port of `resolveVideoFrameCount` in `src/shared/video-utils.ts`.
+pub(crate) fn resolve_video_frame_count(
+    duration_seconds: f64,
+    spec: &VideoSpec,
+) -> (u32, f64, bool, bool) {
+    let fps = if spec.fps > 0.0 { spec.fps } else { 16.0 };
+    let min = spec.min_frames.min(spec.max_frames);
+    let max = spec.min_frames.max(spec.max_frames);
+    let step = spec.frame_step.max(1) as i64;
+    let target_frames = if duration_seconds.is_finite() {
+        ((duration_seconds * fps).round() as i64).max(1)
+    } else {
+        1
+    };
+    let clamped_target = target_frames.clamp(min as i64, max as i64);
+    let snapped =
+        min as i64 + ((clamped_target - min as i64) as f64 / step as f64).round() as i64 * step;
+    let frame_count = snapped.clamp(min as i64, max as i64) as u32;
+    (
+        frame_count,
+        frame_count as f64 / fps,
+        frame_count as i64 != target_frames,
+        clamped_target != target_frames,
+    )
+}
+
+pub(crate) struct ResolvedVideoModels {
+    pub(crate) text_encoder: Option<String>,
+    pub(crate) vae: Option<String>,
+    pub(crate) missing: Vec<VideoCompanion>,
+}
+
+/// Port of `resolveVideoModels` in `src/main/comfy/video-graph-builder.ts`.
+pub(crate) fn resolve_video_models(
+    spec: &VideoSpec,
+    available_models: &[ModelRecord],
+) -> ResolvedVideoModels {
+    let mut text_encoder = None;
+    let mut vae = None;
+    let mut missing = Vec::new();
+    for requirement in spec.companion_models {
+        let wanted = requirement.file_name.to_ascii_lowercase();
+        let found = available_models.iter().find(|model| {
+            model.category == requirement.category
+                && (model.relative_path.to_ascii_lowercase() == wanted
+                    || model.name.to_ascii_lowercase() == wanted)
+        });
+        match found {
+            Some(model) => {
+                if requirement.category == "text_encoder" {
+                    text_encoder = Some(model.relative_path.clone());
+                } else if requirement.category == "vae" {
+                    vae = Some(model.relative_path.clone());
+                }
+            }
+            None => {
+                if requirement.category == "text_encoder" && text_encoder.is_none() {
+                    text_encoder = Some(requirement.file_name.to_string());
+                } else if requirement.category == "vae" && vae.is_none() {
+                    vae = Some(requirement.file_name.to_string());
+                }
+                missing.push(requirement.clone());
+            }
+        }
+    }
+    ResolvedVideoModels {
+        text_encoder,
+        vae,
+        missing,
+    }
+}
 
 pub(crate) fn get_workflow_spec(id: &str) -> Option<&'static WorkflowSpec> {
     WORKFLOW_SPECS.iter().find(|spec| spec.id == id)
@@ -463,6 +707,201 @@ fn lora_compatible(lora_arch: &str, base_arch: &str) -> (bool, bool) {
     (false, false)
 }
 
+/// Port of `validateVideoRequest` (VRAM checks omitted: the Rust validator
+/// has no VRAM input, matching Electron's `vramTotalMB > 0` guard).
+fn validate_video_request(
+    req: &Value,
+    wf: &WorkflowSpec,
+    installed_models: &[ModelRecord],
+    issues: &mut Vec<ValidationIssue>,
+) {
+    let Some(spec) = get_video_spec(wf.id) else {
+        issues.push(ValidationIssue {
+            field: "workflowId",
+            severity: "error",
+            message: format!("Workflow '{}' is not a video workflow.", wf.name),
+        });
+        return;
+    };
+
+    let prompt = req
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if prompt.trim().is_empty() {
+        issues.push(ValidationIssue {
+            field: "prompt",
+            severity: "error",
+            message: "Prompt cannot be empty.".into(),
+        });
+    }
+
+    let checkpoint = req
+        .get("checkpoint")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    if checkpoint.is_empty() {
+        issues.push(ValidationIssue {
+            field: "checkpoint",
+            severity: "error",
+            message: format!(
+                "Select a {} model before generating video.",
+                wf.supported_architectures.join(" or ")
+            ),
+        });
+    } else {
+        let record = installed_models
+            .iter()
+            .find(|m| m.relative_path == checkpoint || m.name == checkpoint);
+        let arch = record
+            .map(effective_arch)
+            .unwrap_or_else(|| infer_model_architecture(checkpoint));
+        if arch != "unknown" && !wf.supported_architectures.contains(&arch) {
+            issues.push(ValidationIssue {
+                field: "checkpoint",
+                severity: "error",
+                message: format!("'{checkpoint}' ({arch}) cannot run '{}'.", wf.name),
+            });
+        }
+        if let Some(record) = record {
+            if spec.family == "wan21_t2v" && record.category != "diffusion_model" {
+                issues.push(ValidationIssue {
+                    field: "checkpoint",
+                    severity: "error",
+                    message: format!(
+                        "Wan workflows load the video model with UNETLoader; '{checkpoint}' is registered as a {}.",
+                        record.category
+                    ),
+                });
+            }
+            if spec.family == "ltx_video" && record.category != "checkpoint" {
+                issues.push(ValidationIssue {
+                    field: "checkpoint",
+                    severity: "error",
+                    message: format!(
+                        "LTX-Video workflows load an all-in-one checkpoint; '{checkpoint}' is registered as a {}.",
+                        record.category
+                    ),
+                });
+            }
+        }
+    }
+
+    if !installed_models.is_empty() {
+        let resolved = resolve_video_models(spec, installed_models);
+        for missing in &resolved.missing {
+            let folder = if missing.category == "text_encoder" {
+                "text_encoders"
+            } else {
+                missing.category
+            };
+            issues.push(ValidationIssue {
+                field: "checkpoint",
+                severity: "error",
+                message: format!(
+                    "Video workflow requires '{}' ({}, ~{} GB) in ComfyUI's {folder} folder.",
+                    missing.file_name, missing.label, missing.approx_size_gb
+                ),
+            });
+        }
+    }
+
+    if req.get("mode").and_then(Value::as_str) == Some("i2v")
+        && req
+            .get("inputImagePath")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .is_empty()
+    {
+        issues.push(ValidationIssue {
+            field: "inputImagePath",
+            severity: "error",
+            message: "Image-to-Video mode requires an uploaded or selected input image.".into(),
+        });
+    }
+
+    let width = req.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let height = req.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+    if width < wf.min_dim || width > wf.max_dim || height < wf.min_dim || height > wf.max_dim {
+        issues.push(ValidationIssue {
+            field: "dimensions",
+            severity: "error",
+            message: format!(
+                "Video dimensions must be between {}px and {}px for this workflow.",
+                wf.min_dim, wf.max_dim
+            ),
+        });
+    }
+    if !width.is_multiple_of(wf.dim_step.max(1)) || !height.is_multiple_of(wf.dim_step.max(1)) {
+        issues.push(ValidationIssue {
+            field: "dimensions",
+            severity: "warning",
+            message: format!(
+                "Video dimensions snap to {}px multiples for this workflow.",
+                wf.dim_step
+            ),
+        });
+    }
+
+    if let Some(video) = req.get("video") {
+        if let Some(fps) = video.get("fps").and_then(Value::as_f64) {
+            if fps != spec.fps {
+                issues.push(ValidationIssue {
+                    field: "video",
+                    severity: "warning",
+                    message: format!(
+                        "This workflow runs at {} fps; the requested {fps} fps is ignored.",
+                        spec.fps
+                    ),
+                });
+            }
+        }
+        if let Some(format) = video.get("format").and_then(Value::as_str) {
+            if !spec.formats.contains(&format) {
+                issues.push(ValidationIssue {
+                    field: "video",
+                    severity: "error",
+                    message: format!(
+                        "This workflow can only write {} files.",
+                        spec.formats.join(" or ")
+                    ),
+                });
+            }
+        }
+    }
+
+    let requested_duration = req
+        .get("video")
+        .and_then(|v| v.get("durationSeconds"))
+        .and_then(Value::as_f64)
+        .unwrap_or(spec.default_frame_count as f64 / spec.fps);
+    let (frame_count, duration_seconds, snapped, clamped) =
+        resolve_video_frame_count(requested_duration, spec);
+    if clamped {
+        issues.push(ValidationIssue {
+            field: "video",
+            severity: "warning",
+            message: format!(
+                "Requested duration is outside this model's {:.1}-{:.1}s range; using {:.1}s.",
+                spec.min_frames as f64 / spec.fps,
+                spec.max_frames as f64 / spec.fps,
+                duration_seconds
+            ),
+        });
+    } else if snapped {
+        issues.push(ValidationIssue {
+            field: "video",
+            severity: "warning",
+            message: format!(
+                "Duration snaps to the {}-frame grid; using {frame_count} frames ({:.1}s at {} fps).",
+                spec.frame_step, duration_seconds, spec.fps
+            ),
+        });
+    }
+}
+
 pub(crate) fn validate_generation_request(
     req: &Value,
     installed_models: &[ModelRecord],
@@ -492,6 +931,11 @@ pub(crate) fn validate_generation_request(
                 wf.name, wf.mode, mode
             ),
         });
+    }
+
+    if is_video_mode(mode) {
+        validate_video_request(req, wf, installed_models, &mut issues);
+        return issues;
     }
 
     if mode == "upscale" {
@@ -902,6 +1346,330 @@ fn has_outpaint_padding(request: &Value) -> bool {
         .any(|k| pad.get(*k).and_then(Value::as_u64).unwrap_or(0) > 0)
 }
 
+fn graph_node(class_type: &str, inputs: Value, title: &str) -> Value {
+    json!({
+        "class_type": class_type,
+        "inputs": inputs,
+        "_meta": { "title": title }
+    })
+}
+
+/// Port of `buildVideoPromptGraph` in `src/main/comfy/video-graph-builder.ts`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_video_prompt_graph(
+    request: &Value,
+    spec: &WorkflowSpec,
+    video_spec: &VideoSpec,
+    uploaded_input: Option<&str>,
+    available_models: &[ModelRecord],
+    filename_prefix: &str,
+    resolved_seed: i64,
+    width: u32,
+    height: u32,
+) -> Result<Value, String> {
+    let models = resolve_video_models(video_spec, available_models);
+    let text_encoder = models
+        .text_encoder
+        .ok_or_else(|| format!("Workflow '{}' requires a text encoder model.", spec.name))?;
+    let requested_duration = request
+        .get("video")
+        .and_then(|v| v.get("durationSeconds"))
+        .and_then(Value::as_f64)
+        .unwrap_or(video_spec.default_frame_count as f64 / video_spec.fps);
+    let (frame_count, _, _, _) = resolve_video_frame_count(requested_duration, video_spec);
+    let format = request
+        .get("video")
+        .and_then(|v| v.get("format"))
+        .and_then(Value::as_str)
+        .filter(|f| video_spec.formats.contains(f))
+        .unwrap_or(video_spec.formats.first().copied().unwrap_or("mp4"));
+    let batch_size = request
+        .get("batchSize")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .max(1);
+    let checkpoint = request
+        .get("checkpoint")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let prompt = request
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let negative_prompt = request
+        .get("negativePrompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let steps = request.get("steps").and_then(Value::as_i64).unwrap_or(30);
+    let cfg = request.get("cfg").and_then(Value::as_f64).unwrap_or(6.0);
+    let sampler = request
+        .get("sampler")
+        .and_then(Value::as_str)
+        .unwrap_or("euler");
+    let scheduler = request
+        .get("scheduler")
+        .and_then(Value::as_str)
+        .unwrap_or("normal");
+
+    let mut graph = Map::new();
+    if video_spec.family == "wan21_t2v" {
+        let vae = models
+            .vae
+            .ok_or_else(|| format!("Workflow '{}' requires a Wan VAE model.", spec.name))?;
+        graph.insert(
+            "1".into(),
+            graph_node(
+                "UNETLoader",
+                json!({ "unet_name": checkpoint, "weight_dtype": "default" }),
+                "Load Wan Diffusion Model",
+            ),
+        );
+        graph.insert(
+            "2".into(),
+            graph_node(
+                "CLIPLoader",
+                json!({ "clip_name": text_encoder, "type": "wan", "device": "default" }),
+                "Load UMT5-XXL Text Encoder",
+            ),
+        );
+        graph.insert(
+            "3".into(),
+            graph_node("VAELoader", json!({ "vae_name": vae }), "Load Wan VAE"),
+        );
+        graph.insert(
+            "4".into(),
+            graph_node(
+                "ModelSamplingSD3",
+                json!({ "shift": 8.0, "model": ["1", 0] }),
+                "Wan Sampling Shift",
+            ),
+        );
+        graph.insert(
+            "5".into(),
+            graph_node(
+                "CLIPTextEncode",
+                json!({ "text": prompt, "clip": ["2", 0] }),
+                "Positive Prompt",
+            ),
+        );
+        graph.insert(
+            "6".into(),
+            graph_node(
+                "CLIPTextEncode",
+                json!({ "text": negative_prompt, "clip": ["2", 0] }),
+                "Negative Prompt",
+            ),
+        );
+        graph.insert(
+            "7".into(),
+            graph_node(
+                "EmptyHunyuanLatentVideo",
+                json!({ "width": width, "height": height, "length": frame_count, "batch_size": batch_size }),
+                "Empty Video Latent",
+            ),
+        );
+        graph.insert(
+            "8".into(),
+            graph_node(
+                "KSampler",
+                json!({
+                    "seed": resolved_seed, "steps": steps, "cfg": cfg,
+                    "sampler_name": sampler, "scheduler": scheduler, "denoise": 1.0,
+                    "model": ["4", 0], "positive": ["5", 0], "negative": ["6", 0],
+                    "latent_image": ["7", 0]
+                }),
+                "Video KSampler",
+            ),
+        );
+        graph.insert(
+            "9".into(),
+            graph_node(
+                "VAEDecode",
+                json!({ "samples": ["8", 0], "vae": ["3", 0] }),
+                "Decode Video Frames",
+            ),
+        );
+        graph.insert(
+            "10".into(),
+            graph_node(
+                "CreateVideo",
+                json!({ "images": ["9", 0], "fps": video_spec.fps }),
+                "Assemble Video",
+            ),
+        );
+        graph.insert(
+            "11".into(),
+            graph_node(
+                "SaveVideo",
+                json!({ "video": ["10", 0], "filename_prefix": filename_prefix, "format": format, "codec": "auto" }),
+                "Save Video",
+            ),
+        );
+        return Ok(Value::Object(graph));
+    }
+
+    // LTX-Video: one checkpoint supplies UNET + VAE; T5-XXL is loaded separately.
+    graph.insert(
+        "1".into(),
+        graph_node(
+            "CheckpointLoaderSimple",
+            json!({ "ckpt_name": checkpoint }),
+            "Load LTX-Video Checkpoint",
+        ),
+    );
+    graph.insert(
+        "2".into(),
+        graph_node(
+            "CLIPLoader",
+            json!({ "clip_name": text_encoder, "type": "ltxv", "device": "default" }),
+            "Load T5-XXL Text Encoder",
+        ),
+    );
+    graph.insert(
+        "3".into(),
+        graph_node(
+            "CLIPTextEncode",
+            json!({ "text": prompt, "clip": ["2", 0] }),
+            "Positive Prompt",
+        ),
+    );
+    graph.insert(
+        "4".into(),
+        graph_node(
+            "CLIPTextEncode",
+            json!({ "text": negative_prompt, "clip": ["2", 0] }),
+            "Negative Prompt",
+        ),
+    );
+
+    let sampler_inputs = |positive: Value, negative: Value, latent: Value| {
+        json!({
+            "seed": resolved_seed, "steps": steps, "cfg": cfg,
+            "sampler_name": sampler, "scheduler": scheduler, "denoise": 1.0,
+            "model": ["1", 0], "positive": positive, "negative": negative,
+            "latent_image": latent
+        })
+    };
+
+    if spec.mode == "i2v" {
+        let uploaded = uploaded_input.ok_or_else(|| {
+            "Input image must be uploaded to ComfyUI before building image-to-video graph."
+                .to_string()
+        })?;
+        graph.insert(
+            "5".into(),
+            graph_node(
+                "LoadImage",
+                json!({ "image": uploaded }),
+                "Load Input Image",
+            ),
+        );
+        graph.insert(
+            "6".into(),
+            graph_node(
+                "ImageScale",
+                json!({ "image": ["5", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "center" }),
+                "Resize Input Image",
+            ),
+        );
+        graph.insert(
+            "7".into(),
+            graph_node(
+                "LTXVImgToVideo",
+                json!({
+                    "positive": ["3", 0], "negative": ["4", 0], "vae": ["1", 2],
+                    "image": ["6", 0], "width": width, "height": height,
+                    "length": frame_count, "batch_size": batch_size, "strength": 1.0
+                }),
+                "LTXV Image Conditioning",
+            ),
+        );
+        graph.insert(
+            "8".into(),
+            graph_node(
+                "KSampler",
+                sampler_inputs(json!(["7", 0]), json!(["7", 1]), json!(["7", 2])),
+                "Video KSampler",
+            ),
+        );
+        graph.insert(
+            "9".into(),
+            graph_node(
+                "VAEDecode",
+                json!({ "samples": ["8", 0], "vae": ["1", 2] }),
+                "Decode Video Frames",
+            ),
+        );
+        graph.insert(
+            "10".into(),
+            graph_node(
+                "CreateVideo",
+                json!({ "images": ["9", 0], "fps": video_spec.fps }),
+                "Assemble Video",
+            ),
+        );
+        graph.insert(
+            "11".into(),
+            graph_node(
+                "SaveVideo",
+                json!({ "video": ["10", 0], "filename_prefix": filename_prefix, "format": format, "codec": "auto" }),
+                "Save Video",
+            ),
+        );
+        return Ok(Value::Object(graph));
+    }
+
+    graph.insert(
+        "5".into(),
+        graph_node(
+            "EmptyLTXVLatentVideo",
+            json!({ "width": width, "height": height, "length": frame_count, "batch_size": batch_size }),
+            "Empty Video Latent",
+        ),
+    );
+    graph.insert(
+        "6".into(),
+        graph_node(
+            "LTXVConditioning",
+            json!({ "positive": ["3", 0], "negative": ["4", 0], "frame_rate": video_spec.fps }),
+            "LTXV Frame Rate Conditioning",
+        ),
+    );
+    graph.insert(
+        "7".into(),
+        graph_node(
+            "KSampler",
+            sampler_inputs(json!(["6", 0]), json!(["6", 1]), json!(["5", 0])),
+            "Video KSampler",
+        ),
+    );
+    graph.insert(
+        "8".into(),
+        graph_node(
+            "VAEDecode",
+            json!({ "samples": ["7", 0], "vae": ["1", 2] }),
+            "Decode Video Frames",
+        ),
+    );
+    graph.insert(
+        "9".into(),
+        graph_node(
+            "CreateVideo",
+            json!({ "images": ["8", 0], "fps": video_spec.fps }),
+            "Assemble Video",
+        ),
+    );
+    graph.insert(
+        "10".into(),
+        graph_node(
+            "SaveVideo",
+            json!({ "video": ["9", 0], "filename_prefix": filename_prefix, "format": format, "codec": "auto" }),
+            "Save Video",
+        ),
+    );
+    Ok(Value::Object(graph))
+}
+
 pub(crate) fn build_comfy_prompt_graph(
     request: &Value,
     uploaded_input: Option<&str>,
@@ -953,6 +1721,21 @@ pub(crate) fn build_comfy_prompt_graph(
         .and_then(Value::as_f64)
         .unwrap_or(0.55)
         .clamp(0.05, 1.0);
+
+    if let Some(video_spec) = get_video_spec(spec.id) {
+        let graph = build_video_prompt_graph(
+            request,
+            &spec,
+            video_spec,
+            uploaded_input,
+            available_models,
+            filename_prefix,
+            resolved_seed,
+            width,
+            height,
+        )?;
+        return Ok((spec, graph));
+    }
 
     let mut graph = Map::new();
 
@@ -2435,5 +3218,80 @@ mod tests {
                 .expect("anima graph");
         assert_eq!(anima_graph["28"]["class_type"], "UNETLoader");
         assert_eq!(anima_graph["30"]["inputs"]["type"], "stable_diffusion");
+    }
+
+    #[test]
+    fn builds_wan_and_ltx_video_graphs_and_snaps_frames() {
+        let models = vec![
+            sample_model(
+                "wan2.1_t2v_1.3B_fp16.safetensors",
+                "diffusion_model",
+                "wan_video",
+            ),
+            sample_model(
+                "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+                "text_encoder",
+                "unknown",
+            ),
+            sample_model("wan_2.1_vae.safetensors", "vae", "unknown"),
+            sample_model("ltxv-2b.safetensors", "checkpoint", "ltx_video"),
+            sample_model("t5xxl_fp16.safetensors", "text_encoder", "unknown"),
+        ];
+        let wan_req = json!({
+            "workflowId": "t2v_wan21_1_3b", "mode": "t2v", "prompt": "waves",
+            "negativePrompt": "", "checkpoint": "wan2.1_t2v_1.3B_fp16.safetensors",
+            "width": 832, "height": 480, "steps": 30, "cfg": 6.0,
+            "sampler": "uni_pc", "scheduler": "simple", "batchSize": 1, "loras": [],
+            "video": { "durationSeconds": 2.0, "fps": 16, "format": "mp4" }
+        });
+        let wan_issues = validate_generation_request(&wan_req, &models);
+        assert!(
+            wan_issues.iter().all(|i| i.severity != "error"),
+            "{wan_issues:?}"
+        );
+        let (wan_spec, wan_graph) =
+            build_comfy_prompt_graph(&wan_req, None, None, &models, "kirea", 5, true)
+                .expect("wan graph");
+        assert_eq!(wan_spec.output_node_id, "11");
+        assert_eq!(wan_graph["1"]["class_type"], "UNETLoader");
+        assert_eq!(wan_graph["2"]["inputs"]["type"], "wan");
+        // 2.0s * 16fps = 32 target frames snapped to the 17+4n grid = 33.
+        assert_eq!(wan_graph["7"]["inputs"]["length"], 33);
+        assert_eq!(wan_graph["11"]["class_type"], "SaveVideo");
+
+        let ltx_req = json!({
+            "workflowId": "i2v_ltx_2b", "mode": "i2v", "prompt": "animate",
+            "negativePrompt": "", "checkpoint": "ltxv-2b.safetensors",
+            "width": 768, "height": 512, "steps": 30, "cfg": 3.0,
+            "sampler": "euler", "scheduler": "normal", "batchSize": 1, "loras": [],
+            "inputImagePath": "in.png",
+            "video": { "durationSeconds": 4.0, "fps": 24, "format": "mp4" }
+        });
+        let ltx_issues = validate_generation_request(&ltx_req, &models);
+        assert!(
+            ltx_issues.iter().all(|i| i.severity != "error"),
+            "{ltx_issues:?}"
+        );
+        let (_, ltx_graph) =
+            build_comfy_prompt_graph(&ltx_req, Some("in.png"), None, &models, "kirea", 5, true)
+                .expect("ltx i2v graph");
+        // 4.0s * 24fps = 96 target frames snapped to the 25+8n grid = 97.
+        assert_eq!(ltx_graph["7"]["inputs"]["length"], 97);
+        assert_eq!(ltx_graph["7"]["class_type"], "LTXVImgToVideo");
+        assert_eq!(ltx_graph["11"]["class_type"], "SaveVideo");
+
+        // Wrong-category Wan checkpoint (checkpoint instead of diffusion_model) is an error.
+        let bad_req = json!({
+            "workflowId": "t2v_wan21_1_3b", "mode": "t2v", "prompt": "waves",
+            "negativePrompt": "", "checkpoint": "ltxv-2b.safetensors",
+            "width": 832, "height": 480, "steps": 30, "cfg": 6.0,
+            "sampler": "uni_pc", "scheduler": "simple", "batchSize": 1, "loras": [],
+            "video": { "durationSeconds": 2.0, "fps": 16, "format": "mp4" }
+        });
+        let bad_issues = validate_generation_request(&bad_req, &models);
+        assert!(
+            bad_issues.iter().any(|i| i.severity == "error"),
+            "{bad_issues:?}"
+        );
     }
 }
