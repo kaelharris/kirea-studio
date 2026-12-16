@@ -5,7 +5,16 @@ import { CURATED_MODEL_CATALOG } from "../../shared/presets";
 import type {
   AppDiagnostics,
   AppSettings,
+  CharacterAdapter,
+  CharacterIdentityCore,
+  CharacterKnowledge,
+  CharacterOutfit,
+  CharacterProfile,
+  CharacterProfileInput,
+  CharacterReferenceRole,
+  CharacterTrainingJob,
   CollectionRecord,
+  DatasetValidationReport,
   GeneratedImageRecord,
   GenerationJob,
   GenerationRequest,
@@ -203,6 +212,87 @@ export function installNativeImageStudioBridge(): void {
     savePrompt: (record: Partial<PromptRecord> & { title: string; prompt: string }) =>
       invoke<PromptRecord>("save_prompt", { record }),
     deletePrompt: (id: string) => invoke<void>("delete_prompt", { id }),
+
+    // Characters
+    listCharacters: () => invoke<CharacterProfile[]>("list_characters"),
+    saveCharacter: (input: CharacterProfileInput) =>
+      invoke<CharacterProfile>("save_character", { input }),
+    deleteCharacter: (id: string) => invoke<boolean>("delete_character", { id }),
+    pickCharacterReference: (characterId: string, role?: CharacterReferenceRole) =>
+      invoke<CharacterProfile | null>("pick_character_reference", {
+        characterId,
+        role: role ?? null,
+      }),
+    addCharacterReferenceFromImage: (
+      characterId: string,
+      imageId: string,
+      role?: CharacterReferenceRole,
+      caption?: string
+    ) =>
+      invoke<CharacterProfile | null>("add_character_reference_from_image", {
+        characterId,
+        imageId,
+        role: role ?? null,
+        caption: caption ?? null,
+      }),
+    updateCharacterReference: (
+      characterId: string,
+      referenceId: string,
+      patch: Parameters<KireaDesktopApi["updateCharacterReference"]>[2]
+    ) =>
+      invoke<CharacterProfile | null>("update_character_reference", {
+        characterId,
+        referenceId,
+        patch,
+      }),
+    removeCharacterReference: (characterId: string, referenceId: string) =>
+      invoke<CharacterProfile | null>("remove_character_reference", {
+        characterId,
+        referenceId,
+      }),
+    getCharacterPreview: (characterId: string) =>
+      invoke<string | null>("get_character_preview", { id: characterId }),
+    saveCharacterDna: (
+      characterId: string,
+      dna: Partial<CharacterIdentityCore>,
+      knowledge?: Partial<CharacterKnowledge>
+    ) =>
+      invoke<CharacterProfile>("save_character_dna", {
+        characterId,
+        dna,
+        knowledge: knowledge ?? null,
+      }),
+    listCharacterOutfits: (characterId: string) =>
+      invoke<CharacterOutfit[]>("list_character_outfits", { characterId }),
+    saveCharacterOutfit: (outfit: Omit<CharacterOutfit, "createdAt" | "updatedAt">) =>
+      invoke<CharacterOutfit>("save_character_outfit", { outfit }),
+    deleteCharacterOutfit: (characterId: string, outfitId: string) =>
+      invoke<boolean>("delete_character_outfit", { characterId, outfitId }),
+    listCharacterAdapters: (characterId: string) =>
+      invoke<CharacterAdapter[]>("list_character_adapters", { characterId }),
+    saveCharacterAdapter: (adapter: Omit<CharacterAdapter, "createdAt" | "updatedAt">) =>
+      invoke<CharacterAdapter>("save_character_adapter", { adapter }),
+    deleteCharacterAdapter: (characterId: string, adapterId: string) =>
+      invoke<boolean>("delete_character_adapter", { characterId, adapterId }),
+    cropCharacterReference: (
+      characterId: string,
+      referenceId: string,
+      crop: Parameters<KireaDesktopApi["cropCharacterReference"]>[2]
+    ) =>
+      invoke<CharacterProfile | null>("crop_character_reference", {
+        characterId,
+        referenceId,
+        crop,
+      }),
+    validateCharacterDataset: (characterId: string) =>
+      invoke<DatasetValidationReport>("validate_character_dataset", { characterId }),
+    exportCharacterDataset: (characterId: string, exportDir?: string) =>
+      invoke<{ success: boolean; exportPath: string; count: number }>(
+        "export_character_dataset",
+        { characterId, exportDir: exportDir ?? null }
+      ),
+    listCharacterTrainingJobs: (characterId: string) =>
+      invoke<CharacterTrainingJob[]>("list_character_training_jobs", { characterId }),
 
     // Videos
     listVideos: () => invoke("list_videos"),

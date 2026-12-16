@@ -250,7 +250,7 @@ export function useAppController() {
           window.kirea.listCollections(),
           window.kirea.listPrompts(),
           window.kirea.listLoraRecipes(),
-          nativeTauri ? Promise.resolve([]) : window.kirea.listCharacters(),
+          window.kirea.listCharacters(),
           nativeTauri ? Promise.resolve([]) : window.kirea.listStories(),
           nativeTauri ? Promise.resolve([]) : window.kirea.listCanvases(),
           window.kirea.getUpdateState(),

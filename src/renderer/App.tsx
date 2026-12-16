@@ -420,15 +420,6 @@ export const App: React.FC = () => {
           )}
 
           {activePage === "characters" && (
-            isTauri() ? (
-              <div className="mx-auto max-w-xl my-12 rounded-2xl border border-border bg-surface p-8 text-center space-y-4">
-                <h2 className="text-lg font-bold text-fg">Character Training</h2>
-                <p className="text-sm text-fg-muted">
-                  Character dataset and LoRA training workflows are outside the current Tauri Image Studio milestone.
-                </p>
-                <Button onClick={() => setActivePage("create")}>Return to Create Studio</Button>
-              </div>
-            ) : (
               <CharactersPage
                 characters={characters}
                 models={models}
@@ -465,7 +456,6 @@ export const App: React.FC = () => {
                 onUseCharacter={handleUseCharacter}
                 onToast={pushToast}
               />
-            )
           )}
 
           {activePage === "stories" && (

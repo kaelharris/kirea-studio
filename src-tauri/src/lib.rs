@@ -12,6 +12,7 @@ use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+mod character_store;
 mod comfy_client;
 pub mod credential_store;
 mod hardware_stats;
@@ -937,7 +938,26 @@ pub fn run() {
             video_store::list_videos,
             video_store::toggle_video_favorite,
             video_store::delete_video,
-            video_store::export_video
+            video_store::export_video,
+            character_store::list_characters,
+            character_store::save_character,
+            character_store::delete_character,
+            character_store::pick_character_reference,
+            character_store::add_character_reference_from_image,
+            character_store::update_character_reference,
+            character_store::remove_character_reference,
+            character_store::get_character_preview,
+            character_store::save_character_dna,
+            character_store::list_character_outfits,
+            character_store::save_character_outfit,
+            character_store::delete_character_outfit,
+            character_store::list_character_adapters,
+            character_store::save_character_adapter,
+            character_store::delete_character_adapter,
+            character_store::crop_character_reference,
+            character_store::validate_character_dataset,
+            character_store::export_character_dataset,
+            character_store::list_character_training_jobs
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");

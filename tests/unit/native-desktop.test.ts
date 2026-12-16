@@ -67,7 +67,17 @@ describe("installNativeImageStudioBridge", () => {
     const catalog = await kirea.getCuratedCatalog();
     expect(catalog.length).toBeGreaterThan(0);
 
-    await expect(kirea.listCharacters()).rejects.toThrow(
+    // Characters and Video are now bridged; Stories remain out of scope until ported.
+    const mockedListCharacters = vi.mocked(invoke);
+    mockedListCharacters.mockResolvedValueOnce([]);
+    await expect(kirea.listCharacters()).resolves.toEqual([]);
+    expect(mockedInvoke).toHaveBeenCalledWith("list_characters");
+
+    mockedInvoke.mockResolvedValueOnce([]);
+    await expect(kirea.listVideos()).resolves.toEqual([]);
+    expect(mockedInvoke).toHaveBeenCalledWith("list_videos");
+
+    await expect(kirea.listStories()).rejects.toThrow(
       "outside the current Tauri Image Studio parity scope"
     );
   });

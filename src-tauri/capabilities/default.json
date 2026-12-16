@@ -67,6 +67,25 @@
     "allow-list-videos",
     "allow-toggle-video-favorite",
     "allow-delete-video",
-    "allow-export-video"
+    "allow-export-video",
+    "allow-list-characters",
+    "allow-save-character",
+    "allow-delete-character",
+    "allow-pick-character-reference",
+    "allow-add-character-reference-from-image",
+    "allow-update-character-reference",
+    "allow-remove-character-reference",
+    "allow-get-character-preview",
+    "allow-save-character-dna",
+    "allow-list-character-outfits",
+    "allow-save-character-outfit",
+    "allow-delete-character-outfit",
+    "allow-list-character-adapters",
+    "allow-save-character-adapter",
+    "allow-delete-character-adapter",
+    "allow-crop-character-reference",
+    "allow-validate-character-dataset",
+    "allow-export-character-dataset",
+    "allow-list-character-training-jobs"
   ]
 }
