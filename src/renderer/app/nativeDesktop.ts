@@ -1,4 +1,4 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { KireaDesktopApi, LibraryFilters } from "../../shared/api";
 import { CURATED_MODEL_CATALOG } from "../../shared/presets";
@@ -15,6 +15,7 @@ import type {
   CharacterTrainingJob,
   CollectionRecord,
   DatasetValidationReport,
+  DownloadTask,
   GeneratedImageRecord,
   GenerationJob,
   GenerationRequest,
@@ -38,7 +39,13 @@ import type {
   LibraryMediaQuery,
   LibraryMediaResult,
 } from "../../shared/library";
-import type { CivitaiConnectionTest } from "../../shared/civitai";
+import type {
+  CivitaiConnectionTest,
+  CivitaiDownloadTask,
+  CivitaiModelSummary,
+  CivitaiSearchQuery,
+  CivitaiSearchResult,
+} from "../../shared/civitai";
 import type { HuggingFaceConnectionTest } from "../../shared/huggingface";
 import { DEFAULT_UPDATE_STATE } from "./app-constants";
 import { WORKFLOW_TEMPLATES } from "../../shared/workflow-templates";
@@ -134,8 +141,11 @@ export function installNativeImageStudioBridge(): void {
     deleteModel: (filePath: string) => invoke<void>("delete_model", { filePath }),
     updateModelMetadata: (modelId: string, patch: ModelMetadataPatch) =>
       invoke<ModelRecord>("update_model_metadata", { modelId, patch }),
-    getModelPreview: (modelId: string) =>
-      invoke<string | null>("get_model_preview", { modelId }),
+    getModelPreview: async (modelId: string) => {
+      const previewUrl = await invoke<string | null>("get_model_preview", { modelId });
+      if (!previewUrl || !previewUrl.startsWith("kirea-media://")) return previewUrl;
+      return `${convertFileSrc("", "kirea-media")}${previewUrl.slice("kirea-media://".length)}`;
+    },
     importModelPreview: (modelId: string, sourceFilePath?: string) =>
       invoke<ModelRecord | null>("import_model_preview", {
         modelId,
@@ -146,6 +156,48 @@ export function installNativeImageStudioBridge(): void {
     saveLoraRecipe: (input: LoraRecipeInput) =>
       invoke<LoraRecipe>("save_lora_recipe", { input }),
     deleteLoraRecipe: (id: string) => invoke<void>("delete_lora_recipe", { id }),
+
+    // Downloads
+    listDownloads: () => invoke<DownloadTask[]>("list_downloads"),
+    startModelDownload: (catalogItemId: string) =>
+      invoke<DownloadTask>("start_model_download", { catalogItemId }),
+    pauseDownload: (id: string) => invoke<boolean>("pause_download", { id }),
+    resumeDownload: (id: string) => invoke<DownloadTask | null>("resume_download", { id }),
+    cancelDownload: (id: string) => invoke<boolean>("cancel_download", { id }),
+    clearCompletedDownloads: () => invoke<number>("clear_completed_downloads"),
+
+    // Civitai Hub
+    searchCivitaiModels: (query: CivitaiSearchQuery) =>
+      invoke<CivitaiSearchResult>("search_civitai_models", { query }),
+    getCivitaiModelDetails: (modelId: number) =>
+      invoke<CivitaiModelSummary>("get_civitai_model_details", { modelId }),
+    startCivitaiDownload: (
+      modelId: number,
+      versionId: number,
+      targetArchitecture?: ModelArchitecture
+    ) =>
+      invoke<CivitaiDownloadTask>("start_civitai_download", {
+        request: {
+          modelId,
+          versionId,
+          targetArchitecture: targetArchitecture ?? null,
+        },
+      }),
+    pauseCivitaiDownload: (id: string) =>
+      invoke<boolean>("pause_civitai_download", { id }),
+    resumeCivitaiDownload: (id: string) =>
+      invoke<CivitaiDownloadTask | null>("resume_civitai_download", { id }),
+    cancelCivitaiDownload: (id: string) =>
+      invoke<boolean>("cancel_civitai_download", { id }),
+    retryCivitaiDownload: (id: string) =>
+      invoke<CivitaiDownloadTask | null>("retry_civitai_download", { id }),
+    listCivitaiDownloads: () => invoke<CivitaiDownloadTask[]>("list_civitai_downloads"),
+    clearCompletedCivitaiDownloads: () =>
+      invoke<number>("clear_completed_civitai_downloads"),
+    clearDownloadHistory: async () => ({
+      generic: await invoke<number>("clear_completed_downloads"),
+      civitai: await invoke<number>("clear_completed_civitai_downloads"),
+    }),
 
     // Credentials
     setCivitaiApiKey: (apiKey: string) =>
@@ -309,6 +361,10 @@ export function installNativeImageStudioBridge(): void {
       subscribeTauriEvent<GenerationJob>("job-updated", cb),
     onImageCreated: (cb: (image: GeneratedImageRecord) => void) =>
       subscribeTauriEvent<GeneratedImageRecord>("image-created", cb),
+    onDownloadUpdated: (cb: (task: DownloadTask) => void) =>
+      subscribeTauriEvent<DownloadTask>("download-updated", cb),
+    onCivitaiDownloadProgress: (cb: (task: CivitaiDownloadTask) => void) =>
+      subscribeTauriEvent<CivitaiDownloadTask>("civitai-download-progress", cb),
   };
 
   // Explicit error reporting for out-of-scope modules (Video, Pixel, Story, Characters, Cloud Downloaders)

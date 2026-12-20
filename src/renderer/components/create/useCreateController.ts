@@ -42,7 +42,10 @@ import {
   type ModelSamplingProfile,
   validateSamplingProfileSupport,
 } from "../../../shared/sampling-profiles";
-import { resolveModelSamplingProfile } from "../../../shared/model-presets";
+import {
+  resolveAppliedClipSkip,
+  resolveModelSamplingProfile,
+} from "../../../shared/model-presets";
 import type {
   CharacterProfile,
   GenerationMode,
@@ -247,11 +250,13 @@ export function useCreateController(props: CreatePageProps) {
       cfg: currentSamplingProfile.sampling.cfg,
       denoise:
         prev.mode === "img2img"
-          ? currentSamplingProfile.sampling.denoise ?? prev.denoise
+          ? currentArch === "moss_image"
+            ? 1.0
+            : currentSamplingProfile.sampling.denoise ?? prev.denoise
           : 1.0,
     }));
     setSamplingMode("automatic");
-  }, [currentSamplingProfile, setDraft]);
+  }, [currentArch, currentSamplingProfile, setDraft]);
 
   const checkpointGroups = useMemo(() => {
     const groups = new Map<string, ModelRecord[]>();
@@ -706,8 +711,13 @@ export function useCreateController(props: CreatePageProps) {
             )
           : { width: prev.width, height: prev.height };
 
-      const denoise =
-        mode === "img2img"
+      const mossFixedDenoise =
+        mode === "img2img" &&
+        (currentArch === "moss_image" ||
+          isMossWorkflow(targetWf?.id ?? prev.workflowId));
+      const denoise = mossFixedDenoise
+        ? 1.0
+        : mode === "img2img"
           ? profile?.sampling.denoise ?? Math.min(0.75, prev.denoise || 0.55)
           : 1.0;
       const samplingOverrides = profile
@@ -753,11 +763,14 @@ export function useCreateController(props: CreatePageProps) {
         }));
       } else if (mode === "edit") {
         handleModeSwitch("img2img");
-        if (chosenImagePath && !draft.inputImagePath) {
+        if (chosenImagePath) {
           setDraft((p) => ({
             ...p,
             inputImagePath: chosenImagePath,
-            denoise: Math.min(0.75, p.denoise || 0.55),
+            denoise:
+              currentArch === "moss_image"
+                ? 1.0
+                : Math.min(0.75, p.denoise || 0.55),
             workspaceWorkflow: "edit",
           }));
         }
@@ -767,7 +780,7 @@ export function useCreateController(props: CreatePageProps) {
           ...p,
           inputImagePath: chosenImagePath || p.inputImagePath,
           randomSeed: true,
-          denoise: 0.55,
+          denoise: currentArch === "moss_image" ? 1.0 : 0.55,
           workspaceWorkflow: "variations",
         }));
       } else if (mode === "inpaint") {
@@ -775,7 +788,7 @@ export function useCreateController(props: CreatePageProps) {
         setDraft((p) => ({
           ...p,
           inputImagePath: chosenImagePath || p.inputImagePath,
-          denoise: 0.75,
+          denoise: currentArch === "moss_image" ? 1.0 : 0.75,
           workspaceWorkflow: "inpaint",
         }));
       } else if (mode === "outpaint") {
@@ -783,12 +796,12 @@ export function useCreateController(props: CreatePageProps) {
         setDraft((p) => ({
           ...p,
           inputImagePath: chosenImagePath || p.inputImagePath,
-          denoise: 0.85,
+          denoise: currentArch === "moss_image" ? 1.0 : 0.85,
           workspaceWorkflow: "outpaint",
         }));
       } else if (mode === "upscale") {
         handleModeSwitch("upscale");
-        if (chosenImagePath && !draft.inputImagePath) {
+        if (chosenImagePath) {
           setDraft((p) => ({
             ...p,
             inputImagePath: chosenImagePath,
@@ -797,7 +810,7 @@ export function useCreateController(props: CreatePageProps) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [draft.inputImagePath, images]
+    [currentArch, draft.inputImagePath, images]
   );
 
   const handleWorkflowChange = (wfId: string): void => {
@@ -818,7 +831,11 @@ export function useCreateController(props: CreatePageProps) {
       cfg: wf.defaults.cfg,
       sampler: wf.defaults.sampler,
       scheduler: wf.defaults.scheduler,
-      denoise: wf.defaults.denoise,
+      denoise:
+        wf.mode === "img2img" &&
+        (currentArch === "moss_image" || isMossWorkflow(wf.id))
+          ? 1.0
+          : wf.defaults.denoise,
       width,
       height,
     }));
@@ -849,7 +866,12 @@ export function useCreateController(props: CreatePageProps) {
         sampler: profile.sampling.sampler,
         scheduler: profile.sampling.scheduler,
         cfg: profile.sampling.cfg,
-        denoise: draft.mode === "img2img" ? (profile.sampling.denoise ?? draft.denoise) : 1.0,
+        denoise:
+          draft.mode === "img2img"
+            ? arch === "moss_image"
+              ? 1.0
+              : profile.sampling.denoise ?? draft.denoise
+            : 1.0,
       };
     } else {
       if (profile.lockedParameters?.includes("cfg")) {
@@ -1372,8 +1394,14 @@ export function useCreateController(props: CreatePageProps) {
     setSubmitting(true);
     try {
       const { workspaceWorkflow: _workspaceWorkflow, ...generationDraft } = draft as CreationDraft;
+      const isMossEditPayload =
+        draft.mode === "img2img" &&
+        (currentArch === "moss_image" || isMossWorkflow(draft.workflowId));
+      const appliedClipSkip = resolveAppliedClipSkip(currentSamplingProfile, currentArch);
       const payload: GenerationRequest = {
         ...generationDraft,
+        denoise: isMossEditPayload ? 1.0 : generationDraft.denoise,
+        clipSkip: appliedClipSkip ?? null,
         maskDataUrl: workflowMode === "inpaint" ? (draft.maskDataUrl ?? currentMaskDataUrl) : null,
         outpaintPadding: workflowMode === "outpaint" ? draft.outpaintPadding : null,
       };

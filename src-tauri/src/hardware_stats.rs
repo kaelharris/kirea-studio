@@ -50,7 +50,7 @@ fn system_ram_mb() -> (u64, u64) {
 }
 
 #[cfg(windows)]
-fn disk_free_bytes(dir: &Path) -> Option<u64> {
+pub(crate) fn disk_free_bytes(dir: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 
@@ -73,11 +73,11 @@ fn disk_free_bytes(dir: &Path) -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-fn disk_free_bytes(_dir: &Path) -> Option<u64> {
+pub(crate) fn disk_free_bytes(_dir: &Path) -> Option<u64> {
     None
 }
 
-fn drive_root_key(path: &Path) -> (String, PathBuf) {
+pub(crate) fn drive_root_key(path: &Path) -> (String, PathBuf) {
     let text = path.to_string_lossy();
     let bytes = text.as_bytes();
     if bytes.len() >= 2 && bytes[1] == b':' {

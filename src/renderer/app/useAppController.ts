@@ -264,7 +264,7 @@ export function useAppController() {
           window.kirea.getHardwareStats(),
           window.kirea.listModels(),
           window.kirea.getCuratedCatalog(),
-          nativeTauri ? Promise.resolve([]) : window.kirea.listDownloads(),
+          window.kirea.listDownloads(),
           window.kirea.listWorkflows(),
           window.kirea.getSamplersAndSchedulers(),
           window.kirea.listJobs(),
@@ -298,14 +298,12 @@ export function useAppController() {
         setCanvases(loadedCanvases);
         setUpdateState(loadedUpdate);
 
-        if (!nativeTauri) {
-          void window.kirea
-            .listCivitaiDownloads()
-            .then((tasks) => {
-              if (active) setCivitaiDownloads(tasks);
-            })
-            .catch(() => undefined);
-        }
+        void window.kirea
+          .listCivitaiDownloads()
+          .then((tasks) => {
+            if (active) setCivitaiDownloads(tasks);
+          })
+          .catch(() => undefined);
 
         setDraft((prev) => ({
           ...prev,
@@ -368,9 +366,7 @@ export function useAppController() {
       }
     });
 
-    const unsubDownload = isTauri()
-      ? () => undefined
-      : window.kirea.onDownloadUpdated((updatedTask) => {
+    const unsubDownload = window.kirea.onDownloadUpdated((updatedTask) => {
       setDownloads((prev) => {
         const idx = prev.findIndex((d) => d.id === updatedTask.id);
         if (idx >= 0) {
@@ -402,9 +398,7 @@ export function useAppController() {
       }
     });
 
-    const unsubCivitai = isTauri()
-      ? () => undefined
-      : window.kirea.onCivitaiDownloadProgress((task) => {
+    const unsubCivitai = window.kirea.onCivitaiDownloadProgress((task) => {
       setCivitaiDownloads((prev) => {
         const idx = prev.findIndex((t) => t.id === task.id);
         if (idx >= 0) {
@@ -701,6 +695,9 @@ export function useAppController() {
     }
     if (!handoff) return;
 
+    const handoffArch = inferModelArchitecture(img.checkpoint);
+    const handoffIsMossEdit =
+      handoffArch === "moss_image" || handoff.workflowId.startsWith("i2i_moss_image_");
     setDraft((prev) => ({
       ...prev,
       mode: "img2img",
@@ -722,12 +719,14 @@ export function useAppController() {
           ? Math.floor(Math.random() * 2147483647)
           : img.seed,
       randomSeed: targetWorkflow === "variations",
-      denoise:
-        targetWorkflow === "inpaint"
-          ? 0.75
-          : targetWorkflow === "outpaint"
-          ? 0.85
-          : 0.55,
+      denoise: handoffIsMossEdit
+        ? 1.0
+        : targetWorkflow === "inpaint"
+        ? 0.75
+        : targetWorkflow === "outpaint"
+        ? 0.85
+        : 0.55,
+      clipSkip: null,
     }));
     setActivePage("create");
     pushToast(

@@ -15,6 +15,7 @@ import {
   findPresetUpscaler,
   resolveAutoVaeName,
 } from "../../shared/model-utils";
+import { normalizeRequestedClipSkip } from "../../shared/model-presets";
 import type { ComfyPromptGraph } from "./comfy-types";
 import {
   classifyMossLora,
@@ -1536,6 +1537,16 @@ export function buildComfyPromptGraph(params: BuildWorkflowParams): {
     modelRef = [nodeId, 0];
     clipRef = [nodeId, 1];
   });
+
+  const appliedClipSkip = normalizeRequestedClipSkip(request.clipSkip, baseArch);
+  if (appliedClipSkip != null) {
+    graph["18"] = {
+      class_type: "CLIPSetLastLayer",
+      inputs: { clip: clipRef, stop_at_clip_layer: -appliedClipSkip },
+      _meta: { title: `Clip Skip (${appliedClipSkip})` },
+    };
+    clipRef = ["18", 0];
+  }
 
   graph["6"] = {
     class_type: "CLIPTextEncode",

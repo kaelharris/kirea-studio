@@ -13,8 +13,11 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 mod character_store;
+mod civitai;
+mod civitai_downloads;
 mod comfy_client;
 pub mod credential_store;
+mod download_manager;
 mod hardware_stats;
 mod image_export;
 mod library_store;
@@ -301,54 +304,12 @@ async fn test_civitai_connection() -> Result<Value, String> {
         }
     };
 
-    let client = Client::builder()
-        .redirect(Policy::limited(5))
-        .timeout(Duration::from_secs(12))
-        .user_agent("KireaStudio/1.1 (Tauri)")
-        .build()
-        .map_err(|error| format!("Could not initialize HTTPS client: {error}"))?;
-
-    let mut req = client.get("https://civitai.com/api/v1/models?limit=1");
-    if let Some(ref secret) = api_key {
-        req = req.bearer_auth(secret.expose_secret());
-    }
-    match req.send().await {
-        Ok(resp) => {
-            let status = resp.status();
-            if status.as_u16() == 401 || status.as_u16() == 403 {
-                Ok(json!({
-                    "ok": false,
-                    "authenticated": false,
-                    "message": if api_key.is_some() {
-                        "Civitai rejected the stored API key."
-                    } else {
-                        "Civitai requires an API key for this request."
-                    }
-                }))
-            } else if !status.is_success() {
-                Ok(json!({
-                    "ok": false,
-                    "authenticated": false,
-                    "message": format!("Civitai returned HTTP {}.", status.as_u16())
-                }))
-            } else {
-                Ok(json!({
-                    "ok": true,
-                    "authenticated": api_key.is_some(),
-                    "message": if api_key.is_some() {
-                        "Authenticated Civitai connection succeeded."
-                    } else {
-                        "Public Civitai API is reachable (no API key stored)."
-                    }
-                }))
-            }
-        }
-        Err(error) => Ok(json!({
-            "ok": false,
-            "authenticated": false,
-            "message": format!("Could not reach Civitai: {error}")
-        })),
-    }
+    let result = civitai::test_connection(api_key.as_ref().map(|secret| secret.expose_secret())).await;
+    Ok(json!({
+        "ok": result.ok,
+        "authenticated": result.authenticated,
+        "message": result.message
+    }))
 }
 
 #[tauri::command]
@@ -869,12 +830,25 @@ pub fn run() {
         .manage(native_generation::GenerationOrchestrator::default())
         .setup(|app| {
             native_generation::reconcile_startup_interrupted_jobs(&app.handle().clone());
+            let handle = app.handle().clone();
+            let downloads = download_manager::prepare_downloads_context(&handle)?;
+            app.manage(downloads);
+            let civitai_downloads = civitai_downloads::prepare_civitai_context(&handle)?;
+            app.manage(civitai_downloads);
             Ok(())
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Some(process) = window.try_state::<native_runtime::RuntimeProcess>() {
                     native_runtime::stop_owned_runtime(process.inner());
+                }
+                if let Some(manager) = window.try_state::<download_manager::DownloadManager>() {
+                    manager.prepare_shutdown();
+                }
+                if let Some(manager) =
+                    window.try_state::<civitai_downloads::CivitaiDownloadManager>()
+                {
+                    manager.prepare_shutdown();
                 }
             }
         })
@@ -896,6 +870,21 @@ pub fn run() {
             test_civitai_connection,
             set_huggingface_token,
             test_huggingface_connection,
+            download_manager::list_downloads,
+            download_manager::start_model_download,
+            download_manager::pause_download,
+            download_manager::resume_download,
+            download_manager::cancel_download,
+            download_manager::clear_completed_downloads,
+            civitai_downloads::search_civitai_models,
+            civitai_downloads::get_civitai_model_details,
+            civitai_downloads::start_civitai_download,
+            civitai_downloads::list_civitai_downloads,
+            civitai_downloads::pause_civitai_download,
+            civitai_downloads::resume_civitai_download,
+            civitai_downloads::retry_civitai_download,
+            civitai_downloads::cancel_civitai_download,
+            civitai_downloads::clear_completed_civitai_downloads,
             native_runtime::get_runtime_state,
             native_runtime::discover_runtime,
             native_runtime::test_runtime_connection,

@@ -224,6 +224,7 @@ export const GenerationRequestSchema = z.object({
   outputFormat: OutputFormatSchema,
   inputImagePath: z.string().max(1024).nullable(),
   denoise: z.number().min(0.05).max(1.0),
+  clipSkip: z.number().int().min(1).max(12).nullable().optional(),
   maskDataUrl: z.string().max(20000000).nullable().optional(),
   maskPath: z.string().max(1024).nullable().optional(),
   maskGrowBy: z.number().int().min(0).max(64).optional(),

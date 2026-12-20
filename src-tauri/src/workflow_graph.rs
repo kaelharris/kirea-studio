@@ -591,6 +591,14 @@ fn effective_arch(model: &ModelRecord) -> &str {
         .unwrap_or(&model.architecture)
 }
 
+fn requested_clip_skip(request: &Value, arch: &str) -> Option<i64> {
+    if !matches!(arch, "sd15" | "sdxl" | "illustrious" | "pony") {
+        return None;
+    }
+    let raw = request.get("clipSkip")?.as_i64()?;
+    (1..=12).contains(&raw).then_some(raw)
+}
+
 fn resolve_architecture_for<'a>(reference: &'a str, models: &'a [ModelRecord]) -> &'a str {
     find_model(models, reference)
         .map(effective_arch)
@@ -2853,6 +2861,20 @@ pub(crate) fn build_comfy_prompt_graph(
         );
         model_ref = json!([node_id, 0]);
         clip_ref = json!([node_id, 1]);
+    }
+
+    if let Some(clip_skip) = requested_clip_skip(request, base_arch) {
+        graph.insert(
+            "18".into(),
+            json!({
+                "class_type": "CLIPSetLastLayer",
+                "inputs": {
+                    "clip": clip_ref.clone(),
+                    "stop_at_clip_layer": -clip_skip
+                }
+            }),
+        );
+        clip_ref = json!(["18", 0]);
     }
 
     graph.insert(

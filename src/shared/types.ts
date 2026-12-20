@@ -1017,6 +1017,8 @@ export interface GenerationRequest {
   outputFormat: OutputFormat;
   inputImagePath: string | null;
   denoise: number;
+  /** Model-specific CLIP skip applied through CLIPSetLastLayer (compatible architectures only). */
+  clipSkip?: number | null;
   /** Inpainting binary mask base64 data URL (white = regenerate, black = preserve). */
   maskDataUrl?: string | null;
   /** Optional file path to a saved mask on disk. */

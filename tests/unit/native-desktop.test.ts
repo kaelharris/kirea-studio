@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: vi.fn((path: string, protocol: string) => `http://${protocol}.localhost/${path}`),
   invoke: vi.fn(),
   isTauri: vi.fn(() => true),
 }));
@@ -10,6 +11,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   installNativeImageStudioBridge,
   validateExternalHttpsUrl,
@@ -80,5 +82,129 @@ describe("installNativeImageStudioBridge", () => {
     await expect(kirea.listStories()).rejects.toThrow(
       "outside the current Tauri Image Studio parity scope"
     );
+  });
+
+  it("rewrites cached model preview URLs for the Tauri custom protocol", async () => {
+    const mockWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+      writable: true,
+    });
+
+    installNativeImageStudioBridge();
+    const kirea = mockWindow.kirea as typeof window.kirea;
+    const mockedInvoke = vi.mocked(invoke);
+
+    mockedInvoke.mockResolvedValueOnce("kirea-media://image/?p=C%3A%5Cpreview.webp");
+    await expect(kirea.getModelPreview("model-1")).resolves.toBe(
+      "http://kirea-media.localhost/image/?p=C%3A%5Cpreview.webp"
+    );
+
+    mockedInvoke.mockResolvedValueOnce(null);
+    await expect(kirea.getModelPreview("model-2")).resolves.toBeNull();
+  });
+
+  it("bridges downloads, Civitai Hub, and progress events to Tauri commands", async () => {
+    const mockWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+      writable: true,
+    });
+
+    installNativeImageStudioBridge();
+    const kirea = mockWindow.kirea as typeof window.kirea;
+    const mockedInvoke = vi.mocked(invoke);
+
+    mockedInvoke.mockResolvedValueOnce([]);
+    await expect(kirea.listDownloads()).resolves.toEqual([]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_downloads");
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await kirea.startModelDownload("sd-1-5-pruned-emaonly");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("start_model_download", {
+      catalogItemId: "sd-1-5-pruned-emaonly",
+    });
+
+    mockedInvoke.mockResolvedValueOnce(true);
+    await expect(kirea.pauseDownload("dl_1")).resolves.toBe(true);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("pause_download", { id: "dl_1" });
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await kirea.resumeDownload("dl_1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("resume_download", { id: "dl_1" });
+
+    mockedInvoke.mockResolvedValueOnce(true);
+    await expect(kirea.cancelDownload("dl_1")).resolves.toBe(true);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("cancel_download", { id: "dl_1" });
+
+    mockedInvoke.mockResolvedValueOnce({ items: [], nextCursor: null });
+    await kirea.searchCivitaiModels({ query: "anime", limit: 12 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("search_civitai_models", {
+      query: { query: "anime", limit: 12 },
+    });
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await kirea.getCivitaiModelDetails(42);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("get_civitai_model_details", {
+      modelId: 42,
+    });
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await kirea.startCivitaiDownload(42, 99, "illustrious" as never);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("start_civitai_download", {
+      request: { modelId: 42, versionId: 99, targetArchitecture: "illustrious" },
+    });
+
+    mockedInvoke.mockResolvedValueOnce(true);
+    await expect(kirea.pauseCivitaiDownload("civitai_99")).resolves.toBe(true);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("pause_civitai_download", {
+      id: "civitai_99",
+    });
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await kirea.resumeCivitaiDownload("civitai_99");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("resume_civitai_download", {
+      id: "civitai_99",
+    });
+
+    mockedInvoke.mockResolvedValueOnce(true);
+    await expect(kirea.cancelCivitaiDownload("civitai_99")).resolves.toBe(true);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("cancel_civitai_download", {
+      id: "civitai_99",
+    });
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await kirea.retryCivitaiDownload("civitai_99");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("retry_civitai_download", {
+      id: "civitai_99",
+    });
+
+    mockedInvoke.mockResolvedValueOnce([]);
+    await expect(kirea.listCivitaiDownloads()).resolves.toEqual([]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_civitai_downloads");
+
+    mockedInvoke.mockResolvedValueOnce(2);
+    mockedInvoke.mockResolvedValueOnce(3);
+    await expect(kirea.clearDownloadHistory()).resolves.toEqual({
+      generic: 2,
+      civitai: 3,
+    });
+    expect(mockedInvoke).toHaveBeenCalledWith("clear_completed_downloads");
+    expect(mockedInvoke).toHaveBeenCalledWith("clear_completed_civitai_downloads");
+
+    const unsubDownload = kirea.onDownloadUpdated(() => undefined);
+    const unsubCivitai = kirea.onCivitaiDownloadProgress(() => undefined);
+    expect(vi.mocked(listen)).toHaveBeenCalledWith(
+      "download-updated",
+      expect.any(Function)
+    );
+    expect(vi.mocked(listen)).toHaveBeenCalledWith(
+      "civitai-download-progress",
+      expect.any(Function)
+    );
+    unsubDownload();
+    unsubCivitai();
   });
 });

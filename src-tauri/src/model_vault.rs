@@ -5,7 +5,6 @@ use crate::path_safety::{
 };
 use crate::settings_store::{AppSettings, SettingsStore};
 use crate::{resolve_legacy_user_data_dir, settings_context};
-use base64::Engine;
 use image::codecs::webp::WebPEncoder;
 use image::imageops::FilterType;
 use image::{ColorType, ImageEncoder};
@@ -1529,7 +1528,11 @@ pub(crate) fn list_models_from_db(
 
 #[tauri::command]
 pub(crate) async fn scan_models(app: tauri::AppHandle) -> Result<Vec<ModelRecord>, String> {
-    let (store, defaults, _) = settings_context(&app)?;
+    scan_models_for_app(&app).await
+}
+
+pub(crate) async fn scan_models_for_app(app: &tauri::AppHandle) -> Result<Vec<ModelRecord>, String> {
+    let (store, defaults, _) = settings_context(app)?;
     let settings = store.load(&defaults).map_err(|error| error.to_string())?;
     let user_data_dir = resolve_legacy_user_data_dir()?;
     let managed_models_dir = user_data_dir.join("models");
@@ -1679,22 +1682,32 @@ pub(crate) fn get_model_preview(model_id: String) -> Result<Option<String>, Stri
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let cache_path = preview_cache_dir.join(format!("{}-{mtime_ms}.webp", model.id));
-    let bytes = if cache_path.is_file() {
-        fs::read(&cache_path)
-            .unwrap_or_else(|_| generate_webp_thumbnail(&resolved, &cache_path).unwrap_or_default())
-    } else {
-        match generate_webp_thumbnail(&resolved, &cache_path) {
-            Ok(bytes) => bytes,
-            Err(_) => return Ok(None),
+    if !cache_path.is_file() {
+        if generate_webp_thumbnail(&resolved, &cache_path).is_err() {
+            return Ok(None);
         }
-    };
-    if bytes.is_empty() {
+    }
+    if !cache_path.is_file() {
         return Ok(None);
     }
+    let cache_path = cache_path.to_string_lossy().into_owned();
     Ok(Some(format!(
-        "data:image/webp;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
+        "kirea-media://image/?p={}",
+        encode_uri_component(&cache_path)
     )))
+}
+
+fn encode_uri_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 3 / 2);
+    for byte in input.as_bytes() {
+        let ch = *byte as char;
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')') {
+            out.push(ch);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
 }
 
 fn update_model_metadata_inner(

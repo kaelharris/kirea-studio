@@ -418,14 +418,15 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
       sampler: "euler",
       scheduler: "simple",
       cfg: 3.5,
-      denoise: 0.70,
+      denoise: 1.0,
     },
     recommendedRanges: {
       steps: { min: 18, max: 36 },
       cfg: { min: 2.5, max: 5.0 },
-      denoise: { min: 0.3, max: 0.9 },
+      denoise: { min: 1.0, max: 1.0 },
     },
-    description: "MOSS instruction-based image editing with 0.70 edit denoise strength.",
+    description:
+      "MOSS instruction-based image editing with fixed denoise 1.0; reference conditioning comes from the edit instruction pipeline.",
   },
 
   // ==================== KREA 2 ====================
@@ -728,6 +729,11 @@ export function findSamplingProfile(
   );
   const isSafeForTask = (profile: ModelSamplingProfile): boolean =>
     !isImageEditTask ||
+    // MOSS edit profiles execute at fixed denoise 1.0 because conditioning is
+    // provided by the MOSS edit node; other edit tasks must not use denoise 1.0.
+    (profile.task === "img2img" &&
+      (profile.modelFamily.toLowerCase() === "moss_image" ||
+        profile.workflowId === "i2i_moss_image_edit")) ||
     (typeof profile.sampling.denoise === "number" && profile.sampling.denoise < 1.0);
 
   // 1. Exact match (family + variant + task)

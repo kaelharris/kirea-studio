@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   MODEL_PRESETS,
   findModelPreset,
+  normalizeRequestedClipSkip,
+  resolveAppliedClipSkip,
   resolveModelSamplingProfile,
+  supportsClipSkipArchitecture,
 } from "../../src/shared/model-presets";
 import { MODEL_SAMPLING_PROFILES } from "../../src/shared/sampling-profiles";
 import type { ModelArchitecture } from "../../src/shared/types";
@@ -266,8 +269,12 @@ describe("installed model presets", () => {
       task: "img2img",
     });
     expect(img2img.workflowId).toBe(model.img2imgWorkflowId);
-    expect(img2img.sampling.denoise).toBeGreaterThan(0);
-    expect(img2img.sampling.denoise).toBeLessThan(1);
+    if (model.family === "moss_image") {
+      expect(img2img.sampling.denoise).toBe(1);
+    } else {
+      expect(img2img.sampling.denoise).toBeGreaterThan(0);
+      expect(img2img.sampling.denoise).toBeLessThan(1);
+    }
     expect(img2img.task).toBe("img2img");
   });
 
@@ -350,5 +357,56 @@ describe("family sampling profiles (official values)", () => {
     expect(anima.modelPreset).toBeUndefined();
     expect(anima.sampling).toMatchObject({ steps: 30, sampler: "er_sde", scheduler: "simple", cfg: 4.5 });
     expect(anima.provenance.confidence).toBe("official");
+  });
+});
+
+describe("creator-recommended Clip Skip", () => {
+  it("applies model-specific Clip Skip only on compatible architectures", () => {
+    const nova = resolveModelSamplingProfile({
+      modelPath: "illustrious/NovaCartoonILV6.safetensors",
+      family: "illustrious",
+      task: "txt2img",
+    });
+    expect(nova.modelPreset?.clipSkip).toBe(2);
+    expect(resolveAppliedClipSkip(nova, "illustrious")).toBe(2);
+    expect(resolveAppliedClipSkip(nova, "sdxl")).toBe(2);
+    expect(resolveAppliedClipSkip(nova, "flux")).toBeNull();
+    expect(resolveAppliedClipSkip(nova, "moss_image")).toBeNull();
+    expect(resolveAppliedClipSkip(nova, "anima")).toBeNull();
+
+    const flanime = resolveModelSamplingProfile({
+      modelPath: "illustrious/flanime_v50f.fp16.safetensors",
+      family: "illustrious",
+      task: "txt2img",
+    });
+    expect(resolveAppliedClipSkip(flanime, "illustrious")).toBe(2);
+  });
+
+  it("does not apply Clip Skip when the matched preset does not recommend it", () => {
+    const wai = resolveModelSamplingProfile({
+      modelPath: "illustrious/WAI-Nsfw-Illustrious-17.safetensors",
+      family: "illustrious",
+      task: "txt2img",
+    });
+    expect(wai.modelPreset?.clipSkip).toBeUndefined();
+    expect(resolveAppliedClipSkip(wai, "illustrious")).toBeNull();
+
+    const fallback = resolveModelSamplingProfile({
+      modelPath: "sdxl/unknown.safetensors",
+      family: "sdxl",
+      task: "txt2img",
+    });
+    expect(resolveAppliedClipSkip(fallback, "sdxl")).toBeNull();
+  });
+
+  it("rejects explicit Clip Skip on unsupported architectures and out-of-range values", () => {
+    expect(supportsClipSkipArchitecture("illustrious")).toBe(true);
+    expect(supportsClipSkipArchitecture("moss_image")).toBe(false);
+    expect(normalizeRequestedClipSkip(2, "illustrious")).toBe(2);
+    expect(normalizeRequestedClipSkip(2, "flux")).toBeNull();
+    expect(normalizeRequestedClipSkip(2, "moss_image")).toBeNull();
+    expect(normalizeRequestedClipSkip(0, "illustrious")).toBeNull();
+    expect(normalizeRequestedClipSkip(13, "illustrious")).toBeNull();
+    expect(normalizeRequestedClipSkip(null, "illustrious")).toBeNull();
   });
 });

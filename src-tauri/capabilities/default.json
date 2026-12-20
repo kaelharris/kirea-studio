@@ -86,6 +86,21 @@
     "allow-crop-character-reference",
     "allow-validate-character-dataset",
     "allow-export-character-dataset",
-    "allow-list-character-training-jobs"
+    "allow-list-character-training-jobs",
+    "allow-list-downloads",
+    "allow-start-model-download",
+    "allow-pause-download",
+    "allow-resume-download",
+    "allow-cancel-download",
+    "allow-clear-completed-downloads",
+    "allow-search-civitai-models",
+    "allow-get-civitai-model-details",
+    "allow-start-civitai-download",
+    "allow-list-civitai-downloads",
+    "allow-pause-civitai-download",
+    "allow-resume-civitai-download",
+    "allow-retry-civitai-download",
+    "allow-cancel-civitai-download",
+    "allow-clear-completed-civitai-downloads"
   ]
 }

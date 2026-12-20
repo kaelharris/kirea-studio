@@ -565,11 +565,11 @@ export const MODEL_PRESETS: ModelPreset[] = [
     variant: "sft",
     workflowId: { txt2img: "t2i_moss_image", img2img: "i2i_moss_image_edit" },
     txt2img: { steps: 20, sampler: "euler", scheduler: "simple", cfg: 2.5 },
-    img2img: { steps: 24, sampler: "euler", scheduler: "simple", cfg: 2.5, denoise: 0.65 },
+    img2img: { steps: 24, sampler: "euler", scheduler: "simple", cfg: 2.5, denoise: 1.0 },
     recommendedRanges: {
       steps: { min: 16, max: 30 },
       cfg: { min: 2.0, max: 3.5 },
-      denoise: { min: 0.3, max: 0.85 },
+      denoise: { min: 1.0, max: 1.0 },
     },
     prompt: {
       resolution: "1024×1024 class (multiples of 16)",
@@ -577,7 +577,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
         "MIX_V2 is a BASE+SFT hybrid (non-Turbo): use the standard MOSS SFT recipe (Euler/Simple, CFG 2.5 unlocks negative prompts). The creator's 8-step Euler/Simple CFG 1 shift-5 recipe targets the separate *_Turbo variants; 12 steps at CFG 2.5 is their Turbo preset. MOSS responds strongly to negative prompts — describe pose and hand/foot placement explicitly.",
     },
     description:
-      "PornMaster Moss MIX V2 (BASE+SFT hybrid): 20-step Euler / Simple, CFG 2.5 with negative prompts enabled.",
+      "PornMaster Moss MIX V2 (BASE+SFT hybrid): 20-step Euler / Simple, CFG 2.5 with negative prompts enabled. MOSS image editing executes at fixed denoise 1.0.",
     provenance: {
       source: "PornMaster Moss creator notes (Civitai) + MOSS-Image official/community workflow",
       sourceRevision: "pornmaster-moss-mix-v2-2026",
@@ -593,12 +593,12 @@ export const MODEL_PRESETS: ModelPreset[] = [
     variant: "turbo",
     workflowId: { txt2img: "t2i_moss_image", img2img: "i2i_moss_image_edit" },
     txt2img: { steps: 8, sampler: "er_sde", scheduler: "beta", cfg: 1.0 },
-    img2img: { steps: 8, sampler: "er_sde", scheduler: "beta", cfg: 1.0, denoise: 0.6 },
+    img2img: { steps: 8, sampler: "er_sde", scheduler: "beta", cfg: 1.0, denoise: 1.0 },
     lockedParameters: ["cfg"],
     recommendedRanges: {
       steps: { min: 6, max: 12 },
       cfg: { min: 1.0, max: 1.5 },
-      denoise: { min: 0.25, max: 0.8 },
+      denoise: { min: 1.0, max: 1.0 },
     },
     prompt: {
       resolution: "1024×1536 (or 1024×1024)",
@@ -606,7 +606,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
         "Creator: 8 steps · CFG 1 (keep it at 1) · ER SDE · Beta scheduler · 1024×1024 or 1024×1536. Load the MOSS text encoder (qwen3.5_9b) and flux2-vae alongside. A 10-step CFG 1.5 variant is also documented for extra detail.",
     },
     description:
-      "Realism by Stable Yogi Moss V2.0: 8-step ER SDE / Beta, CFG locked at 1.0 for photoreal output.",
+      "Realism by Stable Yogi Moss V2.0: 8-step ER SDE / Beta, CFG locked at 1.0 for photoreal output. MOSS image editing executes at fixed denoise 1.0.",
     provenance: {
       source: "Realism by Stable Yogi Moss V2.0 version notes (Civitai)",
       sourceRevision: "yogi-moss-v2.0-2026",
@@ -615,6 +615,53 @@ export const MODEL_PRESETS: ModelPreset[] = [
     },
   },
 ];
+
+export const CLIP_SKIP_SUPPORTED_ARCHITECTURES: readonly ModelArchitecture[] = [
+  "sd15",
+  "sdxl",
+  "illustrious",
+  "pony",
+];
+
+export function supportsClipSkipArchitecture(
+  family: ModelArchitecture | string | null | undefined
+): boolean {
+  if (!family) return false;
+  return (CLIP_SKIP_SUPPORTED_ARCHITECTURES as readonly string[]).includes(
+    family.toLowerCase()
+  );
+}
+
+function normalizeClipSkipValue(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  return rounded >= 1 && rounded <= 12 ? rounded : null;
+}
+
+/**
+ * Applies creator-recommended Clip Skip only when the active architecture supports
+ * CLIPSetLastLayer and the matched model preset explicitly recommends a value.
+ */
+export function resolveAppliedClipSkip(
+  profile: ModelSamplingProfile | null | undefined,
+  family: ModelArchitecture | string | null | undefined
+): number | null {
+  const recommended = normalizeClipSkipValue(profile?.modelPreset?.clipSkip);
+  if (recommended == null) return null;
+  if (!supportsClipSkipArchitecture(family)) return null;
+  if (!supportsClipSkipArchitecture(profile?.modelFamily)) return null;
+  return recommended;
+}
+
+/** Validates an explicit request Clip Skip against the target architecture. */
+export function normalizeRequestedClipSkip(
+  value: unknown,
+  family: ModelArchitecture | string | null | undefined
+): number | null {
+  const normalized = normalizeClipSkipValue(value);
+  if (normalized == null || !supportsClipSkipArchitecture(family)) return null;
+  return normalized;
+}
 
 function normalizeHaystack(value: string): string {
   return value.toLowerCase().replace(/\\/g, "/");

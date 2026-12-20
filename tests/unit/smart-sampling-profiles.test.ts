@@ -82,7 +82,7 @@ describe("Smart Sampling Profiles Registry", () => {
     const mossEdit = findSamplingProfile("moss_image", "sft", "img2img");
     expect(mossTxt.workflowId).toBe("t2i_moss_image");
     expect(mossEdit.workflowId).toBe("i2i_moss_image_edit");
-    expect(mossEdit.sampling.denoise).toBe(0.70);
+    expect(mossEdit.sampling.denoise).toBe(1.0);
   });
 
   it("provides Krea 2 image-to-image profiles for raw and turbo variants", () => {

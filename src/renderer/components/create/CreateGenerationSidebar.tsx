@@ -50,6 +50,7 @@ import {
   VAE_AUTO,
 } from "../../../shared/model-utils";
 import { isMossWorkflow, isMossWorkflowReady } from "../../../shared/moss-image";
+import { resolveAppliedClipSkip } from "../../../shared/model-presets";
 import { ModelPreview } from "../ModelPreview";
 import {
   Badge,
@@ -174,6 +175,11 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
   const [paramsExpanded, setParamsExpanded] = useState(true);
   const [advancedExpanded, setAdvancedExpanded] = useState(false);
   const [showAdvancedSampling, setShowAdvancedSampling] = useState(false);
+  const appliedClipSkip = resolveAppliedClipSkip(currentSamplingProfile, currentArch);
+  const clipSkipGuidance = currentSamplingProfile.modelPreset?.clipSkip ?? null;
+  const mossImg2ImgDenoiseFixed =
+    draft.mode === "img2img" &&
+    (currentArch === "moss_image" || isMossWorkflow(draft.workflowId));
 
   return (
     <div className="space-y-3.5">
@@ -729,35 +735,60 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
               )}
 
               <div className="space-y-1.5">
-                <SliderField
-                  label="Denoise Strength"
-                  value={draft.denoise}
-                  min={0.1}
-                  max={1.0}
-                  step={0.05}
-                  onChange={(v) => setDraft((p) => ({ ...p, denoise: v }))}
-                />
-                <div className="flex items-center gap-1.5 pt-1">
-                  <span className="text-[10px] text-fg-subtle">Presets:</span>
-                  {[
-                    { label: "Subtle (0.35)", val: 0.35 },
-                    { label: "Balanced (0.55)", val: 0.55 },
-                    { label: "Creative (0.75)", val: 0.75 },
-                  ].map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => setDraft((d) => ({ ...d, denoise: p.val }))}
-                      className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border ${
-                        Math.abs(draft.denoise - p.val) < 0.03
-                          ? "bg-accent text-white border-accent"
-                          : "bg-surface text-fg-muted border-border hover:text-fg"
-                      }`}
-                    >
-                      {p.label.split(" ")[0]}
-                    </button>
-                  ))}
-                </div>
+                {mossImg2ImgDenoiseFixed ? (
+                  <div className="space-y-1.5 rounded-lg border border-border bg-surface-subtle px-2.5 py-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-fg-muted">Denoise Strength</span>
+                      <Badge tone="neutral" className="text-[9px] py-0">
+                        FIXED · 1.00
+                      </Badge>
+                    </div>
+                    <SliderField
+                      label=""
+                      value={1.0}
+                      min={0.1}
+                      max={1.0}
+                      step={0.05}
+                      disabled
+                      onChange={() => undefined}
+                    />
+                    <p className="text-[10px] leading-snug text-fg-subtle">
+                      MOSS image editing always executes at denoise 1.0. Reference conditioning comes from the MOSS edit instruction pipeline, not from img2img denoise strength.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <SliderField
+                      label="Denoise Strength"
+                      value={draft.denoise}
+                      min={0.1}
+                      max={1.0}
+                      step={0.05}
+                      onChange={(v) => setDraft((p) => ({ ...p, denoise: v }))}
+                    />
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <span className="text-[10px] text-fg-subtle">Presets:</span>
+                      {[
+                        { label: "Subtle (0.35)", val: 0.35 },
+                        { label: "Balanced (0.55)", val: 0.55 },
+                        { label: "Creative (0.75)", val: 0.75 },
+                      ].map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => setDraft((d) => ({ ...d, denoise: p.val }))}
+                          className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border ${
+                            Math.abs(draft.denoise - p.val) < 0.03
+                              ? "bg-accent text-white border-accent"
+                              : "bg-surface text-fg-muted border-border hover:text-fg"
+                          }`}
+                        >
+                          {p.label.split(" ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -948,6 +979,17 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
                 </span>
               </div>
 
+              {appliedClipSkip != null && (
+                <div className="flex items-center justify-between gap-2 border border-accent/30 bg-accent-soft/30 px-2 py-1 text-[10px] font-mono">
+                  <span className="truncate text-fg-muted">
+                    Clip Skip <span className="text-fg-subtle">· CLIPSetLastLayer stop_at_clip_layer -{appliedClipSkip}</span>
+                  </span>
+                  <Badge tone="accent" className="shrink-0 text-[9px] py-0">
+                    APPLIED · {appliedClipSkip}
+                  </Badge>
+                </div>
+              )}
+
               {/* Per-model preset hints (audited recipe for this checkpoint) */}
               {currentSamplingProfile.modelPreset && (
                 <div className="space-y-1 border border-border/60 bg-surface-subtle px-2 py-1.5">
@@ -992,17 +1034,17 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
                   )}
                   {(currentSamplingProfile.modelPreset.positivePrefix ||
                     currentSamplingProfile.modelPreset.negativePrompt ||
-                    currentSamplingProfile.modelPreset.clipSkip ||
+                    (clipSkipGuidance != null && appliedClipSkip == null) ||
                     currentSamplingProfile.modelPreset.notes) && (
                     <details className="text-[10px] leading-snug text-fg-muted">
                       <summary className="cursor-pointer font-mono uppercase tracking-wider text-[10px] text-label">
                         Prompt hints &amp; notes
                       </summary>
                       <div className="mt-1 space-y-1">
-                        {currentSamplingProfile.modelPreset.clipSkip && (
+                        {clipSkipGuidance != null && appliedClipSkip == null && (
                           <p>
-                            <span className="font-mono uppercase tracking-wider text-label">Clip skip</span>{" "}
-                            {currentSamplingProfile.modelPreset.clipSkip}
+                            <span className="font-mono uppercase tracking-wider text-label">Creator guidance (not applied)</span>{" "}
+                            Clip Skip {clipSkipGuidance} is recommended by the model creator, but automatic Clip Skip is only applied on compatible CLIP architectures (SD 1.5 / SDXL / Illustrious / Pony). Current architecture: {ARCHITECTURE_LABELS[currentArch] ?? currentArch}.
                           </p>
                         )}
                         {currentSamplingProfile.modelPreset.positivePrefix && (
