@@ -20,6 +20,18 @@ export interface SamplingSettings {
   advanced?: Record<string, unknown>;
 }
 
+export interface ModelSamplingPresetInfo {
+  id: string;
+  name: string;
+  triggerWords: string[];
+  positivePrefix?: string;
+  negativePrompt?: string;
+  resolution?: string;
+  clipSkip?: number;
+  notes?: string;
+  sourceUrl?: string;
+}
+
 export interface ModelSamplingProfile {
   id: string;
   modelFamily: ModelArchitecture | string;
@@ -31,6 +43,8 @@ export interface ModelSamplingProfile {
   lockedParameters?: string[];
   recommendedRanges?: Record<string, { min: number; max: number }>;
   description?: string;
+  /** Present when the profile comes from a per-checkpoint preset (model-presets.ts). */
+  modelPreset?: ModelSamplingPresetInfo;
 }
 
 /**
@@ -422,22 +436,22 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
     workflowId: "t2i_krea2_base",
     task: "txt2img",
     provenance: {
-      source: "Krea AI v2.0 RAW Photorealistic Weights Specification",
-      sourceRevision: "krea2-raw-2024",
-      confidence: "kirea-verified",
+      source: "Krea 2 official generation settings (RAW: 52 steps, CFG 3.5, Euler/Simple)",
+      sourceRevision: "krea2-official-raw-2026",
+      confidence: "official",
     },
     sampling: {
-      steps: 30,
-      sampler: "dpmpp_2m_sde",
-      scheduler: "karras",
-      cfg: 6.0,
+      steps: 52,
+      sampler: "euler",
+      scheduler: "simple",
+      cfg: 3.5,
       denoise: 1.0,
     },
     recommendedRanges: {
-      steps: { min: 24, max: 40 },
-      cfg: { min: 4.5, max: 7.5 },
+      steps: { min: 30, max: 60 },
+      cfg: { min: 2.5, max: 5.0 },
     },
-    description: "Krea 2 RAW 30-step DPM++ 2M SDE Karras texture-preserving profile.",
+    description: "Krea 2 RAW official 52-step Euler / Simple profile at CFG 3.5.",
   },
   {
     id: "krea2_turbo_txt2img",
@@ -446,23 +460,23 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
     workflowId: "t2i_krea2_base",
     task: "txt2img",
     provenance: {
-      source: "Krea AI v2.0 Turbo Realtime Distillation Specification",
-      sourceRevision: "krea2-turbo-2024",
-      confidence: "kirea-verified",
+      source: "Krea 2 official generation settings (Turbo: 8 steps, CFG 1.0, Euler/Simple)",
+      sourceRevision: "krea2-official-turbo-2026",
+      confidence: "official",
     },
     sampling: {
       steps: 8,
       sampler: "euler",
-      scheduler: "sgm_uniform",
-      cfg: 1.8,
+      scheduler: "simple",
+      cfg: 1.0,
       denoise: 1.0,
     },
     lockedParameters: ["cfg"],
     recommendedRanges: {
-      steps: { min: 6, max: 12 },
-      cfg: { min: 1.5, max: 2.2 },
+      steps: { min: 4, max: 12 },
+      cfg: { min: 1.0, max: 1.5 },
     },
-    description: "Krea 2 Turbo high-speed 8-step profile with SGM Uniform scheduler.",
+    description: "Krea 2 Turbo official 8-step Euler / Simple profile with CFG locked at 1.0.",
   },
 
   {
@@ -472,23 +486,23 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
     workflowId: "i2i_krea2_base",
     task: "img2img",
     provenance: {
-      source: "Krea 2 Image-to-Image Workflow with RAW Sampling Parameters",
-      sourceRevision: "krea2-i2i-raw-v1",
+      source: "Krea 2 RAW official sampler settings (Euler/Simple, CFG 3.5) with image-to-image denoise",
+      sourceRevision: "krea2-i2i-raw-2026",
       confidence: "kirea-verified",
     },
     sampling: {
       steps: 30,
-      sampler: "dpmpp_2m_sde",
-      scheduler: "karras",
-      cfg: 6.0,
+      sampler: "euler",
+      scheduler: "simple",
+      cfg: 3.5,
       denoise: 0.65,
     },
     recommendedRanges: {
-      steps: { min: 24, max: 40 },
-      cfg: { min: 4.5, max: 7.5 },
+      steps: { min: 20, max: 52 },
+      cfg: { min: 2.5, max: 5.0 },
       denoise: { min: 0.2, max: 0.9 },
     },
-    description: "Krea 2 RAW image-to-image editing with source-preserving 0.65 denoise.",
+    description: "Krea 2 RAW image-to-image editing (Euler/Simple, CFG 3.5) with 0.65 denoise.",
   },
   {
     id: "krea2_turbo_img2img",
@@ -497,24 +511,24 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
     workflowId: "i2i_krea2_base",
     task: "img2img",
     provenance: {
-      source: "Krea 2 Turbo Image-to-Image Workflow",
-      sourceRevision: "krea2-i2i-turbo-v1",
+      source: "Krea 2 Turbo official generation settings (Euler/Simple, CFG 1.0) with image-to-image denoise",
+      sourceRevision: "krea2-i2i-turbo-2026",
       confidence: "kirea-verified",
     },
     sampling: {
       steps: 8,
       sampler: "euler",
-      scheduler: "sgm_uniform",
-      cfg: 1.8,
+      scheduler: "simple",
+      cfg: 1.0,
       denoise: 0.65,
     },
     lockedParameters: ["cfg"],
     recommendedRanges: {
-      steps: { min: 6, max: 12 },
-      cfg: { min: 1.5, max: 2.2 },
+      steps: { min: 4, max: 12 },
+      cfg: { min: 1.0, max: 1.5 },
       denoise: { min: 0.2, max: 0.9 },
     },
-    description: "Krea 2 Turbo 8-step image-to-image editing with 0.65 denoise.",
+    description: "Krea 2 Turbo 8-step image-to-image editing with CFG 1.0 and 0.65 denoise.",
   },
 
   // ==================== QWEN / Z-IMAGE ====================
@@ -627,22 +641,22 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
     workflowId: "t2i_anima_base",
     task: "txt2img",
     provenance: {
-      source: "Anima Pencil-XL Anime Clean Line Weights & ComfyUI DiffusionLoader",
-      sourceRevision: "anima-pencil-v1.0",
-      confidence: "kirea-verified",
+      source: "Anima official release defaults & ComfyUI Wiki Anima workflow (er_sde, Simple, 30 steps, CFG 4–5)",
+      sourceRevision: "anima-official-comfy-v1",
+      confidence: "official",
     },
     sampling: {
-      steps: 28,
-      sampler: "dpmpp_2m_sde",
-      scheduler: "karras",
-      cfg: 6.5,
+      steps: 30,
+      sampler: "er_sde",
+      scheduler: "simple",
+      cfg: 4.5,
       denoise: 1.0,
     },
     recommendedRanges: {
-      steps: { min: 20, max: 38 },
-      cfg: { min: 5.0, max: 8.0 },
+      steps: { min: 20, max: 45 },
+      cfg: { min: 3.5, max: 6.0 },
     },
-    description: "Anima Pencil-XL 28-step DPM++ 2M SDE Karras linework profile.",
+    description: "Anima official 30-step ER SDE / Simple profile at CFG 4.5 (Euler a or DPM++ 2M also work).",
   },
   {
     id: "anima_base_img2img",
@@ -651,23 +665,23 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
     workflowId: "i2i_anima_base",
     task: "img2img",
     provenance: {
-      source: "Anima Pencil-XL Image-to-Image Pipeline",
-      sourceRevision: "anima-i2i-v1.0",
+      source: "Anima official sampler settings (er_sde, Simple, CFG 4.5) with image-to-image denoise",
+      sourceRevision: "anima-i2i-v2",
       confidence: "kirea-verified",
     },
     sampling: {
-      steps: 28,
-      sampler: "dpmpp_2m_sde",
-      scheduler: "karras",
-      cfg: 6.5,
+      steps: 30,
+      sampler: "er_sde",
+      scheduler: "simple",
+      cfg: 4.5,
       denoise: 0.60,
     },
     recommendedRanges: {
-      steps: { min: 20, max: 38 },
-      cfg: { min: 5.0, max: 8.0 },
+      steps: { min: 20, max: 45 },
+      cfg: { min: 3.5, max: 6.0 },
       denoise: { min: 0.2, max: 0.85 },
     },
-    description: "Anima image variation with 0.60 denoise preservation.",
+    description: "Anima image variation (ER SDE / Simple, CFG 4.5) with 0.60 denoise preservation.",
   },
 
   // ==================== WAN 2.1 VIDEO ====================

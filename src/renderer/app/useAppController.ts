@@ -214,6 +214,28 @@ export function useAppController() {
   // Initial hydration + subscriptions
   useEffect(() => {
     let active = true;
+    let runtimeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+    // A fast ComfyUI connection can emit event:runtimeChanged before this renderer subscribes,
+    // which would leave the runtime banner and sampler/scheduler list on the disconnected fallback.
+    const syncRuntimeUntilConnected = async (attempt = 0): Promise<void> => {
+      if (!active) return;
+      try {
+        const nextRuntime = await window.kirea.getRuntimeState();
+        if (!active) return;
+        setRuntime(nextRuntime);
+        if (nextRuntime.status === "connected") {
+          const samplers = await window.kirea.getSamplersAndSchedulers();
+          if (active) setSamplersAndSchedulers(samplers);
+          return;
+        }
+      } catch {
+        // retry below
+      }
+      if (active && attempt < 30) {
+        runtimeSyncTimer = setTimeout(() => void syncRuntimeUntilConnected(attempt + 1), 1000);
+      }
+    };
 
     const loadInitial = async (): Promise<void> => {
       const nativeTauri = isTauri();
@@ -303,6 +325,10 @@ export function useAppController() {
         void window.kirea.scanModels().then((fresh) => {
           if (active) setModels(fresh);
         });
+
+        if (loadedRuntime.status !== "connected") {
+          runtimeSyncTimer = setTimeout(() => void syncRuntimeUntilConnected(), 1000);
+        }
       } catch (err) {
         document.documentElement.removeAttribute("data-theme-pending");
         if (active) {
@@ -406,6 +432,7 @@ export function useAppController() {
 
     return () => {
       active = false;
+      if (runtimeSyncTimer) clearTimeout(runtimeSyncTimer);
       clearInterval(hwInterval);
       unsubRuntime();
       unsubJob();

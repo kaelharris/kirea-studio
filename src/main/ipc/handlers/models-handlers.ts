@@ -188,6 +188,11 @@ export function registerModelsHandlers(
           .webp({ quality: 82 })
           .toFile(cachePath);
       }
+      // Serve the cached thumbnail through the allowlisted kirea-media protocol so the
+      // renderer can cache/decode it directly instead of shipping base64 over IPC.
+      if (fs.existsSync(cachePath)) {
+        return `kirea-media://image/?p=${encodeURIComponent(cachePath)}`;
+      }
       const buf = await fs.promises.readFile(cachePath);
       return `data:image/webp;base64,${buf.toString("base64")}`;
     } catch (err) {

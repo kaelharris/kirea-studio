@@ -19,7 +19,16 @@ import {
   type CivitaiWorkflowVersion,
 } from "../../shared/civitai-workflows";
 import type { ModelArchitecture, ModelRecord } from "../../shared/types";
+import {
+  isCivitaiImageUsable,
+  transformCivitaiImageUrl,
+} from "../../shared/civitai-image";
 import type { StudioLogger } from "../logger";
+
+export const CIVITAI_HUB_IMAGE_WIDTH = 450;
+export const CIVITAI_HUB_IMAGE_QUALITY = 80;
+export const CIVITAI_SAMPLE_IMAGE_WIDTH = 768;
+export const CIVITAI_SAMPLE_IMAGE_QUALITY = 80;
 
 export const CIVITAI_API_BASE = "https://civitai.com/api/v1";
 export const CIVITAI_DOWNLOAD_BASE = "https://civitai.com/api/download/models";
@@ -39,6 +48,9 @@ interface RawCivitaiFile {
 
 interface RawCivitaiImage {
   url?: string | null;
+  type?: string | null;
+  width?: number | null;
+  height?: number | null;
 }
 
 interface RawCivitaiVersion {
@@ -250,8 +262,21 @@ function mapVersion(
   const baseModel = (raw.baseModel ?? "").trim();
   const images = Array.isArray(raw.images) ? raw.images : [];
   const imageUrls = images
+    .filter((image) => isCivitaiImageUsable(image ?? {}))
     .map((image) => (image?.url ?? "").trim())
     .filter((url) => url.startsWith("http"));
+  const hubImageUrls = imageUrls.map((url) =>
+    transformCivitaiImageUrl(url, {
+      width: CIVITAI_HUB_IMAGE_WIDTH,
+      quality: CIVITAI_HUB_IMAGE_QUALITY,
+    })
+  );
+  const sampleImageUrls = imageUrls.slice(0, 6).map((url) =>
+    transformCivitaiImageUrl(url, {
+      width: CIVITAI_SAMPLE_IMAGE_WIDTH,
+      quality: CIVITAI_SAMPLE_IMAGE_QUALITY,
+    })
+  );
   const sizeKB = typeof file?.sizeKB === "number" ? file.sizeKB : 0;
 
   const version: CivitaiVersion = {
@@ -270,8 +295,8 @@ function mapVersion(
       ? raw.trainedWords.filter((word): word is string => typeof word === "string" && word.trim().length > 0)
       : [],
     releaseNotes: stripCivitaiHtml(raw.description),
-    primaryPreviewUrl: imageUrls[0] ?? null,
-    sampleImageUrls: imageUrls.slice(0, 6),
+    primaryPreviewUrl: hubImageUrls[0] ?? null,
+    sampleImageUrls,
     publishedAt: raw.publishedAt ?? null,
     installed: false,
   };
@@ -422,9 +447,16 @@ function mapWorkflowVersion(
     null;
   const images = Array.isArray(raw.images) ? raw.images : [];
   const previewImageUrls = images
+    .filter((image) => isCivitaiImageUsable(image ?? {}))
     .map((image) => (image?.url ?? "").trim())
     .filter((url) => url.startsWith("http"))
-    .slice(0, 8);
+    .slice(0, 8)
+    .map((url) =>
+      transformCivitaiImageUrl(url, {
+        width: CIVITAI_SAMPLE_IMAGE_WIDTH,
+        quality: CIVITAI_SAMPLE_IMAGE_QUALITY,
+      })
+    );
   const baseModel = (raw.baseModel ?? "").trim();
   const categories = detectWorkflowCategories({
     name: (model.name ?? "").trim(),

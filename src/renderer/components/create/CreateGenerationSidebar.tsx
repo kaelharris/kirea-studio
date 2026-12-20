@@ -934,16 +934,97 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
               {/* Model Profile Summary Hint */}
               <div className="text-[11px] font-mono text-fg-muted flex items-center justify-between bg-surface-subtle px-2 py-1 border border-border/60">
                 <span className="truncate">
-                  {currentSamplingProfile.modelFamily.toUpperCase()}{" "}
-                  {currentSamplingProfile.modelVariant && currentSamplingProfile.modelVariant !== "base"
-                    ? `[${currentSamplingProfile.modelVariant.toUpperCase()}]`
-                    : ""}{" "}
+                  {currentSamplingProfile.modelPreset?.name ??
+                    `${currentSamplingProfile.modelFamily.toUpperCase()}${
+                      currentSamplingProfile.modelVariant &&
+                      currentSamplingProfile.modelVariant !== "base"
+                        ? ` [${currentSamplingProfile.modelVariant.toUpperCase()}]`
+                        : ""
+                    }`}{" "}
                   · {currentSamplingProfile.sampling.steps} steps ({currentSamplingProfile.sampling.sampler})
                 </span>
                 <span className="shrink-0 text-fg-subtle text-[10px]">
                   CFG {currentSamplingProfile.sampling.cfg}
                 </span>
               </div>
+
+              {/* Per-model preset hints (audited recipe for this checkpoint) */}
+              {currentSamplingProfile.modelPreset && (
+                <div className="space-y-1 border border-border/60 bg-surface-subtle px-2 py-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[11px] font-semibold text-fg">
+                      {currentSamplingProfile.modelPreset.name}
+                    </span>
+                    {currentSamplingProfile.modelPreset.sourceUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void window.kirea.openExternalUrl(
+                            currentSamplingProfile.modelPreset!.sourceUrl!
+                          )
+                        }
+                        className="shrink-0 cursor-pointer text-[10px] font-mono uppercase text-accent hover:underline"
+                      >
+                        Source
+                      </button>
+                    )}
+                  </div>
+                  {currentSamplingProfile.description && (
+                    <p className="text-[10px] leading-snug text-fg-muted">
+                      {currentSamplingProfile.description}
+                    </p>
+                  )}
+                  {currentSamplingProfile.modelPreset.triggerWords.length > 0 && (
+                    <p className="text-[10px] leading-snug text-fg-subtle">
+                      <span className="font-mono uppercase tracking-wider text-label">Triggers</span>{" "}
+                      <span className="text-fg-muted">
+                        {currentSamplingProfile.modelPreset.triggerWords.join(", ")}
+                      </span>
+                    </p>
+                  )}
+                  {currentSamplingProfile.modelPreset.resolution && (
+                    <p className="text-[10px] leading-snug text-fg-subtle">
+                      <span className="font-mono uppercase tracking-wider text-label">Resolution</span>{" "}
+                      <span className="text-fg-muted">
+                        {currentSamplingProfile.modelPreset.resolution}
+                      </span>
+                    </p>
+                  )}
+                  {(currentSamplingProfile.modelPreset.positivePrefix ||
+                    currentSamplingProfile.modelPreset.negativePrompt ||
+                    currentSamplingProfile.modelPreset.clipSkip ||
+                    currentSamplingProfile.modelPreset.notes) && (
+                    <details className="text-[10px] leading-snug text-fg-muted">
+                      <summary className="cursor-pointer font-mono uppercase tracking-wider text-[10px] text-label">
+                        Prompt hints &amp; notes
+                      </summary>
+                      <div className="mt-1 space-y-1">
+                        {currentSamplingProfile.modelPreset.clipSkip && (
+                          <p>
+                            <span className="font-mono uppercase tracking-wider text-label">Clip skip</span>{" "}
+                            {currentSamplingProfile.modelPreset.clipSkip}
+                          </p>
+                        )}
+                        {currentSamplingProfile.modelPreset.positivePrefix && (
+                          <p>
+                            <span className="font-mono uppercase tracking-wider text-label">Prefix</span>{" "}
+                            {currentSamplingProfile.modelPreset.positivePrefix}
+                          </p>
+                        )}
+                        {currentSamplingProfile.modelPreset.negativePrompt && (
+                          <p>
+                            <span className="font-mono uppercase tracking-wider text-label">Negative</span>{" "}
+                            {currentSamplingProfile.modelPreset.negativePrompt}
+                          </p>
+                        )}
+                        {currentSamplingProfile.modelPreset.notes && (
+                          <p>{currentSamplingProfile.modelPreset.notes}</p>
+                        )}
+                      </div>
+                    </details>
+                  )}
+                </div>
+              )}
 
               {/* Sampling Steps Slider */}
               <div className="space-y-1">

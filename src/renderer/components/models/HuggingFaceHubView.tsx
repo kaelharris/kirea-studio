@@ -591,6 +591,7 @@ export const HuggingFaceHubView: React.FC<HuggingFaceHubViewProps> = ({
                       src={repo.thumbnailUrl}
                       alt=""
                       loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                       onError={(event) => {
                         (event.currentTarget as HTMLImageElement).style.display = "none";

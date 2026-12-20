@@ -10,6 +10,7 @@ import type {
   CivitaiVersion,
 } from "../../shared/civitai";
 import type { AppSettings, ModelArchitecture } from "../../shared/types";
+import { transformCivitaiImageUrl } from "../../shared/civitai-image";
 import type { StudioLogger } from "../logger";
 import { assertSafeExternalUrl } from "../security";
 
@@ -894,7 +895,9 @@ export class CivitaiDownloadManager extends EventEmitter {
   }
 
   private async cachePreview(version: CivitaiVersion, targetPath: string): Promise<void> {
-    const previewUrl = version.primaryPreviewUrl;
+    const previewUrl = version.primaryPreviewUrl
+      ? transformCivitaiImageUrl(version.primaryPreviewUrl, { width: 768, quality: 85 })
+      : null;
     if (!previewUrl) return;
     try {
       const response = await fetchWithSafeRedirects(this.fetcher, previewUrl, {

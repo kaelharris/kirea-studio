@@ -84,6 +84,7 @@ export const ModelPreview: React.FC<ModelPreviewProps> = ({
         <img
           src={src}
           alt={`${model.name} preview`}
+          decoding="async"
           className={`w-full h-full ${
             fitMode === "cover" ? "object-cover object-center" : "object-contain object-center"
           }`}

@@ -638,7 +638,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     dimStep: 16,
     defaults: {
       steps: 8,
-      cfg: 1.8,
+      cfg: 1.0,
       sampler: "euler",
       scheduler: "simple",
       denoise: 1.0,
@@ -674,7 +674,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     dimStep: 16,
     defaults: {
       steps: 8,
-      cfg: 1.8,
+      cfg: 1.0,
       sampler: "euler",
       scheduler: "simple",
       denoise: 0.65,

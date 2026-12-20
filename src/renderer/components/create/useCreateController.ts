@@ -38,11 +38,11 @@ import {
 } from "../../../shared/moss-image";
 import {
   detectModelVariant,
-  findSamplingProfile,
   isProfileCustomized,
   type ModelSamplingProfile,
   validateSamplingProfileSupport,
 } from "../../../shared/sampling-profiles";
+import { resolveModelSamplingProfile } from "../../../shared/model-presets";
 import type {
   CharacterProfile,
   GenerationMode,
@@ -215,8 +215,16 @@ export function useCreateController(props: CreatePageProps) {
 
   const currentSamplingProfile = useMemo<ModelSamplingProfile>(() => {
     const variant = detectModelVariant(draft.checkpoint);
-    return findSamplingProfile(currentArch, variant, draft.mode);
-  }, [currentArch, draft.checkpoint, draft.mode]);
+    const modelPath = currentCheckpointModel
+      ? `${currentCheckpointModel.relativePath} ${currentCheckpointModel.name}`
+      : draft.checkpoint;
+    return resolveModelSamplingProfile({
+      modelPath,
+      family: currentArch,
+      variant,
+      task: draft.mode,
+    });
+  }, [currentArch, currentCheckpointModel, draft.checkpoint, draft.mode]);
 
   const isSamplingCustomized = useMemo(() => {
     return isProfileCustomized(currentSamplingProfile, draft);
@@ -642,12 +650,28 @@ export function useCreateController(props: CreatePageProps) {
   };
 
   const handleModeSwitch = (mode: GenerationMode): void => {
+    const profile =
+      mode === "txt2img" || mode === "img2img"
+        ? resolveModelSamplingProfile({
+            modelPath: currentCheckpointModel
+              ? `${currentCheckpointModel.relativePath} ${currentCheckpointModel.name}`
+              : draft.checkpoint,
+            family: currentArch,
+            variant: detectModelVariant(draft.checkpoint),
+            task: mode,
+          })
+        : null;
+    const profileWf = profile
+      ? workflows.find((w) => w.id === profile.workflowId && w.mode === mode)
+      : undefined;
     const targetWf =
+      profileWf ??
       workflows.find(
         (w) =>
           w.mode === mode &&
           (currentArch === "unknown" || w.supportedArchitectures.includes(currentArch))
-      ) ?? workflows.find((w) => w.mode === mode);
+      ) ??
+      workflows.find((w) => w.mode === mode);
 
     setDraft((prev) => {
       if (mode === "upscale") {
@@ -682,6 +706,26 @@ export function useCreateController(props: CreatePageProps) {
             )
           : { width: prev.width, height: prev.height };
 
+      const denoise =
+        mode === "img2img"
+          ? profile?.sampling.denoise ?? Math.min(0.75, prev.denoise || 0.55)
+          : 1.0;
+      const samplingOverrides = profile
+        ? samplingMode === "automatic"
+          ? {
+              steps: profile.sampling.steps,
+              sampler: profile.sampling.sampler,
+              scheduler: profile.sampling.scheduler,
+              cfg: profile.sampling.cfg,
+              denoise,
+            }
+          : {
+              ...(profile.lockedParameters?.includes("cfg") ? { cfg: profile.sampling.cfg } : {}),
+              ...(profile.lockedParameters?.includes("steps") ? { steps: profile.sampling.steps } : {}),
+              denoise,
+            }
+        : { denoise };
+
       return {
         ...prev,
         mode,
@@ -689,7 +733,7 @@ export function useCreateController(props: CreatePageProps) {
         workspaceWorkflow: mode === "txt2img" ? "generate" : "edit",
         width: nextDims.width,
         height: nextDims.height,
-        denoise: mode === "img2img" ? Math.min(0.75, prev.denoise || 0.55) : 1.0,
+        ...samplingOverrides,
       };
     });
   };
@@ -788,7 +832,12 @@ export function useCreateController(props: CreatePageProps) {
 
     // Choose appropriate default workflow and sampling profile for model architecture and variant
     const variant = detectModelVariant(relPath);
-    const profile = findSamplingProfile(arch, variant, draft.mode);
+    const profile = resolveModelSamplingProfile({
+      modelPath: matched ? `${matched.relativePath} ${matched.name}` : relPath,
+      family: arch,
+      variant,
+      task: draft.mode,
+    });
 
     let nextWfId = draft.workflowId;
     let extraOverrides: Partial<GenerationRequest> = {};
@@ -811,7 +860,17 @@ export function useCreateController(props: CreatePageProps) {
       }
     }
 
-    if (arch === "moss_image") {
+    // Prefer the resolved profile's workflow when it exists for the active mode
+    // (covers per-model presets and architectures like Krea 2).
+    const profileWorkflow =
+      arch === "wan_video"
+        ? undefined
+        : workflows.find(
+            (w) => w.id === profile.workflowId && w.mode === draft.mode
+          );
+    if (profileWorkflow) {
+      nextWfId = profileWorkflow.id;
+    } else if (arch === "moss_image") {
       const isBase = variant === "base" || relPath.toLowerCase().includes("moss_image_base_");
       const isTurbo = variant === "turbo" || relPath.toLowerCase().includes("turbo");
       const preferred =
@@ -829,6 +888,11 @@ export function useCreateController(props: CreatePageProps) {
         (w) => w.id === (draft.mode === "img2img" ? "i2i_anima_base" : "t2i_anima_base")
       );
       if (animaWf) nextWfId = animaWf.id;
+    } else if (arch === "krea2") {
+      const kreaWf = workflows.find(
+        (w) => w.id === (draft.mode === "img2img" ? "i2i_krea2_base" : "t2i_krea2_base")
+      );
+      if (kreaWf) nextWfId = kreaWf.id;
     } else if (arch === "z_image" && draft.mode === "txt2img") {
       const zWf = workflows.find((w) => w.id === "t2i_z_image_turbo");
       if (zWf) nextWfId = zWf.id;

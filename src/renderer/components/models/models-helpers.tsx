@@ -113,6 +113,7 @@ export const RemotePreview: React.FC<{
       src={url}
       alt={alt}
       loading="lazy"
+      decoding="async"
       draggable={false}
       onError={() => setFailed(true)}
       className={`w-full h-full object-cover object-center ${className}`}
