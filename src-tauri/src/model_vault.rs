@@ -1531,7 +1531,9 @@ pub(crate) async fn scan_models(app: tauri::AppHandle) -> Result<Vec<ModelRecord
     scan_models_for_app(&app).await
 }
 
-pub(crate) async fn scan_models_for_app(app: &tauri::AppHandle) -> Result<Vec<ModelRecord>, String> {
+pub(crate) async fn scan_models_for_app(
+    app: &tauri::AppHandle,
+) -> Result<Vec<ModelRecord>, String> {
     let (store, defaults, _) = settings_context(app)?;
     let settings = store.load(&defaults).map_err(|error| error.to_string())?;
     let user_data_dir = resolve_legacy_user_data_dir()?;
@@ -1682,10 +1684,8 @@ pub(crate) fn get_model_preview(model_id: String) -> Result<Option<String>, Stri
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let cache_path = preview_cache_dir.join(format!("{}-{mtime_ms}.webp", model.id));
-    if !cache_path.is_file() {
-        if generate_webp_thumbnail(&resolved, &cache_path).is_err() {
-            return Ok(None);
-        }
+    if !cache_path.is_file() && generate_webp_thumbnail(&resolved, &cache_path).is_err() {
+        return Ok(None);
     }
     if !cache_path.is_file() {
         return Ok(None);
@@ -1701,7 +1701,9 @@ fn encode_uri_component(input: &str) -> String {
     let mut out = String::with_capacity(input.len() * 3 / 2);
     for byte in input.as_bytes() {
         let ch = *byte as char;
-        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')') {
+        if ch.is_ascii_alphanumeric()
+            || matches!(ch, '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')')
+        {
             out.push(ch);
         } else {
             out.push_str(&format!("%{:02X}", byte));

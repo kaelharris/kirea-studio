@@ -305,7 +305,8 @@ async fn test_civitai_connection() -> Result<Value, String> {
         }
     };
 
-    let result = civitai::test_connection(api_key.as_ref().map(|secret| secret.expose_secret())).await;
+    let result =
+        civitai::test_connection(api_key.as_ref().map(|secret| secret.expose_secret())).await;
     Ok(json!({
         "ok": result.ok,
         "authenticated": result.authenticated,

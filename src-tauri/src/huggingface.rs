@@ -460,7 +460,10 @@ pub(crate) fn normalize_hugging_face_repo_id(raw: &str) -> Option<String> {
     while candidate.ends_with('/') {
         candidate.pop();
     }
-    let parts: Vec<&str> = candidate.split('/').filter(|part| !part.is_empty()).collect();
+    let parts: Vec<&str> = candidate
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
     if parts.len() < 2 {
         return None;
     }
@@ -483,10 +486,13 @@ pub(crate) fn is_safe_repo_file_path(file_path: &str) -> bool {
         !segment.is_empty()
             && segment != "."
             && segment != ".."
-            && segment.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
             && segment
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '(' | ')' | '-' | '+'))
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric())
+            && segment.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '(' | ')' | '-' | '+')
+            })
     })
 }
 
@@ -494,13 +500,15 @@ fn find_subsequence(hay: &[char], needle: &[char]) -> Option<usize> {
     if needle.is_empty() || needle.len() > hay.len() {
         return None;
     }
-    hay.windows(needle.len()).position(|window| window == needle)
+    hay.windows(needle.len())
+        .position(|window| window == needle)
 }
 
 pub(crate) fn detect_hugging_face_quantization(file_name: &str) -> Option<String> {
     let value = file_name.to_lowercase();
     let chars: Vec<char> = value.chars().collect();
-    if regex_quant_k().is_match(&value) || find_subsequence(&chars, &['g', 'g', 'u', 'f']).is_some() {
+    if regex_quant_k().is_match(&value) || find_subsequence(&chars, &['g', 'g', 'u', 'f']).is_some()
+    {
         if let Some(m) = regex_quant_k().find(&value) {
             return Some(m.as_str().to_uppercase());
         }
@@ -521,16 +529,10 @@ pub(crate) fn detect_hugging_face_quantization(file_name: &str) -> Option<String
     {
         return Some("BF16".to_string());
     }
-    if ["fp16", "f16"]
-        .iter()
-        .any(|needle| value.contains(*needle))
-    {
+    if ["fp16", "f16"].iter().any(|needle| value.contains(*needle)) {
         return Some("FP16".to_string());
     }
-    if ["fp32", "f32"]
-        .iter()
-        .any(|needle| value.contains(*needle))
-    {
+    if ["fp32", "f32"].iter().any(|needle| value.contains(*needle)) {
         return Some("FP32".to_string());
     }
     None
@@ -550,7 +552,9 @@ pub(crate) fn is_unsupported_hugging_face_quantization(quantization: Option<&str
             return true;
         }
     }
-    ["INT2", "INT4", "INT8", "FP4"].iter().any(|needle| upper.contains(needle))
+    ["INT2", "INT4", "INT8", "FP4"]
+        .iter()
+        .any(|needle| upper.contains(needle))
 }
 
 pub(crate) fn detect_hugging_face_format(file_path: &str) -> String {
@@ -561,11 +565,7 @@ pub(crate) fn detect_hugging_face_format(file_path: &str) -> String {
     match value.rfind('.') {
         Some(idx) => {
             let ext = &value[idx + 1..];
-            if ext.is_empty()
-                || !ext
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric())
-            {
+            if ext.is_empty() || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
                 "unknown".to_string()
             } else {
                 ext.to_string()
@@ -653,11 +653,7 @@ pub(crate) fn is_hugging_face_weight_file(file_path: &str) -> bool {
 
 // --- guarded token scanners (JS regexes with negative lookaheads) ----------
 
-fn guarded_token_match(
-    hay: &str,
-    tokens: &[&str],
-    next_forbidden: CharPred,
-) -> bool {
+fn guarded_token_match(hay: &str, tokens: &[&str], next_forbidden: CharPred) -> bool {
     for token in tokens {
         let mut search_from = 0usize;
         while let Some(offset) = hay[search_from..].find(token) {
@@ -708,7 +704,11 @@ fn is_2b_blob(blob: &str) -> bool {
 }
 
 fn is_large_ltx_blob(blob: &str) -> bool {
-    guarded_token_match(blob, &["13b", "14b", "19b", "20b", "22b"], is_ascii_digit_char)
+    guarded_token_match(
+        blob,
+        &["13b", "14b", "19b", "20b", "22b"],
+        is_ascii_digit_char,
+    )
 }
 
 fn is_ltx_next_gen(blob: &str) -> bool {
@@ -761,16 +761,21 @@ pub(crate) fn assess_hugging_face_architecture(
         tags.join(" ").to_lowercase(),
         file_path.unwrap_or("").to_lowercase(),
         config.map(json_to_string).unwrap_or_else(|| "{}".into()),
-        model_index.map(json_to_string).unwrap_or_else(|| "{}".into()),
+        model_index
+            .map(json_to_string)
+            .unwrap_or_else(|| "{}".into()),
     ]
     .join(" ");
     let combined = combined.to_lowercase();
-    let variant_blob = format!("{} {}", repo_id.to_lowercase(), file_path.unwrap_or("").to_lowercase());
+    let variant_blob = format!(
+        "{} {}",
+        repo_id.to_lowercase(),
+        file_path.unwrap_or("").to_lowercase()
+    );
     let pipeline_lower = pipeline_tag.unwrap_or("").to_lowercase();
     let i2v_blob = format!("{variant_blob} {pipeline_lower}");
     let repo_lower = repo_id.to_lowercase();
-    let is_i2v =
-        regex_i2v().is_match(&i2v_blob) || repo_lower.contains("i2v");
+    let is_i2v = regex_i2v().is_match(&i2v_blob) || repo_lower.contains("i2v");
     let is_wan = regex_wan().is_match(&combined);
     let is_ltx = regex_ltx().is_match(&combined);
     let is_14b = is_14b_blob(&variant_blob);
@@ -880,22 +885,43 @@ macro_rules! static_re {
 }
 
 static_re!(regex_quant_k, r"q[2-8]_k(_[sml])?");
-static_re!(regex_classify_vae, r"(^|[/_-])vae([/_.-]|$)|(^|/)ae\.safetensors$|qwen_image_vae");
-static_re!(regex_classify_diffusion, r"diffusion_models?/|(^|/)unet/|wan2\.1|wan_2\.1|diffusion_pytorch_model");
+static_re!(
+    regex_classify_vae,
+    r"(^|[/_-])vae([/_.-]|$)|(^|/)ae\.safetensors$|qwen_image_vae"
+);
+static_re!(
+    regex_classify_diffusion,
+    r"diffusion_models?/|(^|/)unet/|wan2\.1|wan_2\.1|diffusion_pytorch_model"
+);
 static_re!(regex_classify_checkpoint, r"checkpoints?/|ltx|checkpoint");
-static_re!(regex_model_ext_file, r"(?i)\.(safetensors|gguf|ckpt|pt|pth|bin)$");
+static_re!(
+    regex_model_ext_file,
+    r"(?i)\.(safetensors|gguf|ckpt|pt|pth|bin)$"
+);
 static_re!(regex_wan_unet_diffusion, r"(?i)wan|unet|diffusion");
 static_re!(regex_i2v, r"image[-_ ]?to[-_ ]?video|\bi2v\b");
 static_re!(regex_wan, r"wan[._-]?2\.?[12]|wan2|wan-2");
 static_re!(regex_ltx, r"ltx[-_ ]?video|ltxv|ltx-2");
 static_re!(regex_wan22, r"wan[._-]?2\.2|wan2\.2|wan22");
-static_re!(regex_wan_special, r"\bfun\b|fun[._-]?camera|vace|control|flf2v|magref|inpaint|\binp\b|infinitetalk|animate|s2v");
-static_re!(regex_ltx_upscaler, r"upscaler|spatial[-_]?upscaler|temporal[-_]?upscaler");
-static_re!(regex_unsupported_video, r"hunyuan.?video|mochi|cogvideo|animate.?diff|svd|stable.?video");
+static_re!(
+    regex_wan_special,
+    r"\bfun\b|fun[._-]?camera|vace|control|flf2v|magref|inpaint|\binp\b|infinitetalk|animate|s2v"
+);
+static_re!(
+    regex_ltx_upscaler,
+    r"upscaler|spatial[-_]?upscaler|temporal[-_]?upscaler"
+);
+static_re!(
+    regex_unsupported_video,
+    r"hunyuan.?video|mochi|cogvideo|animate.?diff|svd|stable.?video"
+);
 static_re!(regex_pick_13b, r"1\.3b|1_3b|1-3b|1300m");
 static_re!(regex_pick_t2v, r"t2v|text[-_]?to[-_]?video");
 static_re!(regex_pick_i2v_file, r"i2v|image[-_]?to[-_]?video");
-static_re!(regex_pick_special, r"\bfun\b|vace|control|flf2v|magref|inpaint|\binp\b|infinitetalk|animate|s2v");
+static_re!(
+    regex_pick_special,
+    r"\bfun\b|vace|control|flf2v|magref|inpaint|\binp\b|infinitetalk|animate|s2v"
+);
 static_re!(regex_pick_2b, r"2b|2-b|2000m");
 static_re!(regex_pick_095, r"0\.9\.[5-9]");
 static_re!(regex_pick_ltx_bad, r"13b|14b|upscaler|lora");
@@ -910,19 +936,43 @@ static_re!(regex_numeric_apos, r"(?i)&#(?:39|x27);");
 static_re!(regex_heading, r"(?m)^#{1,6}\s+");
 static_re!(regex_special_chars, r"[*_>{}\[\]]");
 static_re!(regex_whitespace, r"\s+");
-static_re!(regex_first_image_md, r#"!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)"#);
-static_re!(regex_first_image_html, r#"(?i)<img[^>]+src=["']([^"']+)["']"#);
-static_re!(regex_bare_prefix, r"^(blocks|transformer_blocks|single_transformer_blocks|double_blocks)\.");
+static_re!(
+    regex_first_image_md,
+    r#"!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)"#
+);
+static_re!(
+    regex_first_image_html,
+    r#"(?i)<img[^>]+src=["']([^"']+)["']"#
+);
+static_re!(
+    regex_bare_prefix,
+    r"^(blocks|transformer_blocks|single_transformer_blocks|double_blocks)\."
+);
 static_re!(regex_blocks_self_attn, r"blocks\.\d+\.self_attn");
 static_re!(regex_sha256, r"(?i)^[a-f0-9]{64}$");
 static_re!(regex_quant_int, r"int8|int4|nvfp4|fp4");
-static_re!(regex_diffusers_dpm, r"(^|/)diffusion_pytorch_model(-\d+-of-\d+)?\.(safetensors|bin)$");
+static_re!(
+    regex_diffusers_dpm,
+    r"(^|/)diffusion_pytorch_model(-\d+-of-\d+)?\.(safetensors|bin)$"
+);
 static_re!(regex_diffusers_transformer_unet, r"^(transformer|unet)/");
-static_re!(regex_diffusers_text_encoder, r"^text_encoder/model(-\d+-of-\d+)?\.(safetensors|bin)$");
-static_re!(regex_diffusers_vae, r"^vae/(diffusion_pytorch_model|model)(-\d+-of-\d+)?\.(safetensors|bin)$");
+static_re!(
+    regex_diffusers_text_encoder,
+    r"^text_encoder/model(-\d+-of-\d+)?\.(safetensors|bin)$"
+);
+static_re!(
+    regex_diffusers_vae,
+    r"^vae/(diffusion_pytorch_model|model)(-\d+-of-\d+)?\.(safetensors|bin)$"
+);
 static_re!(regex_weight_ext_safetensors_bin, r"\.(safetensors|bin)$");
-static_re!(regex_diffusers_shard_dpm, r"(^|/)diffusion_pytorch_model-\d+-of-\d+\.(safetensors|bin)$");
-static_re!(regex_diffusers_component_dir, r"^(transformer|unet|text_encoder|vae)/");
+static_re!(
+    regex_diffusers_shard_dpm,
+    r"(^|/)diffusion_pytorch_model-\d+-of-\d+\.(safetensors|bin)$"
+);
+static_re!(
+    regex_diffusers_component_dir,
+    r"^(transformer|unet|text_encoder|vae)/"
+);
 
 // ---------------------------------------------------------------------------
 // Small utilities
@@ -1021,7 +1071,7 @@ fn form_encode(value: &str) -> String {
 pub(crate) fn hugging_face_resolve_url(repo_id: &str, revision: &str, file_path: &str) -> String {
     let encoded_path = file_path
         .split('/')
-        .map(|part| encode_uri_component(part))
+        .map(encode_uri_component)
         .collect::<Vec<_>>()
         .join("/");
     format!(
@@ -1063,7 +1113,10 @@ fn parse_next_cursor(link_header: Option<&str>) -> Option<String> {
     let after = next
         .find("?cursor=")
         .map(|idx| &next[idx + "?cursor=".len()..])
-        .or_else(|| next.find("&cursor=").map(|idx| &next[idx + "&cursor=".len()..]))?;
+        .or_else(|| {
+            next.find("&cursor=")
+                .map(|idx| &next[idx + "&cursor=".len()..])
+        })?;
     let value: String = after
         .chars()
         .take_while(|c| *c != '&' && *c != '>')
@@ -1093,7 +1146,12 @@ fn unique(values: Vec<String>) -> Vec<String> {
 }
 
 fn path_basename(file_path: &str) -> String {
-    file_path.replace('\\', "/").rsplit('/').next().unwrap_or(file_path).to_string()
+    file_path
+        .replace('\\', "/")
+        .rsplit('/')
+        .next()
+        .unwrap_or(file_path)
+        .to_string()
 }
 
 fn normalize_name(value: &str) -> String {
@@ -1222,10 +1280,7 @@ pub(crate) fn map_files(raw: &Map<String, Value>, repo_id_for_scoring: &str) -> 
         }
         let diffusers_shard = is_diffusers_shard_path(&file_path);
         let mut kind = classify_hugging_face_file(&file_path);
-        if !diffusers_shard
-            && kind == "other"
-            && regex_model_ext_file().is_match(&file_path)
-        {
+        if !diffusers_shard && kind == "other" && regex_model_ext_file().is_match(&file_path) {
             kind = if regex_wan_unet_diffusion().is_match(&file_path) {
                 "diffusion_model".to_string()
             } else {
@@ -1240,10 +1295,7 @@ pub(crate) fn map_files(raw: &Map<String, Value>, repo_id_for_scoring: &str) -> 
                 kind.as_str(),
                 "diffusion_model" | "checkpoint" | "vae" | "text_encoder" | "lora"
             );
-        if kind == "other"
-            && !diffusers_shard
-            && !regex_model_ext_file().is_match(&file_path)
-        {
+        if kind == "other" && !diffusers_shard && !regex_model_ext_file().is_match(&file_path) {
             continue;
         }
         let lfs = sibling.get("lfs").and_then(Value::as_object);
@@ -1362,10 +1414,7 @@ pub(crate) fn pick_primary_file(files: &[HfFile], repo_id: &str) -> Option<usize
             (*idx, score, file.size_bytes)
         })
         .collect();
-    scored.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then(b.2.cmp(&a.2))
-    });
+    scored.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
     scored.first().map(|(idx, _, _)| *idx)
 }
 
@@ -1424,7 +1473,12 @@ pub(crate) fn map_summary(raw: &Map<String, Value>) -> Option<HfRepoSummary> {
     let tags: Vec<String> = raw
         .get("tags")
         .and_then(Value::as_array)
-        .map(|tags| tags.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .map(|tags| {
+            tags.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default();
     let files = map_files(raw, &id);
     let primary = files.iter().find(|file| file.primary);
@@ -1440,8 +1494,10 @@ pub(crate) fn map_summary(raw: &Map<String, Value>) -> Option<HfRepoSummary> {
         None,
     );
     let format_reason = format_unsupported_reason(primary);
-    let diffusers_only =
-        primary.is_none() && files.iter().any(|file| is_diffusers_weight_path(&file.path));
+    let diffusers_only = primary.is_none()
+        && files
+            .iter()
+            .any(|file| is_diffusers_weight_path(&file.path));
     let sharded_only =
         diffusers_only && files.iter().any(|file| is_diffusers_shard_path(&file.path));
     let final_reason = match (&format_reason, sharded_only, diffusers_only) {
@@ -1475,7 +1531,10 @@ pub(crate) fn map_summary(raw: &Map<String, Value>) -> Option<HfRepoSummary> {
         thumbnail_url: None,
         architecture: assessment.architecture,
         architecture_label: assessment.label,
-        runnable: assessment.runnable && format_reason.is_none() && !sharded_only && !diffusers_only,
+        runnable: assessment.runnable
+            && format_reason.is_none()
+            && !sharded_only
+            && !diffusers_only,
         support_reason: final_reason,
         workflow_id: if format_reason.is_some() || sharded_only || diffusers_only {
             None
@@ -1558,9 +1617,10 @@ async fn fetch_bytes_range(
         client,
         url,
         &headers,
-        auth_value
-            .as_deref()
-            .map(|value| SafeFetchAuth { name: "authorization", value }),
+        auth_value.as_deref().map(|value| SafeFetchAuth {
+            name: "authorization",
+            value,
+        }),
         5,
         "Hugging Face redirected too many times.",
     )
@@ -1583,21 +1643,29 @@ async fn fetch_bytes_range(
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
     if status != 206 && declared > MAX_SAFETENSORS_HEADER_BYTES as u64 {
-        return Err("The server ignored the Range request; weights were not downloaded.".to_string());
+        return Err(
+            "The server ignored the Range request; weights were not downloaded.".to_string(),
+        );
     }
     let bytes = read_limited_bytes(response, MAX_SAFETENSORS_HEADER_BYTES + 1).await?;
     if bytes.len() > MAX_SAFETENSORS_HEADER_BYTES {
-        return Err("The server returned more data than the safetensors header allows.".to_string());
+        return Err(
+            "The server returned more data than the safetensors header allows.".to_string(),
+        );
     }
     Ok(bytes)
 }
 
-async fn read_limited_bytes(response: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, String> {
+async fn read_limited_bytes(
+    response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
     use futures_util::StreamExt;
     let mut stream = response.bytes_stream();
     let mut out: Vec<u8> = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|error| format!("Could not read the Hugging Face response: {error}"))?;
+        let chunk =
+            chunk.map_err(|error| format!("Could not read the Hugging Face response: {error}"))?;
         if out.len() + chunk.len() > max_bytes {
             out.extend_from_slice(&chunk[..max_bytes.saturating_sub(out.len())]);
             return Ok(out);
@@ -1629,9 +1697,10 @@ async fn read_text_file(
             client,
             &url,
             &headers,
-            auth_value
-                .as_deref()
-                .map(|value| SafeFetchAuth { name: "authorization", value }),
+            auth_value.as_deref().map(|value| SafeFetchAuth {
+                name: "authorization",
+                value,
+            }),
             5,
             "Hugging Face redirected too many times.",
         )
@@ -1702,7 +1771,9 @@ async fn probe_safetensors(
     let parsed: Value = match serde_json::from_slice(&header) {
         Ok(parsed) => parsed,
         Err(_) => {
-            return SafetensorsProbe::empty(Some("Safetensors header is not valid JSON.".to_string()));
+            return SafetensorsProbe::empty(Some(
+                "Safetensors header is not valid JSON.".to_string(),
+            ));
         }
     };
     let Some(object) = parsed.as_object() else {
@@ -1737,13 +1808,16 @@ async fn probe_safetensors(
     } else {
         "unknown"
     };
-    let metadata = object.get("__metadata__").and_then(Value::as_object).map(|meta| {
-        let mut out = serde_json::Map::new();
-        for (key, value) in meta {
-            out.insert(key.clone(), Value::String(json_to_js_string(value)));
-        }
-        out
-    });
+    let metadata = object
+        .get("__metadata__")
+        .and_then(Value::as_object)
+        .map(|meta| {
+            let mut out = serde_json::Map::new();
+            for (key, value) in meta {
+                out.insert(key.clone(), Value::String(json_to_js_string(value)));
+            }
+            out
+        });
     SafetensorsProbe {
         ok: tensor_count > 0,
         reason: if tensor_count > 0 {
@@ -1756,7 +1830,8 @@ async fn probe_safetensors(
         has_krea2_signature: key_blob.contains("txtfusion.projector.weight"),
         has_wan_signature: regex_blocks_self_attn().is_match(&key_blob)
             && key_blob.contains("patch_embedding"),
-        has_ltx_signature: key_blob.contains("adaln_single") || key_blob.contains("caption_projection"),
+        has_ltx_signature: key_blob.contains("adaln_single")
+            || key_blob.contains("caption_projection"),
         native_format: native_format.to_string(),
         metadata,
     }
@@ -1788,7 +1863,10 @@ async fn search_models(
     }
     params.push((
         "sort".to_string(),
-        input.sort.clone().unwrap_or_else(|| "downloads".to_string()),
+        input
+            .sort
+            .clone()
+            .unwrap_or_else(|| "downloads".to_string()),
     ));
     params.push(("direction".to_string(), "-1".to_string()));
     params.push(("limit".to_string(), limit.to_string()));
@@ -1843,9 +1921,10 @@ async fn request_json_with_link(
         client,
         url,
         &headers,
-        auth_value
-            .as_deref()
-            .map(|value| SafeFetchAuth { name: "authorization", value }),
+        auth_value.as_deref().map(|value| SafeFetchAuth {
+            name: "authorization",
+            value,
+        }),
         5,
         "Hugging Face redirected too many times.",
     )
@@ -1889,7 +1968,9 @@ async fn get_repo_details(
     let url = format!("{HUGGINGFACE_API_BASE}/api/models/{repo_id}?blobs=true");
     let (_link, data) = request_json_with_link(client, &url, token).await?;
     let Some(raw) = data.as_object().cloned() else {
-        return Err(format!("Hugging Face returned no metadata for '{repo_id}'."));
+        return Err(format!(
+            "Hugging Face returned no metadata for '{repo_id}'."
+        ));
     };
     let mut raw = raw;
     if matches!(raw.get("id"), None | Some(Value::Null)) {
@@ -1908,8 +1989,10 @@ async fn get_repo_details(
         None,
     );
     let format_reason = format_unsupported_reason(primary);
-    let diffusers_only =
-        primary.is_none() && files.iter().any(|file| is_diffusers_weight_path(&file.path));
+    let diffusers_only = primary.is_none()
+        && files
+            .iter()
+            .any(|file| is_diffusers_weight_path(&file.path));
     let format_reason_final = format_reason.or_else(|| {
         diffusers_only.then(|| "This repository contains only Diffusers-format weights and no standalone ComfyUI single-file checkpoint. Kirea's loaders cannot assemble a sharded Diffusers pipeline; use a ComfyUI repackaged repository instead.".to_string())
     });
@@ -1937,7 +2020,9 @@ async fn get_repo_details(
         gated: summary.gated,
         private: summary.private,
         license: summary.license,
-        thumbnail_url: readme.as_deref().and_then(|text| extract_first_image(text, repo_id, revision)),
+        thumbnail_url: readme
+            .as_deref()
+            .and_then(|text| extract_first_image(text, repo_id, revision)),
         architecture: assessment.architecture.clone(),
         architecture_label: assessment.label.clone(),
         runnable: assessment.runnable && format_reason_final.is_none(),
@@ -2056,8 +2141,7 @@ fn duplicate_of_primary(primary: &HfFile, installed_models: &[ModelRecord]) -> O
             }
         }
         if normalize_name(&model.relative_path) == primary_name
-            && (primary.size_bytes == 0
-                || model.size_bytes.abs_diff(primary.size_bytes) <= 4096)
+            && (primary.size_bytes == 0 || model.size_bytes.abs_diff(primary.size_bytes) <= 4096)
         {
             return Some(model.name.clone());
         }
@@ -2153,8 +2237,16 @@ pub(crate) fn evaluate_hugging_face_compatibility(
         details.pipeline_tag.as_deref(),
         &details.tags,
         primary_path,
-        if details.config.is_object() { Some(&details.config) } else { None },
-        if details.model_index.is_object() { Some(&details.model_index) } else { None },
+        if details.config.is_object() {
+            Some(&details.config)
+        } else {
+            None
+        },
+        if details.model_index.is_object() {
+            Some(&details.model_index)
+        } else {
+            None
+        },
     );
     let template = workflow_by_id(assessment.workflow_id.as_deref());
 
@@ -2212,7 +2304,9 @@ pub(crate) fn evaluate_hugging_face_compatibility(
     // --- Weight format / loader compatibility --------------------------------
     if let Some(primary) = primary {
         let diffusers_path = is_diffusers_weight_path(&primary.path);
-        let probe_format = probe.filter(|probe| probe.ok).map(|probe| probe.native_format.as_str());
+        let probe_format = probe
+            .filter(|probe| probe.ok)
+            .map(|probe| probe.native_format.as_str());
         if diffusers_path || probe_format == Some("diffusers") {
             checks.push(HfCheck {
                 id: "format".into(),
@@ -2243,7 +2337,11 @@ pub(crate) fn evaluate_hugging_face_compatibility(
                 file.quantization
                     .as_deref()
                     .filter(|quantization| !quantization.is_empty())
-                    .or(if file.format == "gguf" { Some("GGUF") } else { None }),
+                    .or(if file.format == "gguf" {
+                        Some("GGUF")
+                    } else {
+                        None
+                    }),
             )
     });
     if let Some(companion) = unsupported_companion {
@@ -2255,10 +2353,14 @@ pub(crate) fn evaluate_hugging_face_compatibility(
             detail: format!(
                 "{} is {}; the shipped VAE/text-encoder loaders expect safetensors.",
                 companion.path,
-                companion.quantization.clone().unwrap_or_else(|| "GGUF".to_string())
+                companion
+                    .quantization
+                    .clone()
+                    .unwrap_or_else(|| "GGUF".to_string())
             ),
         });
-        blocking_reasons.push("A selected companion file uses a loader Kirea does not ship.".into());
+        blocking_reasons
+            .push("A selected companion file uses a loader Kirea does not ship.".into());
     }
 
     let quantization = primary.and_then(|primary| {
@@ -2294,7 +2396,8 @@ pub(crate) fn evaluate_hugging_face_compatibility(
                 category: "loader".into(),
                 status: "warn".into(),
                 title: "FP32 weights".into(),
-                detail: "FP32 weights load, but need substantially more VRAM and RAM than FP16.".into(),
+                detail: "FP32 weights load, but need substantially more VRAM and RAM than FP16."
+                    .into(),
             });
         } else {
             checks.push(HfCheck {
@@ -2310,45 +2413,55 @@ pub(crate) fn evaluate_hugging_face_compatibility(
     // --- ComfyUI loader nodes -------------------------------------------------
     let mut missing_nodes: Vec<String> = Vec::new();
     if let Some(template) = template {
-        if !runtime.connected || runtime.node_classes.is_none() {
-            checks.push(HfCheck {
-                id: "nodes".into(),
-                category: "loader".into(),
-                status: "unknown".into(),
-                title: "ComfyUI is not connected".into(),
-                detail: "Kirea could not inspect the live ComfyUI node registry. Connect the runtime to verify loader and video nodes before running.".into(),
-            });
+        let node_classes = if runtime.connected {
+            runtime.node_classes.as_ref()
         } else {
-            let node_classes = runtime.node_classes.as_ref().expect("checked above");
-            for node_class in template.required_nodes {
-                if !node_classes.contains(*node_class) {
-                    missing_nodes.push(node_class.to_string());
-                }
+            None
+        };
+        match node_classes {
+            None => {
+                checks.push(HfCheck {
+                    id: "nodes".into(),
+                    category: "loader".into(),
+                    status: "unknown".into(),
+                    title: "ComfyUI is not connected".into(),
+                    detail: "Kirea could not inspect the live ComfyUI node registry. Connect the runtime to verify loader and video nodes before running.".into(),
+                });
             }
-            if !missing_nodes.is_empty() {
-                checks.push(HfCheck {
-                    id: "nodes".into(),
-                    category: "loader".into(),
-                    status: "fail".into(),
-                    title: format!("Missing ComfyUI nodes: {}", missing_nodes.join(", ")),
-                    detail: "These nodes must be provided by the installed ComfyUI version. Kirea never installs custom nodes automatically.".into(),
-                });
-                blocking_reasons.push(format!(
-                    "ComfyUI is missing required nodes: {}.",
-                    missing_nodes.join(", ")
-                ));
-            } else {
-                checks.push(HfCheck {
-                    id: "nodes".into(),
-                    category: "loader".into(),
-                    status: "pass".into(),
-                    title: "All required ComfyUI nodes are present".into(),
-                    detail: format!(
-                        "Verified {} node classes on ComfyUI {}.",
-                        template.required_nodes.len(),
-                        runtime.comfy_version.clone().unwrap_or_else(|| "(version unknown)".to_string())
-                    ),
-                });
+            Some(node_classes) => {
+                for node_class in template.required_nodes {
+                    if !node_classes.contains(*node_class) {
+                        missing_nodes.push(node_class.to_string());
+                    }
+                }
+                if !missing_nodes.is_empty() {
+                    checks.push(HfCheck {
+                        id: "nodes".into(),
+                        category: "loader".into(),
+                        status: "fail".into(),
+                        title: format!("Missing ComfyUI nodes: {}", missing_nodes.join(", ")),
+                        detail: "These nodes must be provided by the installed ComfyUI version. Kirea never installs custom nodes automatically.".into(),
+                    });
+                    blocking_reasons.push(format!(
+                        "ComfyUI is missing required nodes: {}.",
+                        missing_nodes.join(", ")
+                    ));
+                } else {
+                    checks.push(HfCheck {
+                        id: "nodes".into(),
+                        category: "loader".into(),
+                        status: "pass".into(),
+                        title: "All required ComfyUI nodes are present".into(),
+                        detail: format!(
+                            "Verified {} node classes on ComfyUI {}.",
+                            template.required_nodes.len(),
+                            runtime
+                                .comfy_version
+                                .clone()
+                                .unwrap_or_else(|| "(version unknown)".to_string())
+                        ),
+                    });
+                }
             }
         }
     }
@@ -2490,7 +2603,9 @@ pub(crate) fn evaluate_hugging_face_compatibility(
 
     if let Some(template) = template {
         if ram_total_mb > 0 {
-            let weight_gb = primary.map(|file| file.size_bytes as f64 / GIB).unwrap_or(0.0);
+            let weight_gb = primary
+                .map(|file| file.size_bytes as f64 / GIB)
+                .unwrap_or(0.0);
             let companion_gb = template
                 .companions
                 .iter()
@@ -2583,14 +2698,16 @@ pub(crate) fn evaluate_hugging_face_compatibility(
             title: format!("Already installed as {duplicate_name}"),
             detail: "A matching file or SHA-256 is already in the Kirea model library. Normal download is blocked; use an explicit override to re-download.".into(),
         });
-        recommendations.push("Use the installed copy, or explicitly override to re-download.".into());
+        recommendations
+            .push("Use the installed copy, or explicitly override to re-download.".into());
     } else {
         checks.push(HfCheck {
             id: "duplicate".into(),
             category: "duplicate".into(),
             status: "pass".into(),
             title: "No duplicate detected".into(),
-            detail: "No installed model matched the selected file by SHA-256 or filename and size.".into(),
+            detail: "No installed model matched the selected file by SHA-256 or filename and size."
+                .into(),
         });
     }
 
@@ -2651,17 +2768,19 @@ pub(crate) fn evaluate_hugging_face_compatibility(
         _ => 0,
     };
     let estimated_ram_gb = match (primary, template) {
-        (Some(primary), Some(template)) => js_round(
-            (primary.size_bytes as f64 / GIB
-                + template
-                    .companions
-                    .iter()
-                    .map(|component| component.approx_size_gb)
-                    .chain(std::iter::once(0.0))
-                    .fold(f64::NEG_INFINITY, f64::max)
-                + 6.0)
-                * 10.0,
-        ) / 10.0,
+        (Some(primary), Some(template)) => {
+            js_round(
+                (primary.size_bytes as f64 / GIB
+                    + template
+                        .companions
+                        .iter()
+                        .map(|component| component.approx_size_gb)
+                        .chain(std::iter::once(0.0))
+                        .fold(f64::NEG_INFINITY, f64::max)
+                    + 6.0)
+                    * 10.0,
+            ) / 10.0
+        }
         _ => 0.0,
     };
 
@@ -2673,7 +2792,9 @@ pub(crate) fn evaluate_hugging_face_compatibility(
         workflow_id: assessment.workflow_id.clone(),
         workflow_name: template
             .map(|template| template.name.to_string())
-            .or_else(|| workflow_label_for_id(assessment.workflow_id.as_deref()).map(str::to_string)),
+            .or_else(|| {
+                workflow_label_for_id(assessment.workflow_id.as_deref()).map(str::to_string)
+            }),
         detected: HfDetected {
             gpu_name: hardware.name.clone(),
             vram_total_mb,
@@ -2690,7 +2811,9 @@ pub(crate) fn evaluate_hugging_face_compatibility(
             workflow_id: assessment.workflow_id.clone(),
             workflow_name: template.map(|template| template.name.to_string()),
             min_vram_mb: template.map(|template| template.min_vram_mb).unwrap_or(0),
-            recommended_vram_mb: template.map(|template| template.recommended_vram_mb).unwrap_or(0),
+            recommended_vram_mb: template
+                .map(|template| template.recommended_vram_mb)
+                .unwrap_or(0),
             estimated_peak_vram_mb,
             estimated_ram_gb,
             download_bytes,
@@ -2770,9 +2893,7 @@ pub(crate) fn hf_token_for(_app: &tauri::AppHandle) -> Option<String> {
 fn installed_models() -> Vec<ModelRecord> {
     crate::model_vault::open_vault_db()
         .ok()
-        .and_then(|connection| {
-            crate::model_vault::list_models_from_db(&connection, None).ok()
-        })
+        .and_then(|connection| crate::model_vault::list_models_from_db(&connection, None).ok())
         .unwrap_or_default()
 }
 
@@ -2794,7 +2915,10 @@ pub(crate) fn hugging_face_task_id(repo_id: &str, revision: &str, file_path: &st
     let mut hasher = Sha1::new();
     hasher.update(format!("{repo_id}@{revision}:{file_path}").as_bytes());
     let digest = hasher.finalize();
-    let hex = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let hex = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     format!("hf_{}", &hex[..12])
 }
 
@@ -2820,12 +2944,39 @@ pub(crate) fn build_sidecar_payload(
     payload.insert("repo_id".into(), json!(details.id));
     payload.insert("revision".into(), json!(details.revision));
     payload.insert("file_path".into(), json!(file.path));
-    payload.insert("sha256".into(), file.sha256.clone().map(Value::String).unwrap_or(Value::Null));
-    payload.insert("license".into(), details.license.clone().map(Value::String).unwrap_or(Value::Null));
-    payload.insert("pipeline_tag".into(), details.pipeline_tag.clone().map(Value::String).unwrap_or(Value::Null));
+    payload.insert(
+        "sha256".into(),
+        file.sha256
+            .clone()
+            .map(Value::String)
+            .unwrap_or(Value::Null),
+    );
+    payload.insert(
+        "license".into(),
+        details
+            .license
+            .clone()
+            .map(Value::String)
+            .unwrap_or(Value::Null),
+    );
+    payload.insert(
+        "pipeline_tag".into(),
+        details
+            .pipeline_tag
+            .clone()
+            .map(Value::String)
+            .unwrap_or(Value::Null),
+    );
     payload.insert("architecture".into(), json!(details.architecture));
     payload.insert("base_model".into(), json!(details.architecture_label));
-    payload.insert("description".into(), details.description.clone().map(Value::String).unwrap_or(Value::Null));
+    payload.insert(
+        "description".into(),
+        details
+            .description
+            .clone()
+            .map(Value::String)
+            .unwrap_or(Value::Null),
+    );
     payload.insert("modelUrl".into(), json!(hugging_face_repo_url(&details.id)));
     payload.insert("downloadedAt".into(), json!(downloaded_at));
     Value::Object(payload)
@@ -2851,11 +3002,12 @@ pub(crate) fn sidecar_json_string(payload: &Value) -> String {
     let object = payload.as_object().expect("sidecar payload is an object");
     let mut lines = Vec::new();
     for key in ordered {
-        let value = object
-            .get(*key)
-            .cloned()
-            .unwrap_or(Value::Null);
-        lines.push(format!("  {}: {}", json_to_string_key(key), serde_json::to_string(&value).unwrap_or("null".into())));
+        let value = object.get(*key).cloned().unwrap_or(Value::Null);
+        lines.push(format!(
+            "  {}: {}",
+            json_to_string_key(key),
+            serde_json::to_string(&value).unwrap_or("null".into())
+        ));
     }
     format!("{{\n{}\n}}", lines.join(",\n"))
 }
@@ -2875,12 +3027,7 @@ pub(crate) async fn search_huggingface_models(
 ) -> Result<HfSearchResult, String> {
     let token = hf_token_for(&app);
     let client = build_download_client(Some(Duration::from_secs(25)))?;
-    search_models(
-        &client,
-        token.as_deref(),
-        &query,
-    )
-    .await
+    search_models(&client, token.as_deref(), &query).await
 }
 
 async fn get_repo_cached(
@@ -2896,7 +3043,11 @@ async fn get_repo_cached(
     // The Electron cache key uses the raw `revision ?? "main"` value, not the
     // fetch-normalized revision.
     let key = format!("{repo_id}@{}", revision_raw.unwrap_or("main"));
-    if let Some(cached) = repo_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+    if let Some(cached) = repo_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+    {
         if cached.at.elapsed().as_secs() < REPO_CACHE_TTL_SECS {
             return Ok(cached.value.clone());
         }
@@ -2927,9 +3078,7 @@ pub(crate) async fn get_huggingface_repo(
     revision: Option<String>,
 ) -> Result<HfRepoDetails, String> {
     let (store, defaults, _) = crate::settings_context(&app)?;
-    let settings = store
-        .load(&defaults)
-        .map_err(|error| error.to_string())?;
+    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
     get_repo_cached(&app, &settings, &repo_id, revision.as_deref()).await
 }
 
@@ -2939,14 +3088,25 @@ async fn cached_probe(
     file_path: &str,
 ) -> Option<SafetensorsProbe> {
     let key = format!("{}@{}:{file_path}", details.id, details.revision);
-    if let Some(cached) = probe_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+    if let Some(cached) = probe_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+    {
         if cached.at.elapsed().as_secs() < PROBE_CACHE_TTL_SECS {
             return Some(cached.value.clone());
         }
     }
     let token = hf_token_for(app);
     let client = build_download_client(Some(Duration::from_secs(25))).ok()?;
-    let probe = probe_safetensors(&client, &details.id, &details.revision, file_path, token.as_deref()).await;
+    let probe = probe_safetensors(
+        &client,
+        &details.id,
+        &details.revision,
+        file_path,
+        token.as_deref(),
+    )
+    .await;
     probe_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -2960,12 +3120,13 @@ async fn cached_probe(
     Some(probe)
 }
 
-async fn runtime_capabilities(
-    settings: &AppSettings,
-    force: bool,
-) -> RuntimeCapabilities {
+async fn runtime_capabilities(settings: &AppSettings, force: bool) -> RuntimeCapabilities {
     if !force {
-        if let Some(cached) = node_cache().lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if let Some(cached) = node_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
             if cached.at.elapsed().as_secs() < NODE_CACHE_TTL_SECS {
                 return RuntimeCapabilities::from(&*cached.value);
             }
@@ -3069,9 +3230,7 @@ async fn run_compatibility_check(
         .find(|file| file.primary && is_main_model_file(file))
         .or_else(|| selected_files.iter().find(|file| is_main_model_file(file)));
     let probe = match primary {
-        Some(file) if file.format == "safetensors" => {
-            cached_probe(app, &details, &file.path).await
-        }
+        Some(file) if file.format == "safetensors" => cached_probe(app, &details, &file.path).await,
         _ => None,
     };
 
@@ -3107,9 +3266,7 @@ pub(crate) async fn check_huggingface_compatibility(
     request: HfCompatibilityInput,
 ) -> Result<HfCompatibilityReport, String> {
     let (store, defaults, _) = crate::settings_context(&app)?;
-    let settings = store
-        .load(&defaults)
-        .map_err(|error| error.to_string())?;
+    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
     let (_details, report) = run_compatibility_check(
         &app,
         &settings,
@@ -3129,9 +3286,7 @@ pub(crate) async fn start_huggingface_downloads(
     request: HfStartInput,
 ) -> Result<Vec<DownloadTask>, String> {
     let (store, defaults, _) = crate::settings_context(&app)?;
-    let settings = store
-        .load(&defaults)
-        .map_err(|error| error.to_string())?;
+    let settings = store.load(&defaults).map_err(|error| error.to_string())?;
     let selected_paths: Vec<String> = request.files.iter().map(|file| file.path.clone()).collect();
     let (details, report) = run_compatibility_check(
         &app,
@@ -3188,7 +3343,12 @@ pub(crate) async fn start_huggingface_downloads(
             .files
             .iter()
             .find(|candidate| candidate.path == requested.path)
-            .ok_or_else(|| format!("Repository file '{}' is no longer available.", requested.path))?;
+            .ok_or_else(|| {
+                format!(
+                    "Repository file '{}' is no longer available.",
+                    requested.path
+                )
+            })?;
         if !is_hugging_face_weight_file(&file.path) {
             return Err(format!("'{}' is not a model weight file.", file.path));
         }
@@ -3199,16 +3359,15 @@ pub(crate) async fn start_huggingface_downloads(
                 file.path, requested.category
             ));
         }
-        let fallback = format!(
-            "{}.safetensors",
-            details.id.replace(['/', '\\'], "-")
-        );
+        let fallback = format!("{}.safetensors", details.id.replace(['/', '\\'], "-"));
         let file_name = sanitize_model_file_name(Some(&path_basename(&file.path)), &fallback);
         let target_path = models_root
             .join(category_folder(&derived_category))
             .join(&file_name);
         if target_path.exists() {
-            let existing_bytes = std::fs::metadata(&target_path).map(|meta| meta.len()).unwrap_or(0);
+            let existing_bytes = std::fs::metadata(&target_path)
+                .map(|meta| meta.len())
+                .unwrap_or(0);
             if existing_bytes > 0 {
                 return Err(format!(
                     "A file already exists at '{}'. Kirea will not overwrite an installed model; use it or move it out of the models folder first.",
@@ -3229,11 +3388,8 @@ pub(crate) async fn start_huggingface_downloads(
     for plan in plans {
         let task_id = hugging_face_task_id(&details.id, &details.revision, &plan.file.path);
         let sidecar_path = sidecar_target_path(&plan.target_path);
-        let payload = build_sidecar_payload(
-            &details,
-            &plan.file,
-            &crate::download_manager::chrono_now(),
-        );
+        let payload =
+            build_sidecar_payload(&details, &plan.file, &crate::download_manager::chrono_now());
         if let Some(parent) = sidecar_path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|error| format!("Could not create the model directory: {error}"))?;
@@ -3249,7 +3405,12 @@ pub(crate) async fn start_huggingface_downloads(
             target_path: plan.target_path.to_string_lossy().to_string(),
             category: Some(plan.derived_category),
             source_name: Some("huggingface".to_string()),
-            license_name: Some(details.license.clone().unwrap_or_else(|| "Unknown".to_string())),
+            license_name: Some(
+                details
+                    .license
+                    .clone()
+                    .unwrap_or_else(|| "Unknown".to_string()),
+            ),
             expected_sha256: plan.file.sha256.clone(),
             expected_bytes: (plan.file.size_bytes > 0).then_some(plan.file.size_bytes),
         };
@@ -3327,7 +3488,10 @@ mod tests {
             detect_hugging_face_quantization("anything.gguf").as_deref(),
             Some("GGUF")
         );
-        assert_eq!(detect_hugging_face_quantization("plain.safetensors").as_deref(), None);
+        assert_eq!(
+            detect_hugging_face_quantization("plain.safetensors").as_deref(),
+            None
+        );
     }
 
     #[test]

@@ -205,7 +205,7 @@ pub(crate) fn is_civitai_image_usable(url: Option<&str>, image_type: Option<&str
         return false;
     };
     if let Some(kind) = image_type.map(str::trim).filter(|value| !value.is_empty()) {
-        if kind.to_ascii_lowercase() != "image" {
+        if !kind.eq_ignore_ascii_case("image") {
             return false;
         }
     }
@@ -251,10 +251,7 @@ pub(crate) fn normalize_civitai_base_model(raw: Option<&str>) -> String {
     {
         return "sd15".into();
     }
-    if value.contains("sdxl")
-        || value.contains("sd xl")
-        || value.contains("stable diffusion xl")
-    {
+    if value.contains("sdxl") || value.contains("sd xl") || value.contains("stable diffusion xl") {
         return "sdxl".into();
     }
     if value.contains("sd 2") || value.contains("stable diffusion 2") {
@@ -269,7 +266,10 @@ pub(crate) fn map_civitai_base_model_query(base_model: Option<&str>) -> Option<S
         return None;
     }
     let lower = trimmed.to_ascii_lowercase();
-    if matches!(lower.as_str(), "moss-image" | "moss_image" | "moss image" | "moss") {
+    if matches!(
+        lower.as_str(),
+        "moss-image" | "moss_image" | "moss image" | "moss"
+    ) {
         return Some("MOSS Image".into());
     }
     if matches!(lower.as_str(), "krea-2" | "krea_2" | "krea 2" | "krea") {
@@ -283,10 +283,7 @@ pub(crate) fn map_civitai_type(raw: Option<&str>) -> Option<String> {
     if value.starts_with("checkpoint") {
         return Some("Checkpoint".into());
     }
-    if matches!(
-        value.as_str(),
-        "lora" | "locon" | "dora" | "lycoris"
-    ) {
+    if matches!(value.as_str(), "lora" | "locon" | "dora" | "lycoris") {
         return Some("LORA".into());
     }
     if matches!(
@@ -578,7 +575,12 @@ fn has_usable_model_extension(file_name: &str) -> bool {
 }
 
 fn is_primary_model_file(file: &RawCivitaiFile) -> bool {
-    let kind = file.file_type.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+    let kind = file
+        .file_type
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     if kind.is_empty() {
         return true;
     }
@@ -598,7 +600,12 @@ fn pick_file(files: Option<&[RawCivitaiFile]>) -> Option<&RawCivitaiFile> {
         .iter()
         .copied()
         .find(|file| file.primary == Some(true) && is_primary_model_file(file))
-        .or_else(|| usable.iter().copied().find(|file| is_primary_model_file(file)))
+        .or_else(|| {
+            usable
+                .iter()
+                .copied()
+                .find(|file| is_primary_model_file(file))
+        })
         .or_else(|| usable.first().copied())
 }
 
@@ -643,12 +650,20 @@ fn map_version(raw: &RawCivitaiVersion, index: &LocalModelIndex) -> Option<Civit
         .collect();
     let hub_image_urls: Vec<String> = image_urls
         .iter()
-        .map(|url| transform_civitai_image_url(url, CIVITAI_HUB_IMAGE_WIDTH, CIVITAI_HUB_IMAGE_QUALITY))
+        .map(|url| {
+            transform_civitai_image_url(url, CIVITAI_HUB_IMAGE_WIDTH, CIVITAI_HUB_IMAGE_QUALITY)
+        })
         .collect();
     let sample_image_urls: Vec<String> = image_urls
         .iter()
         .take(6)
-        .map(|url| transform_civitai_image_url(url, CIVITAI_SAMPLE_IMAGE_WIDTH, CIVITAI_SAMPLE_IMAGE_QUALITY))
+        .map(|url| {
+            transform_civitai_image_url(
+                url,
+                CIVITAI_SAMPLE_IMAGE_WIDTH,
+                CIVITAI_SAMPLE_IMAGE_QUALITY,
+            )
+        })
         .collect();
     let size_kb = file.and_then(|f| f.size_kb).unwrap_or(0.0);
     let size_bytes = if size_kb > 0.0 {
@@ -697,7 +712,10 @@ fn map_version(raw: &RawCivitaiVersion, index: &LocalModelIndex) -> Option<Civit
         installed: false,
     };
     let installed = is_version_installed(&version.file_name, version.sha256.as_deref(), index);
-    Some(CivitaiVersion { installed, ..version })
+    Some(CivitaiVersion {
+        installed,
+        ..version
+    })
 }
 
 fn js_number(value: Option<&Value>) -> f64 {
@@ -737,25 +755,22 @@ pub(crate) fn map_civitai_model(
         .iter()
         .filter_map(|version| version.primary_preview_url.clone())
         .find(|url| !url.is_empty());
-    let creator = raw
-        .creator
-        .as_ref()
-        .and_then(|creator| {
-            creator
-                .username
-                .as_deref()
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .map(str::to_string)
-                .or_else(|| {
-                    creator
-                        .name
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|name| !name.is_empty())
-                        .map(str::to_string)
-                })
-        });
+    let creator = raw.creator.as_ref().and_then(|creator| {
+        creator
+            .username
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                creator
+                    .name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+            })
+    });
     let tags = raw
         .tags
         .as_deref()
@@ -810,11 +825,7 @@ pub(crate) struct CivitaiSearchQuery {
     pub limit: Option<i64>,
 }
 
-fn validate_optional_len(
-    value: Option<&String>,
-    field: &str,
-    max: usize,
-) -> Result<(), String> {
+fn validate_optional_len(value: Option<&String>, field: &str, max: usize) -> Result<(), String> {
     if let Some(text) = value {
         if text.encode_utf16().count() > max {
             return Err(format!("Invalid query: {field} exceeds {max} characters."));
@@ -853,7 +864,11 @@ impl CivitaiSearchQuery {
                         }
                     }
                 }
-                _ => return Err("Invalid query: baseModels must be a string or string array.".into()),
+                _ => {
+                    return Err(
+                        "Invalid query: baseModels must be a string or string array.".into(),
+                    )
+                }
             }
         }
         if let Some(page) = self.page {
@@ -875,7 +890,10 @@ impl CivitaiSearchQuery {
             }
         }
         if let Some(period) = &self.period {
-            if !matches!(period.as_str(), "Day" | "Week" | "Month" | "Year" | "AllTime") {
+            if !matches!(
+                period.as_str(),
+                "Day" | "Week" | "Month" | "Year" | "AllTime"
+            ) {
                 return Err("Invalid query: unsupported period value.".into());
             }
         }
@@ -887,17 +905,31 @@ pub(crate) fn build_search_url(query: &CivitaiSearchQuery) -> String {
     let mut params = url::form_urlencoded::Serializer::new(String::new());
     let limit = query.limit.unwrap_or(24).clamp(1, 50);
     params.append_pair("limit", &limit.to_string());
-    params.append_pair(
-        "sort",
-        query.sort.as_deref().unwrap_or("Most Downloaded"),
-    );
+    params.append_pair("sort", query.sort.as_deref().unwrap_or("Most Downloaded"));
     params.append_pair("period", query.period.as_deref().unwrap_or("Month"));
-    params.append_pair("nsfw", if query.nsfw == Some(true) { "true" } else { "false" });
+    params.append_pair(
+        "nsfw",
+        if query.nsfw == Some(true) {
+            "true"
+        } else {
+            "false"
+        },
+    );
 
-    if let Some(tag) = query.tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+    if let Some(tag) = query
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
         params.append_pair("tag", tag);
     }
-    if let Some(types) = query.types.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+    if let Some(types) = query
+        .types
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
         params.append_pair("types", types);
     } else if let Some(model_type) = query.model_type.as_deref().filter(|t| !t.is_empty()) {
         params.append_pair("types", model_type);
@@ -909,9 +941,7 @@ pub(crate) fn build_search_url(query: &CivitaiSearchQuery) -> String {
             Value::Array(items) => {
                 handled_base_models = true;
                 for item in items {
-                    if let Some(mapped) =
-                        map_civitai_base_model_query(item.as_str())
-                    {
+                    if let Some(mapped) = map_civitai_base_model_query(item.as_str()) {
                         params.append_pair("baseModels", &mapped);
                     }
                 }
@@ -1144,11 +1174,7 @@ mod tests {
             "https://image.civitai.com/abc/model/width=768,quality=85/example.png?foo=1"
         );
         assert_eq!(
-            transform_civitai_image_url(
-                "https://example.com/abc/width=450/example.jpeg",
-                450,
-                80
-            ),
+            transform_civitai_image_url("https://example.com/abc/width=450/example.jpeg", 450, 80),
             "https://example.com/abc/width=450/example.jpeg"
         );
         assert_eq!(
@@ -1172,16 +1198,28 @@ mod tests {
             Some("video")
         ));
         assert!(!is_civitai_image_usable(Some("   "), None));
-        assert!(!is_civitai_image_usable(Some("https://x.test/a.webm?x=1"), None));
+        assert!(!is_civitai_image_usable(
+            Some("https://x.test/a.webm?x=1"),
+            None
+        ));
     }
 
     #[test]
     fn maps_base_models_and_types_like_electron() {
-        assert_eq!(normalize_civitai_base_model(Some("Illustrious")), "illustrious");
+        assert_eq!(
+            normalize_civitai_base_model(Some("Illustrious")),
+            "illustrious"
+        );
         assert_eq!(normalize_civitai_base_model(Some("NoobAI")), "illustrious");
-        assert_eq!(normalize_civitai_base_model(Some("MOSS-Image")), "moss_image");
+        assert_eq!(
+            normalize_civitai_base_model(Some("MOSS-Image")),
+            "moss_image"
+        );
         assert_eq!(normalize_civitai_base_model(Some("Krea 2")), "krea2");
-        assert_eq!(normalize_civitai_base_model(Some("Z-Image Turbo")), "z_image");
+        assert_eq!(
+            normalize_civitai_base_model(Some("Z-Image Turbo")),
+            "z_image"
+        );
         assert_eq!(normalize_civitai_base_model(Some("SD 1.5")), "sd15");
         assert_eq!(normalize_civitai_base_model(Some("SDXL 1.0")), "sdxl");
         assert_eq!(normalize_civitai_base_model(Some("Pony")), "pony");
@@ -1194,7 +1232,10 @@ mod tests {
             map_civitai_base_model_query(Some("krea")).as_deref(),
             Some("Krea 2")
         );
-        assert_eq!(map_civitai_type(Some("Checkpoint")), Some("Checkpoint".into()));
+        assert_eq!(
+            map_civitai_type(Some("Checkpoint")),
+            Some("Checkpoint".into())
+        );
         assert_eq!(map_civitai_type(Some("LoCon")), Some("LORA".into()));
         assert_eq!(
             map_civitai_type(Some("TextualInversion")),

@@ -27,8 +27,8 @@ pub(crate) fn chrono_now() -> String {
 }
 
 pub(crate) fn validate_download_url(raw_url: &str) -> Result<url::Url, String> {
-    let parsed = url::Url::parse(raw_url.trim())
-        .map_err(|_| "Download URL is invalid.".to_string())?;
+    let parsed =
+        url::Url::parse(raw_url.trim()).map_err(|_| "Download URL is invalid.".to_string())?;
     match parsed.scheme() {
         "http" | "https" => {}
         _ => return Err("Download URL must use HTTP or HTTPS.".into()),
@@ -130,9 +130,7 @@ pub(crate) async fn read_response_error_detail(response: Response) -> Option<Str
             if value.is_null() {
                 continue;
             }
-            let Some(text) = value.as_str() else {
-                return None;
-            };
+            let text = value.as_str()?;
             let collapsed = collapse_whitespace(text);
             if collapsed.is_empty() {
                 return None;
@@ -152,9 +150,9 @@ pub(crate) async fn read_response_error_detail(response: Response) -> Option<Str
 pub(crate) async fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|error| format!("Could not create directory {}: {error}", parent.display()))?;
+            tokio::fs::create_dir_all(parent).await.map_err(|error| {
+                format!("Could not create directory {}: {error}", parent.display())
+            })?;
         }
     }
     let tmp = PathBuf::from(format!("{}.tmp", path.to_string_lossy()));
@@ -172,7 +170,8 @@ pub(crate) fn sidecar_path(target_path: &Path) -> PathBuf {
     target_path.with_extension("civitai.info")
 }
 
-pub(crate) const MODEL_EXTENSIONS: &[&str] = &[".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf"];
+pub(crate) const MODEL_EXTENSIONS: &[&str] =
+    &[".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf"];
 
 pub(crate) fn sanitize_model_file_name(raw: Option<&str>, fallback: &str) -> String {
     let raw = raw.unwrap_or("").replace('\\', "/");
@@ -211,7 +210,7 @@ pub(crate) fn sanitize_model_file_name(raw: Option<&str>, fallback: &str) -> Str
     let trimmed = collapsed
         .trim()
         .trim_start_matches('.')
-        .trim_end_matches(|ch| ch == '.' || ch == ' ');
+        .trim_end_matches(['.', ' ']);
     if trimmed.is_empty() {
         let stem = match fallback.rfind('.') {
             Some(idx) if idx > 0 => &fallback[..idx],
@@ -746,7 +745,10 @@ impl DownloadManager {
         };
         if existing_active
             && existing_task.as_ref().is_some_and(|task| {
-                matches!(task.status.as_str(), "downloading" | "verifying" | "extracting")
+                matches!(
+                    task.status.as_str(),
+                    "downloading" | "verifying" | "extracting"
+                )
             })
         {
             if let Some(task) = existing_task {
@@ -845,9 +847,7 @@ impl DownloadManager {
         mut cancel: watch::Receiver<bool>,
         action: Arc<Mutex<Option<String>>>,
     ) {
-        let result = self
-            .run_transfer(&id, &mut cancel, &action)
-            .await;
+        let result = self.run_transfer(&id, &mut cancel, &action).await;
         if let Err(message) = result {
             let user_action = action.lock().ok().and_then(|mut guard| guard.take());
             let task = self.get_task(&id);
@@ -916,10 +916,7 @@ impl DownloadManager {
         self.commit_task(current.clone()).await?;
 
         let mut headers = HeaderMap::new();
-        headers.insert(
-            USER_AGENT,
-            HeaderValue::from_static(DOWNLOAD_USER_AGENT),
-        );
+        headers.insert(USER_AGENT, HeaderValue::from_static(DOWNLOAD_USER_AGENT));
         headers.insert(ACCEPT, HeaderValue::from_static("application/octet-stream"));
         if existing_bytes > 0 {
             if let Ok(value) = HeaderValue::from_str(&format!("bytes={existing_bytes}-")) {
@@ -967,10 +964,7 @@ impl DownloadManager {
                 .map(str::to_string);
             let declared_total = current.total_bytes;
             let mut resolved_total = declared_total;
-            if let Some(total) = content_range
-                .as_deref()
-                .and_then(parse_content_range_total)
-            {
+            if let Some(total) = content_range.as_deref().and_then(parse_content_range_total) {
                 resolved_total = total;
             } else if let Some(length) = content_length.filter(|length| *length > 0) {
                 resolved_total = if is_partial {
@@ -1427,7 +1421,9 @@ pub(crate) fn legacy_downloads_db_path() -> Result<PathBuf, String> {
     let parent = profile
         .parent()
         .ok_or_else(|| "The Kirea profile has no parent directory.".to_string())?;
-    Ok(crate::settings_store::SettingsStore::legacy_database_path(parent))
+    Ok(crate::settings_store::SettingsStore::legacy_database_path(
+        parent,
+    ))
 }
 
 #[tauri::command]
@@ -1453,9 +1449,7 @@ pub(crate) async fn start_model_download(
     let user_data_dir = crate::resolve_legacy_user_data_dir()?;
     let managed_models_dir = user_data_dir.join("models");
     let models_root = resolve_civitai_models_root(&settings, &managed_models_dir);
-    let target_path = models_root
-        .join(item.target_subdir)
-        .join(item.file_name);
+    let target_path = models_root.join(item.target_subdir).join(item.file_name);
     manager
         .start_download(StartDownloadInput {
             id: Some(format!("model_{}", item.id)),
@@ -1510,12 +1504,7 @@ pub(crate) async fn clear_completed_downloads(
 pub(crate) fn prepare_downloads_context(app: &tauri::AppHandle) -> Result<DownloadManager, String> {
     let user_data_dir = crate::resolve_legacy_user_data_dir()?;
     let db_path = legacy_downloads_db_path()?;
-    DownloadManager::new(
-        db_path,
-        Some(app.clone()),
-        Some(user_data_dir),
-        None,
-    )
+    DownloadManager::new(db_path, Some(app.clone()), Some(user_data_dir), None)
 }
 
 #[cfg(test)]
@@ -1621,7 +1610,11 @@ mod tests {
                         }
                     }
                     let slice = &body[range_start..];
-                    let status = if partial { "206 Partial Content" } else { "200 OK" };
+                    let status = if partial {
+                        "206 Partial Content"
+                    } else {
+                        "200 OK"
+                    };
                     let header = format!(
                         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
                         slice.len()
@@ -1683,10 +1676,17 @@ mod tests {
             .expect("start");
         assert_eq!(task.id, "model_test");
         let completed = wait_terminal(&manager, "model_test").await;
-        assert_eq!(completed.status, "completed", "error: {:?}", completed.error);
+        assert_eq!(
+            completed.status, "completed",
+            "error: {:?}",
+            completed.error
+        );
         assert_eq!(completed.downloaded_bytes, body.len() as u64);
         assert_eq!(completed.total_bytes, body.len() as u64);
-        assert_eq!(completed.actual_sha256.as_deref(), Some(expected_hash.as_str()));
+        assert_eq!(
+            completed.actual_sha256.as_deref(),
+            Some(expected_hash.as_str())
+        );
         assert_eq!(std::fs::read(&target).expect("downloaded file"), body);
 
         // New manager recovers persisted completed task and can clear it.
@@ -1739,7 +1739,8 @@ mod tests {
         let dir = temp_dir("pause");
         let db = dir.join("kirea.db");
         let body: Vec<u8> = (0..64 * 1024).map(|i| (i % 251) as u8).collect();
-        let (url, server) = spawn_file_server(body.clone(), true, 512, Duration::from_millis(15)).await;
+        let (url, server) =
+            spawn_file_server(body.clone(), true, 512, Duration::from_millis(15)).await;
         let manager = DownloadManager::new(db.clone(), None, None, None).expect("manager");
         let target = dir.join("slow.safetensors");
         manager
@@ -1776,7 +1777,11 @@ mod tests {
         let resumed = manager.resume_download("slow").await.expect("resume");
         assert_eq!(resumed.status, "pending");
         let completed = wait_terminal(&manager, "slow").await;
-        assert_eq!(completed.status, "completed", "error: {:?}", completed.error);
+        assert_eq!(
+            completed.status, "completed",
+            "error: {:?}",
+            completed.error
+        );
         assert_eq!(std::fs::read(&target).expect("file"), body);
         server.abort();
         let _ = std::fs::remove_dir_all(&dir);

@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE, USER_AGENT};
+use reqwest::header::{
+    HeaderMap, HeaderValue, ACCEPT, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE, USER_AGENT,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::Emitter;
@@ -161,15 +163,11 @@ pub(crate) fn resolve_civitai_target_path(
         .find(|(kind, _)| *kind == model_type)
         .map(|(_, folder)| *folder)
         .unwrap_or("checkpoints");
-    if model_type == "Checkpoint"
-        && matches!(architecture, "moss_image" | "anima" | "z_image")
-    {
+    if model_type == "Checkpoint" && matches!(architecture, "moss_image" | "anima" | "z_image") {
         folder = "diffusion_models";
     }
-    let use_architecture_folder = matches!(
-        model_type,
-        "Checkpoint" | "LORA" | "TextualInversion"
-    ) && architecture != "unknown";
+    let use_architecture_folder = matches!(model_type, "Checkpoint" | "LORA" | "TextualInversion")
+        && architecture != "unknown";
     let mut target = models_root.join(folder);
     if use_architecture_folder {
         target = target.join(architecture);
@@ -217,10 +215,7 @@ pub(crate) fn architecture_label(architecture: &str) -> &'static str {
     }
 }
 
-pub(crate) fn evaluate_lora_compatibility(
-    lora_arch: &str,
-    base_arch: &str,
-) -> (bool, String) {
+pub(crate) fn evaluate_lora_compatibility(lora_arch: &str, base_arch: &str) -> (bool, String) {
     if lora_arch == "unknown" || base_arch == "unknown" {
         return (
             false,
@@ -233,7 +228,10 @@ pub(crate) fn evaluate_lora_compatibility(
     if (lora_arch == "sdxl" && base_arch == "illustrious")
         || (lora_arch == "illustrious" && base_arch == "sdxl")
     {
-        return (true, "SDXL-family cross-pair; usually applies cleanly.".into());
+        return (
+            true,
+            "SDXL-family cross-pair; usually applies cleanly.".into(),
+        );
     }
     (
         false,
@@ -332,8 +330,7 @@ impl CivitaiDownloadManager {
             let part_bytes = file_len_for_path(&part_path);
             let target_bytes = file_len_for_path(Path::new(&task.target_path));
             if target_bytes > 0
-                && (task.total_bytes == 0
-                    || target_bytes >= task.total_bytes.saturating_sub(4096))
+                && (task.total_bytes == 0 || target_bytes >= task.total_bytes.saturating_sub(4096))
             {
                 task.status = "completed".into();
                 task.downloaded_bytes = target_bytes;
@@ -519,7 +516,10 @@ impl CivitaiDownloadManager {
                 return Ok(existing.task.clone());
             }
         }
-        let existing_created_at = inner.entries.get(&id).map(|entry| entry.task.created_at.clone());
+        let existing_created_at = inner
+            .entries
+            .get(&id)
+            .map(|entry| entry.task.created_at.clone());
         let file_name = sanitize_model_file_name(
             Some(&input.version.file_name),
             &format!("{}-v{}", input.model.name, input.version.id),
@@ -794,9 +794,7 @@ impl CivitaiDownloadManager {
         action: Arc<Mutex<Option<String>>>,
         cancel_requested: Arc<AtomicBool>,
     ) {
-        let result = self
-            .run_transfer(&id, &mut cancel, &cancel_requested)
-            .await;
+        let result = self.run_transfer(&id, &mut cancel, &cancel_requested).await;
         if let Err(message) = result {
             let action_value = action.lock().ok().and_then(|mut guard| guard.take());
             if action_value.as_deref() != Some("shutdown") {
@@ -932,7 +930,9 @@ impl CivitaiDownloadManager {
             ));
         }
         if code == 429 {
-            return Err("Civitai rate limit reached while downloading. Wait a moment and retry.".into());
+            return Err(
+                "Civitai rate limit reached while downloading. Wait a moment and retry.".into(),
+            );
         }
         let already_complete = code == 416
             && initial_task.total_bytes > 0
@@ -958,10 +958,7 @@ impl CivitaiDownloadManager {
                 .map(str::to_string);
             let mut resolved_total = total_bytes;
             if content_range.is_some() {
-                if let Some(total) = content_range
-                    .as_deref()
-                    .and_then(parse_content_range_total)
-                {
+                if let Some(total) = content_range.as_deref().and_then(parse_content_range_total) {
                     resolved_total = total;
                 }
             } else if content_length > 0 {
@@ -1048,13 +1045,14 @@ impl CivitaiDownloadManager {
         }
 
         let final_part_size = file_len_for_path(&part_path);
-        if total_bytes > 0 && final_part_size != total_bytes {
-            if (total_bytes as i64 - final_part_size as i64).abs() > 4096 {
-                let _ = tokio::fs::remove_file(&part_path).await;
-                return Err(format!(
-                    "Incomplete download: received {final_part_size} of {total_bytes} bytes."
-                ));
-            }
+        if total_bytes > 0
+            && final_part_size != total_bytes
+            && (total_bytes as i64 - final_part_size as i64).abs() > 4096
+        {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(format!(
+                "Incomplete download: received {final_part_size} of {total_bytes} bytes."
+            ));
         }
 
         self.update_task(id, true, |task| {
@@ -1064,7 +1062,12 @@ impl CivitaiDownloadManager {
             task.eta_seconds = None;
         });
 
-        if let Some(expected) = request.version.sha256.as_ref().filter(|hash| !hash.is_empty()) {
+        if let Some(expected) = request
+            .version
+            .sha256
+            .as_ref()
+            .filter(|hash| !hash.is_empty())
+        {
             let actual = match sha256_file(&part_path, cancel).await? {
                 Some(hash) => hash,
                 None => return Err("aborted".into()),
@@ -1167,11 +1170,8 @@ impl CivitaiDownloadManager {
         let _ = tokio::fs::write(&local_preview, &bytes).await;
         if let Some(dir) = &self.shared.preview_cache_dir {
             let _ = tokio::fs::create_dir_all(dir).await;
-            let _ = tokio::fs::write(
-                dir.join(format!("civitai-{}{ext}", version.id)),
-                &bytes,
-            )
-            .await;
+            let _ =
+                tokio::fs::write(dir.join(format!("civitai-{}{ext}", version.id)), &bytes).await;
         }
     }
 }
@@ -1255,13 +1255,7 @@ pub(crate) async fn search_civitai_models(
     let local_models = load_models_for_civitai()?;
     let client = build_http_client(Some(Duration::from_secs(30)))?;
     let api_key = resolve_civitai_api_key_for_command();
-    crate::civitai::search_models(
-        &client,
-        &effective,
-        &local_models,
-        api_key.as_deref(),
-    )
-    .await
+    crate::civitai::search_models(&client, &effective, &local_models, api_key.as_deref()).await
 }
 
 #[tauri::command]
@@ -1302,13 +1296,8 @@ pub(crate) async fn start_civitai_download(
     let local_models = load_models_for_civitai()?;
     let client = build_http_client(Some(Duration::from_secs(30)))?;
     let api_key = resolve_civitai_api_key_for_command();
-    let model = get_model_details(
-        &client,
-        parsed.model_id,
-        &local_models,
-        api_key.as_deref(),
-    )
-    .await?;
+    let model =
+        get_model_details(&client, parsed.model_id, &local_models, api_key.as_deref()).await?;
     let version = model
         .versions
         .iter()
@@ -1332,8 +1321,7 @@ pub(crate) async fn start_civitai_download(
         .filter(|value| !value.is_empty() && *value != "unknown")
     {
         if model.model_type == "LORA" {
-            let (compatible, message) =
-                evaluate_lora_compatibility(&version.architecture, target);
+            let (compatible, message) = evaluate_lora_compatibility(&version.architecture, target);
             if !compatible {
                 return Err(format!("Incompatible LoRA: {message}"));
             }
@@ -1493,7 +1481,10 @@ mod tests {
         let version = sample_version(5, "https://example.com/a".into(), None, 10);
         let sidecar = build_civitai_sidecar(1, 5, "Model", &version, None, "2026-01-01T00:00:00Z");
         assert_eq!(sidecar["source"], "civitai");
-        assert_eq!(sidecar["modelUrl"], "https://civitai.com/models/1?modelVersionId=5");
+        assert_eq!(
+            sidecar["modelUrl"],
+            "https://civitai.com/models/1?modelVersionId=5"
+        );
         assert_eq!(sidecar["description"], "");
         assert_eq!(sidecar["trainedWords"], json!(["trigger"]));
         assert!(evaluate_lora_compatibility("sdxl", "illustrious").0);
@@ -1509,7 +1500,10 @@ mod tests {
         );
     }
 
-    async fn spawn_server(body: Vec<u8>, chunk_delay: Duration) -> (String, tokio::task::JoinHandle<()>) {
+    async fn spawn_server(
+        body: Vec<u8>,
+        chunk_delay: Duration,
+    ) -> (String, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
         let handle = tokio::spawn(async move {
@@ -1537,7 +1531,11 @@ mod tests {
                         }
                     }
                     let slice = &body[range_start..];
-                    let status = if partial { "206 Partial Content" } else { "200 OK" };
+                    let status = if partial {
+                        "206 Partial Content"
+                    } else {
+                        "200 OK"
+                    };
                     let header = format!(
                         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
                         slice.len()
@@ -1661,7 +1659,8 @@ mod tests {
             },
         }];
         std::fs::write(&persist, serde_json::to_string_pretty(&persisted).unwrap()).unwrap();
-        let manager = CivitaiDownloadManager::new(Some(persist), None, None, None).expect("manager");
+        let manager =
+            CivitaiDownloadManager::new(Some(persist), None, None, None).expect("manager");
         let retried = manager.retry_download("civitai_9").expect("retried task");
         assert_eq!(retried.status, "queued");
         let _ = manager.cancel_download("civitai_9");
@@ -1709,7 +1708,8 @@ mod tests {
             },
         }];
         std::fs::write(&persist, serde_json::to_string_pretty(&persisted).unwrap()).unwrap();
-        let manager = CivitaiDownloadManager::new(Some(persist), None, None, None).expect("manager");
+        let manager =
+            CivitaiDownloadManager::new(Some(persist), None, None, None).expect("manager");
         let recovered = manager.get_task("civitai_1").expect("recovered");
         assert_eq!(recovered.status, "paused");
         assert_eq!(recovered.downloaded_bytes, 7);
