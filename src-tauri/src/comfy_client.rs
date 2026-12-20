@@ -1,6 +1,7 @@
 use reqwest::{multipart, redirect::Policy, Client, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -162,6 +163,16 @@ impl ComfyApiClient {
             .await?;
         let count = info.as_object().map(|obj| obj.len()).unwrap_or(0);
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
+    pub(crate) async fn list_node_classes(&self) -> Result<HashSet<String>, String> {
+        let info = self
+            .get_json_limited("/object_info", MAX_OBJECT_INFO_BYTES)
+            .await?;
+        Ok(info
+            .as_object()
+            .map(|obj| obj.keys().cloned().collect())
+            .unwrap_or_default())
     }
 
     pub(crate) async fn has_node(&self, node_class: &str) -> bool {

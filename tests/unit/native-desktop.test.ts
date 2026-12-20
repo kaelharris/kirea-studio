@@ -185,6 +185,47 @@ describe("installNativeImageStudioBridge", () => {
     await expect(kirea.listCivitaiDownloads()).resolves.toEqual([]);
     expect(mockedInvoke).toHaveBeenLastCalledWith("list_civitai_downloads");
 
+    mockedInvoke.mockResolvedValueOnce({ items: [], nextCursor: null });
+    await kirea.searchHuggingFaceModels({ query: "wan", limit: 12 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("search_huggingface_models", {
+      query: { query: "wan", limit: 12 },
+    });
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await kirea.getHuggingFaceRepo("Wan-AI/Wan2.1-T2V-1.3B", "v1.0");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("get_huggingface_repo", {
+      repoId: "Wan-AI/Wan2.1-T2V-1.3B",
+      revision: "v1.0",
+    });
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await kirea.checkHuggingFaceCompatibility({
+      repoId: "Wan-AI/Wan2.1-T2V-1.3B",
+      selectedPaths: ["wan2.1_t2v_1.3b.safetensors"],
+    });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("check_huggingface_compatibility", {
+      request: {
+        repoId: "Wan-AI/Wan2.1-T2V-1.3B",
+        selectedPaths: ["wan2.1_t2v_1.3b.safetensors"],
+      },
+    });
+
+    mockedInvoke.mockResolvedValueOnce([]);
+    await kirea.startHuggingFaceDownloads({
+      repoId: "Wan-AI/Wan2.1-T2V-1.3B",
+      files: [
+        { path: "wan2.1_t2v_1.3b.safetensors", category: "checkpoint" },
+      ],
+    });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("start_huggingface_downloads", {
+      request: {
+        repoId: "Wan-AI/Wan2.1-T2V-1.3B",
+        files: [
+          { path: "wan2.1_t2v_1.3b.safetensors", category: "checkpoint" },
+        ],
+      },
+    });
+
     mockedInvoke.mockResolvedValueOnce(2);
     mockedInvoke.mockResolvedValueOnce(3);
     await expect(kirea.clearDownloadHistory()).resolves.toEqual({

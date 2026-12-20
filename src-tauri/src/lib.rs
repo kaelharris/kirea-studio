@@ -19,6 +19,7 @@ mod comfy_client;
 pub mod credential_store;
 mod download_manager;
 mod hardware_stats;
+mod huggingface;
 mod image_export;
 mod library_store;
 mod model_vault;
@@ -885,6 +886,10 @@ pub fn run() {
             civitai_downloads::retry_civitai_download,
             civitai_downloads::cancel_civitai_download,
             civitai_downloads::clear_completed_civitai_downloads,
+            huggingface::search_huggingface_models,
+            huggingface::get_huggingface_repo,
+            huggingface::check_huggingface_compatibility,
+            huggingface::start_huggingface_downloads,
             native_runtime::get_runtime_state,
             native_runtime::discover_runtime,
             native_runtime::test_runtime_connection,

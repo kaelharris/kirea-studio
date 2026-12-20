@@ -101,6 +101,10 @@
     "allow-resume-civitai-download",
     "allow-retry-civitai-download",
     "allow-cancel-civitai-download",
-    "allow-clear-completed-civitai-downloads"
+    "allow-clear-completed-civitai-downloads",
+    "allow-search-huggingface-models",
+    "allow-get-huggingface-repo",
+    "allow-check-huggingface-compatibility",
+    "allow-start-huggingface-downloads"
   ]
 }

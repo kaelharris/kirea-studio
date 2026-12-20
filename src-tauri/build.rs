@@ -95,6 +95,10 @@ fn main() {
             "retry_civitai_download",
             "cancel_civitai_download",
             "clear_completed_civitai_downloads",
+            "search_huggingface_models",
+            "get_huggingface_repo",
+            "check_huggingface_compatibility",
+            "start_huggingface_downloads",
         ]),
     ))
     .expect("failed to build Tauri application metadata");

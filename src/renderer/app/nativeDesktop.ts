@@ -46,7 +46,15 @@ import type {
   CivitaiSearchQuery,
   CivitaiSearchResult,
 } from "../../shared/civitai";
-import type { HuggingFaceConnectionTest } from "../../shared/huggingface";
+import type {
+  HuggingFaceCompatibilityReport,
+  HuggingFaceCompatibilityRequest,
+  HuggingFaceConnectionTest,
+  HuggingFaceRepoDetails,
+  HuggingFaceSearchQuery,
+  HuggingFaceSearchResult,
+  HuggingFaceStartRequest,
+} from "../../shared/huggingface";
 import { DEFAULT_UPDATE_STATE } from "./app-constants";
 import { WORKFLOW_TEMPLATES } from "../../shared/workflow-templates";
 
@@ -207,6 +215,19 @@ export function installNativeImageStudioBridge(): void {
       invoke<{ hasToken: boolean }>("set_huggingface_token", { token }),
     testHuggingFaceConnection: () =>
       invoke<HuggingFaceConnectionTest>("test_huggingface_connection"),
+    searchHuggingFaceModels: (query: HuggingFaceSearchQuery) =>
+      invoke<HuggingFaceSearchResult>("search_huggingface_models", { query }),
+    getHuggingFaceRepo: (repoId: string, revision?: string) =>
+      invoke<HuggingFaceRepoDetails>("get_huggingface_repo", {
+        repoId,
+        revision: revision ?? null,
+      }),
+    checkHuggingFaceCompatibility: (request: HuggingFaceCompatibilityRequest) =>
+      invoke<HuggingFaceCompatibilityReport>("check_huggingface_compatibility", {
+        request,
+      }),
+    startHuggingFaceDownloads: (request: HuggingFaceStartRequest) =>
+      invoke<DownloadTask[]>("start_huggingface_downloads", { request }),
 
     // Workflows & Generation
     listWorkflows: async () => WORKFLOW_TEMPLATES,
