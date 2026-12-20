@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_CHAR_ID_SEQ: AtomicU64 = AtomicU64::new(0);
 
-fn chrono_now() -> String {
+pub(crate) fn chrono_now() -> String {
     time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_else(|_| "1970-01-01T00:00:00Z".into())
@@ -60,7 +60,7 @@ fn normalized_for_compare(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-fn is_inside_any_root(path: &Path, roots: &[PathBuf]) -> bool {
+pub(crate) fn is_inside_any_root(path: &Path, roots: &[PathBuf]) -> bool {
     let candidate = normalized_for_compare(path);
     roots.iter().any(|root| {
         let root_norm = normalized_for_compare(root);
@@ -1252,7 +1252,7 @@ fn generate_caption(
     (deduped.join(", "), identity, clothing, environment)
 }
 
-fn build_dataset_items(character: &Value, filter_approved_only: bool) -> Vec<Value> {
+pub(crate) fn build_dataset_items(character: &Value, filter_approved_only: bool) -> Vec<Value> {
     let outfits: std::collections::HashMap<String, String> = character["outfits"]
         .as_array()
         .map(|arr| {
@@ -1438,7 +1438,7 @@ fn validate_dataset(items: &[Value]) -> Value {
     })
 }
 
-fn export_dataset_to_disk(
+pub(crate) fn export_dataset_to_disk(
     destination_dir: &Path,
     items: &[Value],
     character_name: &str,
@@ -2080,6 +2080,94 @@ pub(crate) fn list_character_training_jobs(character_id: String) -> Result<Vec<V
         .map_err(|e| format!("Could not query training jobs: {e}"))?;
     let rows = stmt
         .query_map(params![character_id], map_training_job_row)
+        .map_err(|e| format!("Could not query training jobs: {e}"))?;
+    let mut jobs = Vec::new();
+    for row in rows {
+        jobs.push(row.map_err(|e| format!("Could not map training job: {e}"))?);
+    }
+    Ok(jobs)
+}
+
+/// Mirror of characters-repo.ts saveTrainingJob (17-column UPSERT; the ON
+/// CONFLICT clause deliberately excludes character_id/base_model_family/
+/// submitted_at).
+pub(crate) fn save_training_job(job: &Value) -> Result<(), String> {
+    let connection = open_vault_db()?;
+    connection
+        .execute(
+            "INSERT INTO character_training_jobs (
+               id, character_id, adapter_id, base_model_family, status,
+               progress_step, progress_max, current_epoch, total_epochs, loss,
+               config_json, error_message, logs_text, output_adapter_path,
+               submitted_at, started_at, completed_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+             ON CONFLICT(id) DO UPDATE SET
+               adapter_id = excluded.adapter_id,
+               status = excluded.status,
+               progress_step = excluded.progress_step,
+               progress_max = excluded.progress_max,
+               current_epoch = excluded.current_epoch,
+               total_epochs = excluded.total_epochs,
+               loss = excluded.loss,
+               config_json = excluded.config_json,
+               error_message = excluded.error_message,
+               logs_text = excluded.logs_text,
+               output_adapter_path = excluded.output_adapter_path,
+               started_at = excluded.started_at,
+               completed_at = excluded.completed_at",
+            params![
+                job["id"].as_str().unwrap_or_default(),
+                job["characterId"].as_str().unwrap_or_default(),
+                job["adapterId"].as_str(),
+                job["baseModelFamily"].as_str().unwrap_or("illustrious"),
+                job["status"].as_str().unwrap_or("QUEUED"),
+                job["progressStep"].as_i64().unwrap_or(0),
+                job["progressMax"].as_i64().unwrap_or(0),
+                job["currentEpoch"].as_i64().unwrap_or(0),
+                job["totalEpochs"].as_i64().unwrap_or(0),
+                job["loss"].as_f64(),
+                match job.get("config") {
+                    Some(v) if !v.is_null() =>
+                        serde_json::to_string(v).unwrap_or_else(|_| "{}".into()),
+                    _ => "{}".into(),
+                },
+                job["errorMessage"].as_str(),
+                job["logsText"].as_str().unwrap_or_default(),
+                job["outputAdapterPath"].as_str(),
+                job["submittedAt"].as_str().unwrap_or_default(),
+                job["startedAt"].as_str(),
+                job["completedAt"].as_str(),
+            ],
+        )
+        .map_err(|e| format!("Could not save training job: {e}"))?;
+    Ok(())
+}
+
+pub(crate) fn get_training_job(
+    connection: &Connection,
+    job_id: &str,
+) -> Result<Option<Value>, String> {
+    let mut stmt = connection
+        .prepare("SELECT * FROM character_training_jobs WHERE id = ?1")
+        .map_err(|e| format!("Could not query training job: {e}"))?;
+    let mut rows = stmt
+        .query_map(params![job_id], map_training_job_row)
+        .map_err(|e| format!("Could not query training job: {e}"))?;
+    match rows.next() {
+        Some(row) => row
+            .map(Some)
+            .map_err(|e| format!("Could not map training job: {e}")),
+        None => Ok(None),
+    }
+}
+
+pub(crate) fn list_all_training_jobs() -> Result<Vec<Value>, String> {
+    let connection = open_vault_db()?;
+    let mut stmt = connection
+        .prepare("SELECT * FROM character_training_jobs ORDER BY submitted_at DESC")
+        .map_err(|e| format!("Could not query training jobs: {e}"))?;
+    let rows = stmt
+        .query_map([], map_training_job_row)
         .map_err(|e| format!("Could not query training jobs: {e}"))?;
     let mut jobs = Vec::new();
     for row in rows {

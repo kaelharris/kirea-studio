@@ -247,5 +247,73 @@ describe("installNativeImageStudioBridge", () => {
     );
     unsubDownload();
     unsubCivitai();
+
+    mockedInvoke.mockResolvedValueOnce({ ready: true });
+    await kirea.preflightCharacterTraining("char-1", { epochs: 8 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("preflight_character_training", {
+      characterId: "char-1",
+      config: { epochs: 8 },
+    });
+    await kirea.preflightCharacterTraining("char-1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("preflight_character_training", {
+      characterId: "char-1",
+      config: null,
+    });
+
+    mockedInvoke.mockResolvedValueOnce({ id: "train_1" });
+    await kirea.startCharacterTraining("char-1", {
+      baseModelFamily: "illustrious",
+      baseCheckpointPath: "models/checkpoint.safetensors",
+      triggerToken: "mira",
+      rank: 16,
+      alpha: 16,
+      learningRate: 0.0001,
+      epochs: 10,
+      batchSize: 1,
+      resolution: 1024,
+    });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("start_character_training", {
+      characterId: "char-1",
+      config: {
+        baseModelFamily: "illustrious",
+        baseCheckpointPath: "models/checkpoint.safetensors",
+        triggerToken: "mira",
+        rank: 16,
+        alpha: 16,
+        learningRate: 0.0001,
+        epochs: 10,
+        batchSize: 1,
+        resolution: 1024,
+      },
+    });
+
+    mockedInvoke.mockResolvedValueOnce(true);
+    await expect(kirea.cancelCharacterTraining("train_1")).resolves.toBe(true);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("cancel_character_training", {
+      jobId: "train_1",
+    });
+
+    const unsubTraining = kirea.onTrainingProgress(() => undefined);
+    kirea.onTrainingLog(() => undefined);
+    kirea.onTrainingCompleted(() => undefined);
+    const unsubTelemetry = kirea.onTrainingTelemetry(() => undefined);
+    expect(vi.mocked(listen)).toHaveBeenCalledWith(
+      "training-progress",
+      expect.any(Function)
+    );
+    expect(vi.mocked(listen)).toHaveBeenCalledWith(
+      "training-log",
+      expect.any(Function)
+    );
+    expect(vi.mocked(listen)).toHaveBeenCalledWith(
+      "training-completed",
+      expect.any(Function)
+    );
+    expect(vi.mocked(listen)).toHaveBeenCalledWith(
+      "training-telemetry",
+      expect.any(Function)
+    );
+    unsubTraining();
+    unsubTelemetry();
   });
 });

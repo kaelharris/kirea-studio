@@ -12,7 +12,9 @@ import type {
   CharacterProfile,
   CharacterProfileInput,
   CharacterReferenceRole,
+  CharacterTrainingConfig,
   CharacterTrainingJob,
+  CharacterTrainingTelemetry,
   CollectionRecord,
   DatasetValidationReport,
   DownloadTask,
@@ -29,6 +31,7 @@ import type {
   PromptRecord,
   RuntimeMode,
   RuntimeState,
+  TrainingPreflightResult,
   ValidationIssue,
 } from "../../shared/types";
 import type {
@@ -366,6 +369,15 @@ export function installNativeImageStudioBridge(): void {
       ),
     listCharacterTrainingJobs: (characterId: string) =>
       invoke<CharacterTrainingJob[]>("list_character_training_jobs", { characterId }),
+    preflightCharacterTraining: (characterId: string, config?: Partial<CharacterTrainingConfig>) =>
+      invoke<TrainingPreflightResult>("preflight_character_training", {
+        characterId,
+        config: config ?? null,
+      }),
+    startCharacterTraining: (characterId: string, config: CharacterTrainingConfig) =>
+      invoke<CharacterTrainingJob>("start_character_training", { characterId, config }),
+    cancelCharacterTraining: (jobId: string) =>
+      invoke<boolean>("cancel_character_training", { jobId }),
 
     // Videos
     listVideos: () => invoke("list_videos"),
@@ -386,6 +398,40 @@ export function installNativeImageStudioBridge(): void {
       subscribeTauriEvent<DownloadTask>("download-updated", cb),
     onCivitaiDownloadProgress: (cb: (task: CivitaiDownloadTask) => void) =>
       subscribeTauriEvent<CivitaiDownloadTask>("civitai-download-progress", cb),
+    onTrainingProgress: (
+      cb: (payload: {
+        jobId: string;
+        step: number;
+        maxSteps: number;
+        epoch?: number;
+        loss?: number | null;
+      }) => void
+    ) =>
+      subscribeTauriEvent<{
+        jobId: string;
+        step: number;
+        maxSteps: number;
+        epoch?: number;
+        loss?: number | null;
+      }>("training-progress", cb),
+    onTrainingLog: (cb: (payload: { jobId: string; line: string }) => void) =>
+      subscribeTauriEvent<{ jobId: string; line: string }>("training-log", cb),
+    onTrainingCompleted: (
+      cb: (payload: {
+        jobId: string;
+        status: string;
+        adapterId?: string | null;
+        error?: string;
+      }) => void
+    ) =>
+      subscribeTauriEvent<{
+        jobId: string;
+        status: string;
+        adapterId?: string | null;
+        error?: string;
+      }>("training-completed", cb),
+    onTrainingTelemetry: (cb: (telemetry: CharacterTrainingTelemetry) => void) =>
+      subscribeTauriEvent<CharacterTrainingTelemetry>("training-telemetry", cb),
   };
 
   // Explicit error reporting for out-of-scope modules (Video, Pixel, Story, Characters, Cloud Downloaders)

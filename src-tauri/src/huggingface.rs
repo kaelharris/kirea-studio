@@ -990,7 +990,7 @@ fn js_round(value: f64) -> f64 {
 /// `digits` decimals with ties away from zero, always emitting `digits`
 /// fraction digits. Integer mantissa scaling avoids the float-multiply drift
 /// (e.g. `2.675 * 100 == 267.5` while `(2.675).toFixed(2) === "2.67"`).
-fn js_to_fixed(value: f64, digits: u32) -> String {
+pub(crate) fn js_to_fixed(value: f64, digits: u32) -> String {
     if !value.is_finite() {
         return if digits == 0 {
             "0".to_string()

@@ -27,6 +27,7 @@ mod native_generation;
 mod native_runtime;
 mod path_safety;
 pub mod settings_store;
+mod training_manager;
 mod video_store;
 mod workflow_graph;
 
@@ -830,8 +831,10 @@ pub fn run() {
         .manage(ApprovedInputFiles::default())
         .manage(native_runtime::RuntimeProcess::default())
         .manage(native_generation::GenerationOrchestrator::default())
+        .manage(training_manager::TrainingManager::new())
         .setup(|app| {
             native_generation::reconcile_startup_interrupted_jobs(&app.handle().clone());
+            training_manager::reconcile_interrupted_training_jobs();
             let handle = app.handle().clone();
             let downloads = download_manager::prepare_downloads_context(&handle)?;
             app.manage(downloads);
@@ -841,6 +844,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                training_manager::dispose_training(window.app_handle());
                 if let Some(process) = window.try_state::<native_runtime::RuntimeProcess>() {
                     native_runtime::stop_owned_runtime(process.inner());
                 }
@@ -952,7 +956,10 @@ pub fn run() {
             character_store::crop_character_reference,
             character_store::validate_character_dataset,
             character_store::export_character_dataset,
-            character_store::list_character_training_jobs
+            character_store::list_character_training_jobs,
+            training_manager::preflight_character_training,
+            training_manager::start_character_training,
+            training_manager::cancel_character_training
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");
