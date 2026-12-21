@@ -3413,6 +3413,7 @@ pub(crate) async fn start_huggingface_downloads(
             ),
             expected_sha256: plan.file.sha256.clone(),
             expected_bytes: (plan.file.size_bytes > 0).then_some(plan.file.size_bytes),
+            extract_to_dir: None,
         };
         match manager.start_download(input).await {
             Ok(task) => tasks.push(task),

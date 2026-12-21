@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { KireaDesktopApi, LibraryFilters } from "../../shared/api";
+import type { KireaDesktopApi, LibraryFilters, RuntimeReleaseInfo } from "../../shared/api";
 import { CURATED_MODEL_CATALOG } from "../../shared/presets";
 import type {
   AppDiagnostics,
@@ -187,6 +187,9 @@ export function installNativeImageStudioBridge(): void {
       invoke<RuntimeState>("start_runtime", { mode: mode ?? null }),
     stopRuntime: () => invoke<RuntimeState>("stop_runtime"),
     getRuntimeLogs: () => invoke<string[]>("get_runtime_logs"),
+    checkRuntimeRelease: () => invoke<RuntimeReleaseInfo>("check_runtime_release"),
+    installManagedRuntime: () =>
+      invoke<{ downloadTaskId: string; release: RuntimeReleaseInfo }>("install_managed_runtime"),
 
     // Models & Recipes
     scanModels: () => invoke<ModelRecord[]>("scan_models"),

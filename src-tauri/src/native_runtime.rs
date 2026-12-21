@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 
 const MAX_RUNTIME_LOG_LINES: usize = 500;
 
@@ -23,7 +23,7 @@ pub(crate) struct RuntimeProcess {
 }
 
 impl RuntimeProcess {
-    fn append_log(&self, line: &str) {
+    pub(crate) fn append_log(&self, line: &str) {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             return;
@@ -361,7 +361,9 @@ fn detect_cli_flag_support(comfy_dir: &Path) -> CliFlagSupport {
     }
 }
 
-fn settings_for_app(app: &tauri::AppHandle) -> Result<crate::settings_store::AppSettings, String> {
+pub(crate) fn settings_for_app(
+    app: &tauri::AppHandle,
+) -> Result<crate::settings_store::AppSettings, String> {
     let (store, defaults, _) = settings_context(app)?;
     store.load(&defaults).map_err(|error| error.to_string())
 }
@@ -399,7 +401,7 @@ fn process_snapshot(process: &RuntimeProcess) -> Result<(Option<u32>, bool), Str
     }
 }
 
-async fn make_runtime_state(
+pub(crate) async fn make_runtime_state(
     app: &tauri::AppHandle,
     process: &RuntimeProcess,
     fetch_node_count: bool,
@@ -413,10 +415,18 @@ async fn make_runtime_state(
 
     let client = runtime_client(&settings)?;
     let stats = client.get_system_stats().await;
-    let (status, stats, last_error) = match stats {
+    let (mut status, stats, mut last_error) = match stats {
         Ok(stats) => ("connected", Some(stats), None),
         Err(error) => ("disconnected", None, Some(error)),
     };
+    // Install-phase overrides mirror the stored Electron state until a command resets it.
+    let install_slot = app
+        .try_state::<crate::runtime_lifecycle::ManagedInstallState>()
+        .and_then(|state| state.snapshot());
+    if let Some(slot) = &install_slot {
+        status = slot.status;
+        last_error = slot.last_error.clone();
+    }
     let node_types_count = if status == "connected" && fetch_node_count {
         client.get_node_types_count().await.unwrap_or(0)
     } else {
@@ -472,6 +482,14 @@ fn emit_runtime_state(app: &tauri::AppHandle, state: &RuntimeState) {
     let _ = app.emit("runtime-changed", state);
 }
 
+// Electron's updateState() from test/start/stop overwrites the install-phase status;
+// Tauri mirrors that by resetting the override slot.
+fn clear_install_slot(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<crate::runtime_lifecycle::ManagedInstallState>() {
+        state.set(None);
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn get_runtime_state(
     app: tauri::AppHandle,
@@ -495,6 +513,7 @@ pub(crate) async fn test_runtime_connection(
     app: tauri::AppHandle,
     process: State<'_, RuntimeProcess>,
 ) -> Result<RuntimeState, String> {
+    clear_install_slot(&app);
     let state = make_runtime_state(&app, process.inner(), true).await?;
     emit_runtime_state(&app, &state);
     Ok(state)
@@ -544,6 +563,7 @@ async fn start_runtime_inner(
     process: &RuntimeProcess,
     override_mode: Option<String>,
 ) -> Result<RuntimeState, String> {
+    clear_install_slot(app);
     let mut settings = settings_for_app(app)?;
     if let Some(mode) = override_mode {
         if mode == "external" || mode == "managed" {
@@ -737,6 +757,7 @@ pub(crate) async fn stop_runtime(
     app: tauri::AppHandle,
     process: State<'_, RuntimeProcess>,
 ) -> Result<RuntimeState, String> {
+    clear_install_slot(&app);
     let owned_child = {
         let mut child = process
             .child

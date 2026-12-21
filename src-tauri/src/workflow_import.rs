@@ -1642,7 +1642,7 @@ fn record_installation(
     ledger_for(settings).upsert(&record);
 }
 
-fn iso_millisecond_string(moment: std::time::SystemTime) -> String {
+pub(crate) fn iso_millisecond_string(moment: std::time::SystemTime) -> String {
     let stamped = time::OffsetDateTime::from(moment);
     let description = match time::format_description::parse_borrowed::<1>(
         "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z",

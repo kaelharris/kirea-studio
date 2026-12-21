@@ -29,6 +29,7 @@ mod path_safety;
 mod pixel_recipe;
 mod pixel_store;
 mod pixelbolt;
+mod runtime_lifecycle;
 pub mod settings_store;
 mod story_planner;
 mod story_store;
@@ -839,6 +840,7 @@ pub fn run() {
         })
         .manage(ApprovedInputFiles::default())
         .manage(native_runtime::RuntimeProcess::default())
+        .manage(runtime_lifecycle::ManagedInstallState::default())
         .manage(native_generation::GenerationOrchestrator::default())
         .manage(training_manager::TrainingManager::new())
         .setup(|app| {
@@ -911,6 +913,8 @@ pub fn run() {
             native_runtime::stop_runtime,
             native_runtime::get_runtime_logs,
             native_runtime::get_samplers_and_schedulers,
+            runtime_lifecycle::check_runtime_release,
+            runtime_lifecycle::install_managed_runtime,
             model_vault::scan_models,
             model_vault::list_models,
             model_vault::update_model_metadata,

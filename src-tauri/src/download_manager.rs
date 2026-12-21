@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -310,6 +311,44 @@ fn file_len(path: &Path) -> u64 {
     std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
 }
 
+// Mirrors the Electron sevenZipBin.path7za lookup: dev checkouts find the binary in
+// node_modules; packaged builds are expected to bundle it next to the app resources.
+pub(crate) fn resolve_7za_path() -> PathBuf {
+    if let Ok(custom) = std::env::var("KireaStudio_7ZA_PATH") {
+        let path = PathBuf::from(custom);
+        if path.is_file() {
+            return path;
+        }
+    }
+    let file_name = if cfg!(windows) { "7za.exe" } else { "7za" };
+    let platform_dir = if cfg!(windows) {
+        "win/x64"
+    } else if cfg!(target_os = "macos") {
+        if std::env::consts::ARCH == "aarch64" {
+            "mac/arm64"
+        } else {
+            "mac/x64"
+        }
+    } else {
+        "linux/x64"
+    };
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir = exe.parent();
+        while let Some(current) = dir {
+            let candidate = current
+                .join("node_modules")
+                .join("7zip-bin")
+                .join(platform_dir)
+                .join(file_name);
+            if candidate.is_file() {
+                return candidate;
+            }
+            dir = current.parent();
+        }
+    }
+    PathBuf::from(file_name)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DownloadTask {
@@ -346,6 +385,8 @@ pub(crate) struct StartDownloadInput {
     pub license_name: Option<String>,
     pub expected_sha256: Option<String>,
     pub expected_bytes: Option<u64>,
+    #[serde(default)]
+    pub extract_to_dir: Option<String>,
 }
 
 pub(crate) type HeaderProvider =
@@ -361,6 +402,7 @@ struct ActiveDownload {
 struct ManagerInner {
     tasks: HashMap<String, DownloadTask>,
     active: HashMap<String, ActiveDownload>,
+    extract_targets: HashMap<String, String>,
     next_generation: u64,
     counter: u64,
 }
@@ -554,6 +596,7 @@ impl DownloadManager {
                 inner: Mutex::new(ManagerInner {
                     tasks: HashMap::new(),
                     active: HashMap::new(),
+                    extract_targets: HashMap::new(),
                     next_generation: 1,
                     counter: 0,
                 }),
@@ -694,7 +737,12 @@ impl DownloadManager {
             .await
             .map_err(|error| format!("Could not create target directory: {error}"))?;
 
-        let required_bytes = (input.expected_bytes.unwrap_or(0) as f64) * 1.05;
+        let required_bytes = (input.expected_bytes.unwrap_or(0) as f64)
+            * if input.extract_to_dir.is_some() {
+                2.6
+            } else {
+                1.05
+            };
         if required_bytes > 0.0 {
             let (drive_root, _) = drive_root_key(&target_dir);
             if let Some(free_bytes) = disk_free_bytes(&target_dir) {
@@ -785,6 +833,16 @@ impl DownloadManager {
                 .unwrap_or(now),
             completed_at: None,
         };
+        if let Some(extract_dir) = input.extract_to_dir {
+            if let Ok(mut inner) = self.shared.inner.lock() {
+                inner.extract_targets.insert(
+                    task.id.clone(),
+                    absolute_target_path(&extract_dir)
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+        }
         self.commit_task(task.clone()).await?;
         self.launch_transfer(task.id.clone());
         Ok(task)
@@ -1094,6 +1152,62 @@ impl DownloadManager {
         tokio::fs::rename(&part_path, &target)
             .await
             .map_err(|error| format!("Could not move downloaded file into place: {error}"))?;
+
+        // Optional runtime archive extraction via the bundled 7za binary (no shell),
+        // mirroring the Electron download manager's 15-minute execFile timeout.
+        let extract_dir = self
+            .shared
+            .inner
+            .lock()
+            .ok()
+            .and_then(|inner| inner.extract_targets.get(&current.id).cloned());
+        if let Some(extract_dir) = extract_dir {
+            current.status = "extracting".into();
+            self.commit_task(current.clone()).await?;
+            tokio::fs::create_dir_all(&extract_dir)
+                .await
+                .map_err(|error| format!("Could not create extraction directory: {error}"))?;
+            let bin_7za = resolve_7za_path();
+            let mut command = tokio::process::Command::new(&bin_7za);
+            command
+                .args([
+                    "x".to_string(),
+                    "-y".to_string(),
+                    format!("-o{extract_dir}"),
+                    target.to_string_lossy().into_owned(),
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .kill_on_drop(true);
+            #[cfg(windows)]
+            command.creation_flags(0x0800_0000);
+            let mut child = command
+                .spawn()
+                .map_err(|error| format!("Could not run 7za for extraction: {error}"))?;
+            let wait = tokio::time::timeout(Duration::from_secs(15 * 60), child.wait()).await;
+            match wait {
+                Err(_elapsed) => {
+                    let _ = child.start_kill();
+                    return Err(format!(
+                        "Command failed: {bin_7za:?} 7za extraction of {} timed out after 15 minutes.",
+                        current.title
+                    ));
+                }
+                Ok(Err(error)) => {
+                    return Err(format!("Could not run 7za for extraction: {error}"));
+                }
+                Ok(Ok(exit)) if !exit.success() => {
+                    return Err(format!(
+                        "Command failed: {bin_7za:?} exited with {}",
+                        exit.code()
+                            .map(|code| code.to_string())
+                            .unwrap_or_else(|| "a signal".into())
+                    ));
+                }
+                Ok(Ok(_)) => {}
+            }
+        }
 
         current.status = "completed".into();
         current.completed_at = Some(chrono_now());
@@ -1466,6 +1580,7 @@ pub(crate) async fn start_model_download(
                 Some(item.sha256.into())
             },
             expected_bytes: Some(item.size_bytes),
+            extract_to_dir: None,
         })
         .await
 }
@@ -1671,6 +1786,7 @@ mod tests {
                 license_name: None,
                 expected_sha256: Some(expected_hash.clone()),
                 expected_bytes: Some(body.len() as u64),
+                extract_to_dir: None,
             })
             .await
             .expect("start");
@@ -1718,6 +1834,7 @@ mod tests {
                 license_name: None,
                 expected_sha256: Some("0".repeat(64)),
                 expected_bytes: None,
+                extract_to_dir: None,
             })
             .await
             .expect("start");
@@ -1755,6 +1872,7 @@ mod tests {
                 license_name: None,
                 expected_sha256: Some(hex_string(&Sha256::digest(&body))),
                 expected_bytes: Some(body.len() as u64),
+                extract_to_dir: None,
             })
             .await
             .expect("start");

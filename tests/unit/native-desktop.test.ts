@@ -717,4 +717,24 @@ describe("installNativeImageStudioBridge", () => {
       request: { modelId: 42, versionId: 7 },
     });
   });
+
+  it("maps the managed runtime lifecycle calls onto the bridged commands", async () => {
+    const mockWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+      writable: true,
+    });
+
+    installNativeImageStudioBridge();
+    const kirea = mockWindow.kirea as typeof window.kirea;
+    const mockedInvoke = vi.mocked(invoke);
+    mockedInvoke.mockResolvedValue(undefined);
+
+    await kirea.checkRuntimeRelease();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("check_runtime_release");
+
+    await kirea.installManagedRuntime();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("install_managed_runtime");
+  });
 });

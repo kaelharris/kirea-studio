@@ -32,6 +32,8 @@
     "allow-stop-runtime",
     "allow-get-runtime-logs",
     "allow-get-samplers-and-schedulers",
+    "allow-check-runtime-release",
+    "allow-install-managed-runtime",
     "allow-scan-models",
     "allow-list-models",
     "allow-update-model-metadata",

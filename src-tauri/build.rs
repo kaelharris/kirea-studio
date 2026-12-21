@@ -25,6 +25,8 @@ fn main() {
             "stop_runtime",
             "get_runtime_logs",
             "get_samplers_and_schedulers",
+            "check_runtime_release",
+            "install_managed_runtime",
             "scan_models",
             "list_models",
             "update_model_metadata",
