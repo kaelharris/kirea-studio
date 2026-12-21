@@ -1211,12 +1211,13 @@ impl UpdateService {
 
     async fn fetch_feed(&self) -> Result<FeedRelease, String> {
         let client = Self::github_client()?;
+        let base = feed_api_base();
         let allow_prerelease =
             self.inner.lock().unwrap().state.channel == UpdateChannel::Prerelease;
         let releases_url = if allow_prerelease {
-            format!("{GITHUB_API}/repos/{OWNER}/{REPO}/releases?per_page=15")
+            format!("{base}/repos/{OWNER}/{REPO}/releases?per_page=15")
         } else {
-            format!("{GITHUB_API}/repos/{OWNER}/{REPO}/releases/latest")
+            format!("{base}/repos/{OWNER}/{REPO}/releases/latest")
         };
         let response = client
             .get(&releases_url)
@@ -1324,7 +1325,13 @@ impl UpdateService {
             );
         };
         let _ = std::fs::create_dir_all(&self.updates_dir);
-        let dest = self.updates_dir.join(&feed.file_name);
+        // Absolute feed urls (harness/localhost seams) keep a path in
+        // file_name; only the trailing component is a legal file name.
+        let dest_name = std::path::Path::new(&feed.file_name)
+            .file_name()
+            .map(|name| name.to_os_string())
+            .unwrap_or_else(|| "kirea-update-installer.exe".into());
+        let dest = self.updates_dir.join(dest_name);
         let client = match Self::github_client() {
             Ok(client) => client,
             Err(error) => return (Vec::new(), false, error),
@@ -1429,6 +1436,32 @@ impl UpdateService {
 
 /// Minimal parser for electron-builder's latest.yml (flat keys + the
 /// three-field `files:` list). Returns version/url/sha512/file name.
+fn feed_api_base() -> String {
+    std::env::var("KIREA_UPDATE_FEED_BASE_URL")
+        .ok()
+        .and_then(|raw| sanitize_feed_base_override(&raw))
+        .unwrap_or_else(|| GITHUB_API.to_string())
+}
+
+/// A KIREA_UPDATE_FEED_BASE_URL override is honored only when it is a bare
+/// http(s) loopback origin (no path, no userinfo): a stray or hostile
+/// environment value can never redirect real updates away from GitHub.
+fn sanitize_feed_base_override(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    let host = url.host_str()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !matches!(host, "127.0.0.1" | "localhost")
+        || !matches!(url.path(), "" | "/")
+        || !url.username().is_empty()
+    {
+        return None;
+    }
+    Some(match url.port() {
+        Some(port) => format!("{}://{}:{}", url.scheme(), host, port),
+        None => format!("{}://{}", url.scheme(), host),
+    })
+}
+
 fn parse_latest_yml(text: &str) -> Option<FeedRelease> {
     let mut version = None;
     let mut path_value = None;
@@ -1468,7 +1501,14 @@ fn parse_latest_yml(text: &str) -> Option<FeedRelease> {
     let download_url = if file_name.starts_with("https://") || file_name.starts_with("http://") {
         file_name.clone()
     } else {
-        format!("https://github.com/{OWNER}/{REPO}/releases/download/{file_name}")
+        // Electron artifact names are URL-safe, but Tauri's default setup
+        // names contain spaces; encode the characters that would break the URL.
+        let encoded = file_name
+            .replace('%', "%25")
+            .replace(' ', "%20")
+            .replace('#', "%23")
+            .replace('?', "%3F");
+        format!("https://github.com/{OWNER}/{REPO}/releases/download/{encoded}")
     };
     Some(FeedRelease {
         version,
@@ -1495,8 +1535,10 @@ fn spawn_installer(path: &Path) -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt;
         let mut command = std::process::Command::new(path);
-        // electron-builder NSIS silent-update flags.
-        command.args(["/UPDATE", "/SILENT"]);
+        // /UPDATE is parsed by both the electron-builder template and the
+        // embedded Tauri 2.13 NSIS template; /S is the NSIS engine's own
+        // silent switch ("/SILENT" is understood by neither).
+        command.args(["/UPDATE", "/S"]);
         command
             .creation_flags(0x0000_0010) // DETACHED_PROCESS
             .stdin(std::process::Stdio::null())
@@ -1899,6 +1941,13 @@ mod tests {
             "https://github.com/kaelharris/kirea-studio/releases/download/Kirea-Studio-Setup-1.2.3-win-x64.exe"
         );
         assert!(parse_latest_yml("version: 1.0\n").is_none());
+        let spaced =
+            parse_latest_yml("version: 1.2\npath: Kirea Studio Preview_1.2_x64-setup.exe\n")
+                .unwrap();
+        assert_eq!(
+            spaced.download_url,
+            "https://github.com/kaelharris/kirea-studio/releases/download/Kirea%20Studio%20Preview_1.2_x64-setup.exe"
+        );
     }
 
     #[test]
@@ -1922,6 +1971,43 @@ mod tests {
         // finally-path resets to up-to-date exactly like the TS adapter.
         assert_eq!(service.check_for_updates(true).await.phase, "up-to-date");
         assert_eq!(service.check_for_updates(true).await.phase, "up-to-date");
+    }
+
+    #[test]
+    fn feed_base_override_rejects_everything_but_loopback_origins() {
+        assert_eq!(
+            sanitize_feed_base_override("http://127.0.0.1:59811").as_deref(),
+            Some("http://127.0.0.1:59811")
+        );
+        assert_eq!(
+            sanitize_feed_base_override("http://localhost:8080/").as_deref(),
+            Some("http://localhost:8080")
+        );
+        assert!(sanitize_feed_base_override("https://api.github.com").is_none());
+        assert!(sanitize_feed_base_override("https://api.github.com.evil.test").is_none());
+        assert!(sanitize_feed_base_override("http://127.0.0.1:80/proxy").is_none());
+        assert!(sanitize_feed_base_override("http://user:pw@127.0.0.1").is_none());
+        assert!(sanitize_feed_base_override("file:///C:/x").is_none());
+        assert!(sanitize_feed_base_override("not a url").is_none());
+    }
+
+    #[test]
+    fn latest_yml_parser_keeps_absolute_asset_urls() {
+        // The harness feed (scripts/verify-update-native.mjs pass D) serves an
+        // absolute loopback path; relative names keep joining GitHub instead.
+        let yml = "version: 1.1.2\nfiles:\n  - url: http://127.0.0.1:59813/Kirea-Studio-Preview_1.1.2_x64-setup.exe\n    sha512: aaa\n    size: 1\npath: http://127.0.0.1:59813/Kirea-Studio-Preview_1.1.2_x64-setup.exe\nsha512: b64value\n";
+        let feed = parse_latest_yml(yml).unwrap();
+        assert_eq!(
+            feed.download_url,
+            "http://127.0.0.1:59813/Kirea-Studio-Preview_1.1.2_x64-setup.exe"
+        );
+        assert_eq!(
+            std::path::Path::new(&feed.file_name)
+                .file_name()
+                .and_then(|n| n.to_str()),
+            Some("Kirea-Studio-Preview_1.1.2_x64-setup.exe")
+        );
+        assert_eq!(feed.sha512_b64.as_deref(), Some("b64value"));
     }
 }
 

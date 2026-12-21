@@ -5,15 +5,27 @@
 // feed-unavailable bucket — the same user-visible text Electron shows today.
 // Pass B relaunches with KIREA_DISABLE_UPDATES=1 to prove the disabled gate.
 // Pass C relaunches with a short startup delay (harness seam) to prove the
-// automatic check timer actually fires. Preference file changes are snapshotted
+// automatic check timer actually fires.
+// Pass D proves the success path against a loopback feed seam
+// (KIREA_UPDATE_FEED_BASE_URL): parse latest.yml → available → download →
+// sha512 verify → downloaded, using the real v1.1.2 test installer, then
+// swaps the feed to a tampered-hash arm to prove the integrity bucket.
+// The installer file (src-tauri/target/release/bundle/nsis/*_1.1.2_*) comes
+// from the second build documented in docs/migration/INSTALLER_PACKAGING.md.
+// Preference file changes are snapshotted
 // before and restored after → zero residue.
 import { spawn, execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { existsSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { buildLatestYml } from "./make-update-feed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio-tauri-preview.exe");
+const NSIS_DIR = path.join(ROOT, "src-tauri", "target", "release", "bundle", "nsis");
+const UPDATES_DIR = path.join(process.env.APPDATA ?? "", "ai-image-studio-desktop", "updates");
 const PORT = 9469;
 const PREFS = path.join(process.env.APPDATA ?? "", "ai-image-studio-desktop", "update-preferences.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -183,6 +195,115 @@ const autoExpr = `(async () => {
   return { timedOut: true };
 })()`;
 
+function findInstaller(version) {
+  if (!existsSync(NSIS_DIR)) return null;
+  const hit = readdirSync(NSIS_DIR).find(
+    (f) => f.endsWith("-setup.exe") && f.includes(`_${version}_`)
+  );
+  return hit ? path.join(NSIS_DIR, hit) : null;
+}
+
+// Loopback stand-in for the GitHub Releases feed: same /repos/... JSON and
+// asset-download shapes fetch_feed consumes, so pass D exercises the real
+// transport code end to end without publishing anything.
+function startFeedServer() {
+  const current = { release: null, yml: "", payload: Buffer.alloc(0), payloadName: "" };
+  const server = createServer((req, res) => {
+    const route = new URL(req.url, "http://127.0.0.1").pathname;
+    if (route === "/repos/kaelharris/kirea-studio/releases/latest") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(current.release));
+      return;
+    }
+    if (route === "/repos/kaelharris/kirea-studio/releases") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify([current.release]));
+      return;
+    }
+    if (route === "/latest.yml") {
+      res.setHeader("content-type", "text/yaml");
+      res.end(current.yml);
+      return;
+    }
+    // pathname arrives percent-decoded; payloadName may contain spaces.
+    if (decodeURIComponent(route) === `/payload/${current.payloadName}`) {
+      res.setHeader("content-type", "application/octet-stream");
+      res.setHeader("content-length", String(current.payload.length));
+      res.end(current.payload);
+      return;
+    }
+    res.statusCode = 404;
+    res.end("not found");
+  });
+  let port = null;
+  const ready = new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      port = server.address().port;
+      resolve();
+    });
+  });
+  const setArm = (arm) => {
+    current.yml = arm.yml;
+    current.payload = arm.bytes;
+    current.payloadName = arm.name;
+    current.release = {
+      tag_name: `v${arm.version}`,
+      name: `v${arm.version}`,
+      body: arm.body,
+      published_at: arm.publishedAt,
+      prerelease: false,
+      draft: false,
+      assets: [{ name: "latest.yml", browser_download_url: `http://127.0.0.1:${port}/latest.yml` }],
+    };
+  };
+  return { server, ready, setArm, getPort: () => port };
+}
+
+const feedStage1Expr = `(async () => {
+  const k = window.kirea;
+  const grab = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { reject: String((e && e.message) || e) }; } };
+  window.__feedEvents = [];
+  window.__feedUnsub = k.onUpdateStateChanged((s) => window.__feedEvents.push(s.phase));
+  const out = { events: [...window.__feedEvents] };
+  out.available = await grab(() => k.checkForUpdates());
+  out.eventsAfterCheck = [...window.__feedEvents];
+  out.downloaded = await grab(() => k.downloadUpdate());
+  out.eventsAfterDownload = [...window.__feedEvents];
+  await k.setUpdateChannel("prerelease");
+  await k.setUpdateChannel("stable");
+  out.eventsAfterReset = [...window.__feedEvents];
+  return out;
+})()`;
+
+const feedStage2Expr = `(async () => {
+  const k = window.kirea;
+  const grab = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { reject: String((e && e.message) || e) }; } };
+  const out = { events: [...window.__feedEvents] };
+  out.badAvailable = await grab(() => k.checkForUpdates());
+  out.badDownload = await grab(() => k.downloadUpdate());
+  out.final = await grab(() => k.getUpdateState());
+  out.eventsFinal = [...window.__feedEvents];
+  window.__feedUnsub();
+  return out;
+})()`;
+
+const tamperedYml = (port) => {
+  const wrong = Buffer.alloc(64).toString("base64");
+  return [
+    "version: 9.9.9",
+    "files:",
+    `  - url: http://127.0.0.1:${port}/payload/kirea-tampered-payload.exe`,
+    `    sha512: ${wrong}`,
+    "    size: 3000000",
+    `path: http://127.0.0.1:${port}/payload/kirea-tampered-payload.exe`,
+    `sha512: ${wrong}`,
+    "releaseDate: '2026-12-20T11:00:00.000Z'",
+    "",
+  ].join("\n");
+};
+
+const distinct = (items) => [...new Set(items)];
+
 async function main() {
   const prePrefs = existsSync(PREFS) ? readFileSync(PREFS, "utf8") : null;
   let passA = null;
@@ -190,6 +311,10 @@ async function main() {
   let passAChild = null;
   let passB = null;
   let passC = null;
+  let passD = null;
+  let passDChild = null;
+  let passDConn = null;
+  let preUpdates = null;
   try {
     console.log("pass A: enabled updater against the real GitHub feed");
     const a = await launchAndConnect({ KIREA_UPDATE_STARTUP_DELAY_MS: "100000000" });
@@ -211,13 +336,81 @@ async function main() {
     const c = await launchAndConnect({ KIREA_UPDATE_STARTUP_DELAY_MS: "1500" });
     passC = await c.conn.evaluate(autoExpr);
     await shutdown(c.child, c.conn);
+
+    console.log("pass D: loopback feed success path + integrity mismatch");
+    const installer = findInstaller("1.1.2");
+    if (!installer) {
+      throw new Error(
+        "missing *_1.1.2_*-setup.exe under src-tauri/target/release/bundle/nsis — build the v1.1.2 test installer first (docs/migration/INSTALLER_PACKAGING.md)"
+      );
+    }
+    preUpdates = existsSync(UPDATES_DIR) ? new Set(readdirSync(UPDATES_DIR)) : new Set();
+    const feed = startFeedServer();
+    await feed.ready;
+    feed.setArm({
+      version: "1.1.2",
+      body: "## Kirea Preview 1.1.2\r\n\r\n- loopback feed proves the updater success path",
+      publishedAt: "2026-12-20T10:00:00Z",
+      yml: buildLatestYml({
+        filePath: installer,
+        version: "1.1.2",
+        baseUrl: `http://127.0.0.1:${feed.getPort()}/payload`,
+      }),
+      bytes: readFileSync(installer),
+      name: path.basename(installer),
+    });
+    try {
+      const d = await launchAndConnect({
+        KIREA_UPDATE_FEED_BASE_URL: `http://127.0.0.1:${feed.getPort()}`,
+        KIREA_UPDATE_STARTUP_DELAY_MS: "100000000",
+      });
+      passDChild = d.child;
+      passDConn = d.conn;
+      passD = { stage1: await d.conn.evaluate(feedStage1Expr) };
+      // The absolute feed path keeps its percent-encoding; the dest file is
+      // named from that trailing component (the app verified sha512 by
+      // reaching `downloaded` — a mismatch deletes and errors).
+      const cached = path.join(UPDATES_DIR, path.basename(installer).replace(/ /g, "%20"));
+      passD.cachedExists = existsSync(cached);
+      passD.cachedMatches =
+        passD.cachedExists &&
+        createHash("sha512").update(readFileSync(cached)).digest("base64") ===
+          createHash("sha512").update(readFileSync(installer)).digest("base64");
+      feed.setArm({
+        version: "9.9.9",
+        body: "tampered payload arm",
+        publishedAt: "2026-12-20T11:00:00Z",
+        yml: tamperedYml(feed.getPort()),
+        bytes: Buffer.alloc(3_000_000, 7),
+        name: "kirea-tampered-payload.exe",
+      });
+      passD.installerName = path.basename(installer);
+      passD.stage2 = await d.conn.evaluate(feedStage2Expr);
+      passD.tamperedAbsent = !existsSync(path.join(UPDATES_DIR, "kirea-tampered-payload.exe"));
+      await shutdown(d.child, d.conn);
+      passDChild = null;
+      passDConn = null;
+    } finally {
+      feed.server.close();
+    }
   } finally {
     if (passAConn) await shutdown(passAChild, passAConn);
+    if (passDConn) await shutdown(passDChild, passDConn);
     // Restore the preference file to its exact pre-run state (zero residue).
     if (prePrefs === null) {
       if (existsSync(PREFS)) rmSync(PREFS, { force: true });
     } else {
       writeFileSync(PREFS, prePrefs);
+    }
+    // Remove only files this pass added to the shared updates cache.
+    if (preUpdates && existsSync(UPDATES_DIR)) {
+      for (const name of readdirSync(UPDATES_DIR)) {
+        if (!preUpdates.has(name)) {
+          try {
+            unlinkSync(path.join(UPDATES_DIR, name));
+          } catch {}
+        }
+      }
     }
   }
 
@@ -229,6 +422,10 @@ async function main() {
   console.log(JSON.stringify(passB, null, 2));
   console.log("=== pass C ===");
   console.log(JSON.stringify(passC, null, 2));
+  console.log("=== pass D stage 1 ===");
+  console.log(JSON.stringify(passD?.stage1, null, 2));
+  console.log("=== pass D stage 2 ===");
+  console.log(JSON.stringify(passD?.stage2, null, 2));
 
   const surface = passA?.surface ?? {};
   expect("all eight update channels bridged as functions",
@@ -309,6 +506,67 @@ async function main() {
   expect("automatic check fires from the startup timer",
     !passC?.timedOut && ["checking", "error", "up-to-date", "available"].includes(passC?.phase),
     passC);
+
+  const d1 = passD?.stage1 ?? {};
+  const d2 = passD?.stage2 ?? {};
+  expect("loopback feed check settles available with feed metadata",
+    d1.available?.ok === true &&
+      d1.available.value.phase === "available" &&
+      d1.available.value.availableVersion === "1.1.2" &&
+      d1.available.value.error === null &&
+      typeof d1.available.value.releaseNotes === "string" &&
+      d1.available.value.releaseNotes.includes("loopback feed proves the updater success path") &&
+      d1.available.value.releaseDate === "2026-12-20T10:00:00.000Z",
+    d1.available);
+  expect("available check emits checking, checking, available",
+    JSON.stringify(d1.eventsAfterCheck) === JSON.stringify(["checking", "checking", "available"]),
+    d1.eventsAfterCheck);
+  expect("download settles downloaded with 100 percent progress",
+    d1.downloaded?.ok === true &&
+      d1.downloaded.value.phase === "downloaded" &&
+      d1.downloaded.value.availableVersion === "1.1.2" &&
+      d1.downloaded.value.progress?.percent === 100,
+    d1.downloaded);
+  expect("download stream passes through downloading then downloaded",
+    JSON.stringify(distinct((d1.eventsAfterDownload ?? []).slice((d1.eventsAfterCheck ?? []).length))) ===
+      JSON.stringify(["downloading", "downloaded"]),
+    d1.eventsAfterDownload);
+  expect("channel flips reset a downloaded state back to idle",
+    JSON.stringify((d1.eventsAfterReset ?? []).slice(-2)) === JSON.stringify(["idle", "idle"]) &&
+      d1.eventsAfterReset?.at(-3) === "downloaded",
+    d1.eventsAfterReset);
+  expect("real installer bytes were cached with a matching sha512",
+    passD?.cachedExists === true && passD?.cachedMatches === true,
+    { cachedExists: passD?.cachedExists, cachedMatches: passD?.cachedMatches });
+
+  expect("re-check after reset sees the tampered arm as available",
+    d2.badAvailable?.ok === true &&
+      d2.badAvailable.value.phase === "available" &&
+      d2.badAvailable.value.availableVersion === "9.9.9",
+    d2.badAvailable);
+  expect("tampered download lands in the integrity bucket",
+    d2.badDownload?.ok === true &&
+      d2.badDownload.value.phase === "error" &&
+      d2.badDownload.value.error ===
+        "The downloaded update failed its integrity check and was discarded." &&
+      d2.badDownload.value.progress === null,
+    d2.badDownload);
+  expect("integrity-failed payload is discarded from disk",
+    d2.tamperedAbsent !== false && passD?.tamperedAbsent === true,
+    passD?.tamperedAbsent);
+  const d2events = distinct((d2.eventsFinal ?? []).slice((d1.eventsAfterReset ?? []).length));
+  expect("tampered stream ends checking → available → downloading → error",
+    JSON.stringify(d2events) ===
+      JSON.stringify(["checking", "available", "downloading", "error"]),
+    d2events);
+
+  const updatesResidue =
+    preUpdates && existsSync(UPDATES_DIR)
+      ? readdirSync(UPDATES_DIR).filter((name) => !preUpdates.has(name))
+      : [];
+  expect("updates cache restored to pre-run listing (zero residue)",
+    updatesResidue.length === 0,
+    updatesResidue);
 
   console.log("=== assertions ===");
   for (const c of checks) {
