@@ -31,6 +31,15 @@ import type {
   PromptRecord,
   RuntimeMode,
   RuntimeState,
+  Story,
+  StoryCanvas,
+  StoryCanvasInput,
+  StoryCanvasItemInput,
+  StoryExportRecord,
+  StoryInput,
+  StorySceneCastInput,
+  StorySceneInput,
+  StoryScenePlan,
   TrainingPreflightResult,
   ValidationIssue,
 } from "../../shared/types";
@@ -378,6 +387,49 @@ export function installNativeImageStudioBridge(): void {
       invoke<CharacterTrainingJob>("start_character_training", { characterId, config }),
     cancelCharacterTraining: (jobId: string) =>
       invoke<boolean>("cancel_character_training", { jobId }),
+
+    // Stories & Story Canvas (PNG/PDF canvas export stays Electron-only)
+    listStories: () => invoke<Story[]>("list_stories"),
+    getStory: (id: string) => invoke<Story | null>("get_story", { id }),
+    saveStory: (input: StoryInput) => invoke<Story>("save_story", { input }),
+    deleteStory: (id: string) => invoke<boolean>("delete_story", { id }),
+    saveStoryScene: (input: StorySceneInput) =>
+      invoke<Story>("save_story_scene", { input }),
+    deleteStoryScene: (storyId: string, sceneId: string) =>
+      invoke<Story | null>("delete_story_scene", { storyId, sceneId }),
+    reorderStoryScenes: (storyId: string, sceneIds: string[]) =>
+      invoke<Story | null>("reorder_story_scenes", { storyId, sceneIds }),
+    setStorySceneCast: (
+      storyId: string,
+      sceneId: string,
+      cast: StorySceneCastInput[]
+    ) => invoke<Story | null>("set_story_scene_cast", { storyId, sceneId, cast }),
+    selectStorySceneImage: (
+      storyId: string,
+      sceneId: string,
+      imageId: string | null
+    ) => invoke<Story | null>("select_story_scene_image", { storyId, sceneId, imageId }),
+    planStoryScene: (storyId: string, sceneId: string) =>
+      invoke<StoryScenePlan>("plan_story_scene", { storyId, sceneId }),
+    generateStoryScene: (storyId: string, sceneId: string) =>
+      invoke<GenerationJob[]>("generate_story_scene", { storyId, sceneId }),
+    generateStory: (storyId: string) => invoke<GenerationJob[]>("generate_story", { storyId }),
+    listCanvases: (storyId?: string) =>
+      invoke<StoryCanvas[]>("list_canvases", { storyId: storyId ?? null }),
+    saveCanvas: (input: StoryCanvasInput) => invoke<StoryCanvas>("save_canvas", { input }),
+    deleteCanvas: (id: string) => invoke<boolean>("delete_canvas", { id }),
+    saveCanvasItem: (input: StoryCanvasItemInput) =>
+      invoke<StoryCanvas>("save_canvas_item", { input }),
+    deleteCanvasItem: (canvasId: string, itemId: string) =>
+      invoke<StoryCanvas | null>("delete_canvas_item", { canvasId, itemId }),
+    reorderCanvasItems: (canvasId: string, itemIds: string[]) =>
+      invoke<StoryCanvas | null>("reorder_canvas_items", { canvasId, itemIds }),
+    syncCanvas: (canvasId: string) =>
+      invoke<StoryCanvas | null>("sync_canvas", { canvasId }),
+    listStoryExports: (storyId?: string) =>
+      invoke<StoryExportRecord[]>("list_story_exports", { storyId: storyId ?? null }),
+    openCanvasExportFolder: (storyId: string) =>
+      invoke<string>("open_canvas_export_folder", { storyId }),
 
     // Videos
     listVideos: () => invoke("list_videos"),

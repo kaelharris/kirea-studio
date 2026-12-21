@@ -27,6 +27,8 @@ mod native_generation;
 mod native_runtime;
 mod path_safety;
 pub mod settings_store;
+mod story_planner;
+mod story_store;
 mod training_manager;
 mod video_store;
 mod workflow_graph;
@@ -959,7 +961,28 @@ pub fn run() {
             character_store::list_character_training_jobs,
             training_manager::preflight_character_training,
             training_manager::start_character_training,
-            training_manager::cancel_character_training
+            training_manager::cancel_character_training,
+            story_store::list_stories,
+            story_store::get_story,
+            story_store::save_story,
+            story_store::delete_story,
+            story_store::save_story_scene,
+            story_store::delete_story_scene,
+            story_store::reorder_story_scenes,
+            story_store::set_story_scene_cast,
+            story_store::select_story_scene_image,
+            story_store::list_canvases,
+            story_store::save_canvas,
+            story_store::delete_canvas,
+            story_store::save_canvas_item,
+            story_store::delete_canvas_item,
+            story_store::reorder_canvas_items,
+            story_store::sync_canvas,
+            story_store::list_story_exports,
+            story_store::open_canvas_export_folder,
+            story_planner::plan_story_scene,
+            story_planner::generate_story_scene,
+            story_planner::generate_story
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");

@@ -356,6 +356,7 @@ fn upsert_job_in_db(connection: &Connection, job: &Value) -> Result<(), String> 
             ],
         )
         .map_err(|error| format!("Could not persist generation job: {error}"))?;
+    crate::story_store::sync_story_scene_from_job(connection, job);
     Ok(())
 }
 
@@ -706,6 +707,36 @@ fn record_completed_generation_tx(
             }
         }
     }
+
+    // Port of the story-scene tail of `recordCompletedGeneration` in
+    // generations-repo.ts: auto-select the first image for the scene and bump
+    // draft stories; the status flip itself goes through sync_story_scene_from_job.
+    let scene_id = job["storySceneId"]
+        .as_str()
+        .or_else(|| job["settings"]["storySceneId"].as_str());
+    let story_id = job["storyId"]
+        .as_str()
+        .or_else(|| job["settings"]["storyId"].as_str());
+    if let (Some(scene_id), Some(first_image_id)) = (scene_id, inserted_ids.first()) {
+        let now = chrono_now();
+        tx.execute(
+            "UPDATE story_scenes
+             SET selected_image_id = COALESCE(selected_image_id, ?1), updated_at = ?2
+             WHERE id = ?3",
+            params![first_image_id, now, scene_id],
+        )
+        .map_err(|error| format!("Could not sync story scene image: {error}"))?;
+        if let Some(story_id) = story_id {
+            let _ = tx.execute(
+                "UPDATE stories
+                 SET status = CASE WHEN status = 'draft' THEN 'in_progress' ELSE status END,
+                     updated_at = ?1
+                 WHERE id = ?2",
+                params![now, story_id],
+            );
+        }
+    }
+    crate::story_store::sync_story_scene_from_job(&tx, job);
 
     tx.commit()
         .map_err(|error| format!("Could not commit generation DB transaction: {error}"))?;
@@ -1820,6 +1851,15 @@ pub(crate) fn submit_job(
     process: State<'_, RuntimeProcess>,
     request: Value,
 ) -> Result<Vec<Value>, String> {
+    submit_job_impl(&app, &orchestrator, process.inner(), request)
+}
+
+pub(crate) fn submit_job_impl(
+    app: &tauri::AppHandle,
+    orchestrator: &GenerationOrchestrator,
+    process: &RuntimeProcess,
+    request: Value,
+) -> Result<Vec<Value>, String> {
     let mode = request
         .get("mode")
         .and_then(Value::as_str)
@@ -1859,7 +1899,7 @@ pub(crate) fn submit_job(
         req_seed.max(0)
     };
 
-    let sender = orchestrator.ensure_sender(&app, process.inner().clone());
+    let sender = orchestrator.ensure_sender(app, process.clone());
     let mut created = Vec::with_capacity(batch_total as usize);
 
     for idx in 0..batch_total {

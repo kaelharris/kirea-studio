@@ -108,6 +108,27 @@
     "allow-search-huggingface-models",
     "allow-get-huggingface-repo",
     "allow-check-huggingface-compatibility",
-    "allow-start-huggingface-downloads"
+    "allow-start-huggingface-downloads",
+    "allow-list-stories",
+    "allow-get-story",
+    "allow-save-story",
+    "allow-delete-story",
+    "allow-save-story-scene",
+    "allow-delete-story-scene",
+    "allow-reorder-story-scenes",
+    "allow-set-story-scene-cast",
+    "allow-select-story-scene-image",
+    "allow-list-canvases",
+    "allow-save-canvas",
+    "allow-delete-canvas",
+    "allow-save-canvas-item",
+    "allow-delete-canvas-item",
+    "allow-reorder-canvas-items",
+    "allow-sync-canvas",
+    "allow-list-story-exports",
+    "allow-open-canvas-export-folder",
+    "allow-plan-story-scene",
+    "allow-generate-story-scene",
+    "allow-generate-story"
   ]
 }

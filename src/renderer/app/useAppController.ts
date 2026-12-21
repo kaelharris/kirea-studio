@@ -238,7 +238,6 @@ export function useAppController() {
     };
 
     const loadInitial = async (): Promise<void> => {
-      const nativeTauri = isTauri();
       try {
         const [
           loadedSettings,
@@ -273,8 +272,8 @@ export function useAppController() {
           window.kirea.listPrompts(),
           window.kirea.listLoraRecipes(),
           window.kirea.listCharacters(),
-          nativeTauri ? Promise.resolve([]) : window.kirea.listStories(),
-          nativeTauri ? Promise.resolve([]) : window.kirea.listCanvases(),
+          window.kirea.listStories(),
+          window.kirea.listCanvases(),
           window.kirea.getUpdateState(),
         ]);
 
@@ -355,7 +354,7 @@ export function useAppController() {
         }
         return [updatedJob, ...prev];
       });
-      if (!isTauri() && updatedJob.storyId) {
+      if (updatedJob.storyId) {
         void Promise.all([
           window.kirea.listStories(),
           window.kirea.listCanvases(),
@@ -387,7 +386,7 @@ export function useAppController() {
       void window.kirea.listPrompts().then(setPrompts);
       void window.kirea.listCollections().then(setCollections);
       void window.kirea.getHardwareStats().then(setHardware);
-      if (!isTauri() && img.storyId) {
+      if (img.storyId) {
         void Promise.all([
           window.kirea.listStories(),
           window.kirea.listCanvases(),

@@ -118,3 +118,24 @@ Verification at this checkpoint (all green): `cargo test --lib` 94 passed (9 new
 - Fixture residue in the shared profile: one "Kirea Training Probe" character with a `trained` adapter and COMPLETED/CANCELLED/FAILED job rows (UI-clearable).
 
 **Next milestone**: Stories/Canvas parity assessment, then Pixel Studio and workflow import per the plan sequence; vision tagging remains Electron-only.
+
+## Checkpoint 2026-12-21 — Stories/Canvas port
+
+`story_store.rs` + `story_planner.rs` now run Stories and Story Canvas natively in Tauri against the shared profile DB, mirroring the untouched Electron chain (`stories-repo.ts`, `shared/story-utils.ts` planner, IPC handlers):
+
+- **24 bridged methods**: story/scene save-delete-reorder, scene cast + image selection, canvas/panel CRUD + overlays, `sync_canvas` reconciliation, story-export listing and export-folder open, plus the three planner commands `plan_story_scene` / `generate_story_scene` / `generate_story`. Story Studio UI is ungated; Tauri job/image events now refresh stories + canvases because the Rust job DTO carries `storyId`/`storySceneId`.
+- **Planner parity**: cast precedence (scene > story > default), checkpoint/recipe nullish chains scene→story→lead, architecture branches, dimension tables + snapping/refit, seed/denoise/batch clamps, and the exact user-visible strings — blocking "No checkpoint selected. Set a scene, story, or character checkpoint before generating.", "{Label} checkpoints are not supported by the stock workflows yet.", the three reference-issue texts, and the LoRA-skip text. Validation texts (ids, enums, unknown keys, ranges, hex background, slug/transliteration) reproduce the Electron zod messages.
+- **Scene→job sync**: `upsert_job_in_db` runs `sync_story_scene_from_job` on every persisted transition, and `record_completed_generation_tx` additionally ports Electron's completion tail (auto-select first image via `COALESCE(selected_image_id, ?)`, draft→in_progress story bump) inside the same transaction — this gap was caught by the live harness and fixed.
+
+Verification (all green): `cargo test --lib` 129 passed (35 new story/planner tests), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, renderer `tsc --noEmit`, Vitest 74 files / 719 passed / 11 skipped (new bridge test asserts all 24 command payloads and both export rejections), `vite build`, Tauri release build, and a live CDP pass (`scripts/verify-stories-native.mjs --live-generate`) in the release exe on the shared real profile: exact reject strings for empty/oversize/unknown-key/enum/hex/seed inputs; a three-scene fixture exercised reorder, cast, plan chains (steps/batch/dimension/seed results matched expectations, ipadapter-skip issue text verbatim), canvas item reorder + sync; an uncheckpointed story produced the exact blocking message and rejected generation; a real 4-step txt2img scene job ran through COMPLETED with the scene flipping to `completed` + first image auto-selected, canvas sync binding the image, and story/canvas fixture teardown leaving zero residue.
+
+### Remaining verification limitations (Stories/Canvas)
+
+- **Canvas PNG/PDF export deferred**: `exportCanvasPng`/`exportCanvasPdf` remain Electron-only (hidden render-window capture); the bridge Proxy rejects them with the explicit parity-scope message, and canvas export records stay read-only on Tauri.
+- **Model listing source**: the planner reads installed checkpoints from the DB (`model_vault`) rather than Electron's in-memory `getCachedModels()` snapshot; results matched live, but a vault-scan racing a plan could momentarily differ in which rows are visible.
+- **Message-shape approximations**: where Electron relied on generic zod aggregate phrasing the Rust texts reproduce the visible sentence but not byte-level JSON shape; garbage-typed JSON fields are treated as nullish (Electron throws at parse); `toFixed(2)`-style rounding is approximated for denoise display values.
+- **Live breadth**: one txt2img scene job was run end-to-end; img2img reference activation, recipe LoRA stacks, batch >1, and multi-scene `generate_story` fan-out were verified at unit level only. `open_canvas_export_folder` was probed for error shape but not for a real Explorer launch during the harness run.
+- **Smoke residue**: the live runs left one generated image (and its COMPLETED job row) in the shared library from the fixture scene; the fixture story/canvas themselves were deleted.
+- BTreeMap key order in re-serialized settings JSON can differ from Electron insertion order (values equivalent).
+
+**Next milestone**: Pixel Studio port, then workflow import, managed runtime lifecycle, and the installer/updater transition.

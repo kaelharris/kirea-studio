@@ -459,45 +459,35 @@ export const App: React.FC = () => {
           )}
 
           {activePage === "stories" && (
-            isTauri() ? (
-              <div className="mx-auto max-w-xl my-12 rounded-2xl border border-border bg-surface p-8 text-center space-y-4">
-                <h2 className="text-lg font-bold text-fg">Story Studio</h2>
-                <p className="text-sm text-fg-muted">
-                  Story Studio and storyboard canvas workflows are outside the current Tauri Image Studio milestone.
-                </p>
-                <Button onClick={() => setActivePage("create")}>Return to Create Studio</Button>
-              </div>
-            ) : (
-              <StoryStudioPage
-                stories={stories}
-                canvases={canvases}
-                characters={characters}
-                models={models}
-                recipes={recipes}
-                images={images}
-                jobs={jobs}
-                settings={settings}
-                onSaveStory={handleSaveStory}
-                onDeleteStory={handleDeleteStory}
-                onSaveScene={handleSaveStoryScene}
-                onDeleteScene={handleDeleteStoryScene}
-                onReorderScenes={handleReorderStoryScenes}
-                onSelectSceneImage={handleSelectStorySceneImage}
-                onGenerateScene={handleGenerateStoryScene}
-                onGenerateStory={handleGenerateStory}
-                onSaveCanvas={handleSaveCanvas}
-                onDeleteCanvas={handleDeleteCanvas}
-                onSaveCanvasItem={handleSaveCanvasItem}
-                onDeleteCanvasItem={handleDeleteCanvasItem}
-                onReorderCanvasItems={handleReorderCanvasItems}
-                onSyncCanvas={handleSyncCanvas}
-                onExportCanvasPng={handleExportCanvasPng}
-                onExportCanvasPdf={handleExportCanvasPdf}
-                onOpenCanvasExportFolder={handleOpenCanvasExportFolder}
-                onInspectImage={openImageInspector}
-                onToast={pushToast}
-              />
-            )
+            <StoryStudioPage
+              stories={stories}
+              canvases={canvases}
+              characters={characters}
+              models={models}
+              recipes={recipes}
+              images={images}
+              jobs={jobs}
+              settings={settings}
+              onSaveStory={handleSaveStory}
+              onDeleteStory={handleDeleteStory}
+              onSaveScene={handleSaveStoryScene}
+              onDeleteScene={handleDeleteStoryScene}
+              onReorderScenes={handleReorderStoryScenes}
+              onSelectSceneImage={handleSelectStorySceneImage}
+              onGenerateScene={handleGenerateStoryScene}
+              onGenerateStory={handleGenerateStory}
+              onSaveCanvas={handleSaveCanvas}
+              onDeleteCanvas={handleDeleteCanvas}
+              onSaveCanvasItem={handleSaveCanvasItem}
+              onDeleteCanvasItem={handleDeleteCanvasItem}
+              onReorderCanvasItems={handleReorderCanvasItems}
+              onSyncCanvas={handleSyncCanvas}
+              onExportCanvasPng={handleExportCanvasPng}
+              onExportCanvasPdf={handleExportCanvasPdf}
+              onOpenCanvasExportFolder={handleOpenCanvasExportFolder}
+              onInspectImage={openImageInspector}
+              onToast={pushToast}
+            />
           )}
 
           {activePage === "pixel" && (

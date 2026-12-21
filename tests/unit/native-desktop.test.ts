@@ -69,7 +69,8 @@ describe("installNativeImageStudioBridge", () => {
     const catalog = await kirea.getCuratedCatalog();
     expect(catalog.length).toBeGreaterThan(0);
 
-    // Characters and Video are now bridged; Stories remain out of scope until ported.
+    // Characters, Video, and Stories are bridged; canvas PNG/PDF export remains
+    // Electron-only until the export milestone.
     const mockedListCharacters = vi.mocked(invoke);
     mockedListCharacters.mockResolvedValueOnce([]);
     await expect(kirea.listCharacters()).resolves.toEqual([]);
@@ -79,7 +80,137 @@ describe("installNativeImageStudioBridge", () => {
     await expect(kirea.listVideos()).resolves.toEqual([]);
     expect(mockedInvoke).toHaveBeenCalledWith("list_videos");
 
-    await expect(kirea.listStories()).rejects.toThrow(
+    mockedInvoke.mockResolvedValueOnce([]);
+    await expect(kirea.listStories()).resolves.toEqual([]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_stories");
+
+    await expect(kirea.exportCanvasPng("canvas-1")).rejects.toThrow(
+      "outside the current Tauri Image Studio parity scope"
+    );
+  });
+
+  it("bridges story, scene planning, and canvas commands to Tauri", async () => {
+    const mockWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+      writable: true,
+    });
+
+    installNativeImageStudioBridge();
+    const kirea = mockWindow.kirea as typeof window.kirea;
+    const mockedInvoke = vi.mocked(invoke);
+    mockedInvoke.mockResolvedValue(undefined);
+
+    await kirea.getStory("st1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("get_story", { id: "st1" });
+
+    await kirea.saveStory({ title: "T" });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("save_story", {
+      input: { title: "T" },
+    });
+
+    await kirea.deleteStory("st1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_story", { id: "st1" });
+
+    await kirea.saveStoryScene({ storyId: "st1", prompt: "p" });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("save_story_scene", {
+      input: { storyId: "st1", prompt: "p" },
+    });
+
+    await kirea.deleteStoryScene("st1", "sc1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_story_scene", {
+      storyId: "st1",
+      sceneId: "sc1",
+    });
+
+    await kirea.reorderStoryScenes("st1", ["a", "b"]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("reorder_story_scenes", {
+      storyId: "st1",
+      sceneIds: ["a", "b"],
+    });
+
+    await kirea.setStorySceneCast("st1", "sc1", [{ characterId: "c1" }]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("set_story_scene_cast", {
+      storyId: "st1",
+      sceneId: "sc1",
+      cast: [{ characterId: "c1" }],
+    });
+
+    await kirea.selectStorySceneImage("st1", "sc1", null);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("select_story_scene_image", {
+      storyId: "st1",
+      sceneId: "sc1",
+      imageId: null,
+    });
+
+    await kirea.planStoryScene("st1", "sc1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("plan_story_scene", {
+      storyId: "st1",
+      sceneId: "sc1",
+    });
+
+    await kirea.generateStoryScene("st1", "sc1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("generate_story_scene", {
+      storyId: "st1",
+      sceneId: "sc1",
+    });
+
+    await kirea.generateStory("st1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("generate_story", {
+      storyId: "st1",
+    });
+
+    await kirea.listCanvases();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_canvases", {
+      storyId: null,
+    });
+    await kirea.listCanvases("st1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_canvases", {
+      storyId: "st1",
+    });
+
+    await kirea.saveCanvas({ storyId: "st1", name: "Board" });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("save_canvas", {
+      input: { storyId: "st1", name: "Board" },
+    });
+
+    await kirea.deleteCanvas("cv1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_canvas", { id: "cv1" });
+
+    await kirea.saveCanvasItem({ canvasId: "cv1", imageId: "img1" });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("save_canvas_item", {
+      input: { canvasId: "cv1", imageId: "img1" },
+    });
+
+    await kirea.deleteCanvasItem("cv1", "it1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_canvas_item", {
+      canvasId: "cv1",
+      itemId: "it1",
+    });
+
+    await kirea.reorderCanvasItems("cv1", ["a"]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("reorder_canvas_items", {
+      canvasId: "cv1",
+      itemIds: ["a"],
+    });
+
+    await kirea.syncCanvas("cv1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("sync_canvas", {
+      canvasId: "cv1",
+    });
+
+    await kirea.listStoryExports();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_story_exports", {
+      storyId: null,
+    });
+
+    await kirea.openCanvasExportFolder("st1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("open_canvas_export_folder", {
+      storyId: "st1",
+    });
+
+    await expect(kirea.exportCanvasPdf("cv1")).rejects.toThrow(
       "outside the current Tauri Image Studio parity scope"
     );
   });
