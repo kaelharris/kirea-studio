@@ -1,5 +1,4 @@
 import React from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import { Cpu, Play, Wand2 } from "lucide-react";
 import { Toaster } from "sonner";
 import {
@@ -491,22 +490,12 @@ export const App: React.FC = () => {
           )}
 
           {activePage === "pixel" && (
-            isTauri() ? (
-              <div className="mx-auto max-w-xl my-12 rounded-2xl border border-border bg-surface p-8 text-center space-y-4">
-                <h2 className="text-lg font-bold text-fg">Pixel Studio</h2>
-                <p className="text-sm text-fg-muted">
-                  Pixel Studio is outside the current Tauri Image Studio milestone.
-                </p>
-                <Button onClick={() => setActivePage("create")}>Return to Create Studio</Button>
-              </div>
-            ) : (
-              <PixelStudioPage
-                initialAssetId={libraryFocus?.pixelAssetId}
-                initialAssetTab={libraryFocus?.pixelAssetTab}
-                onFocusApplied={clearLibraryFocus}
-                onToast={pushToast}
-              />
-            )
+            <PixelStudioPage
+              initialAssetId={libraryFocus?.pixelAssetId}
+              initialAssetTab={libraryFocus?.pixelAssetTab}
+              onFocusApplied={clearLibraryFocus}
+              onToast={pushToast}
+            />
           )}
 
           {activePage === "models" && (

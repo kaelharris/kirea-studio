@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 use unicode_normalization::UnicodeNormalization;
 
-fn new_uuid() -> String {
+pub(crate) fn new_uuid() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()

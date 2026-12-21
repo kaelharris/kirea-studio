@@ -26,6 +26,9 @@ mod model_vault;
 mod native_generation;
 mod native_runtime;
 mod path_safety;
+mod pixel_recipe;
+mod pixel_store;
+mod pixelbolt;
 pub mod settings_store;
 mod story_planner;
 mod story_store;
@@ -982,7 +985,33 @@ pub fn run() {
             story_store::open_canvas_export_folder,
             story_planner::plan_story_scene,
             story_planner::generate_story_scene,
-            story_planner::generate_story
+            story_planner::generate_story,
+            pixel_store::list_pixel_projects,
+            pixel_store::save_pixel_project,
+            pixel_store::delete_pixel_project,
+            pixel_store::list_pixel_characters,
+            pixel_store::save_pixel_character,
+            pixel_store::delete_pixel_character,
+            pixel_store::generate_pixel_character_views,
+            pixel_store::list_pixel_assets,
+            pixel_store::get_pixel_asset,
+            pixel_store::generate_pixel_asset,
+            pixel_store::import_pixel_asset,
+            pixel_store::save_pixel_asset_frames,
+            pixel_store::save_pixel_asset_animations,
+            pixel_store::save_pixel_asset_palette,
+            pixel_store::list_pixel_asset_versions,
+            pixel_store::get_pixel_asset_version,
+            pixel_store::restore_pixel_asset_version,
+            pixel_store::list_pixel_palettes,
+            pixel_store::save_pixel_palette,
+            pixel_store::delete_pixel_palette,
+            pixel_store::rename_pixel_asset,
+            pixel_store::duplicate_pixel_asset,
+            pixel_store::delete_pixel_asset,
+            pixel_store::export_pixel_asset,
+            pixel_store::open_pixel_export_folder,
+            pixel_store::pick_pixel_reference_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");

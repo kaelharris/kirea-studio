@@ -59,6 +59,25 @@ import type {
   CivitaiSearchResult,
 } from "../../shared/civitai";
 import type {
+  PixelAnimationInput,
+  PixelAssetDetail,
+  PixelAssetFilters,
+  PixelAssetRecord,
+  PixelAssetVersion,
+  PixelCharacter,
+  PixelCharacterInput,
+  PixelExportFormat,
+  PixelExportOptions,
+  PixelExportResult,
+  PixelFrameInput,
+  PixelGenerateInput,
+  PixelImportInput,
+  PixelProject,
+  PixelProjectInput,
+  PixelSavedPalette,
+  PixelSavedPaletteInput,
+} from "../../shared/pixel-types";
+import type {
   HuggingFaceCompatibilityReport,
   HuggingFaceCompatibilityRequest,
   HuggingFaceConnectionTest,
@@ -430,6 +449,70 @@ export function installNativeImageStudioBridge(): void {
       invoke<StoryExportRecord[]>("list_story_exports", { storyId: storyId ?? null }),
     openCanvasExportFolder: (storyId: string) =>
       invoke<string>("open_canvas_export_folder", { storyId }),
+
+    // Pixel Studio (package planning, pixel-AI backend and sprite-kiln channels stay
+    // Electron-only; they fall through to the Proxy rejection below, and zip/godot/
+    // unity/phaser exports are rejected bridge-side in the Rust export command).
+    listPixelProjects: () => invoke<PixelProject[]>("list_pixel_projects"),
+    savePixelProject: (input: PixelProjectInput) =>
+      invoke<PixelProject>("save_pixel_project", { input }),
+    deletePixelProject: (id: string) => invoke<boolean>("delete_pixel_project", { id }),
+    listPixelCharacters: (projectId?: string) =>
+      invoke<PixelCharacter[]>("list_pixel_characters", { projectId: projectId ?? null }),
+    savePixelCharacter: (input: PixelCharacterInput) =>
+      invoke<PixelCharacter>("save_pixel_character", { input }),
+    deletePixelCharacter: (id: string) => invoke<boolean>("delete_pixel_character", { id }),
+    generatePixelCharacterViews: (characterId: string, seed?: number, width?: number, height?: number) =>
+      invoke<PixelAssetDetail[]>("generate_pixel_character_views", {
+        characterId,
+        seed: seed ?? null,
+        width: width ?? null,
+        height: height ?? null,
+      }),
+    listPixelAssets: (filters?: PixelAssetFilters) =>
+      invoke<PixelAssetRecord[]>("list_pixel_assets", { filters: filters ?? null }),
+    getPixelAsset: (id: string) => invoke<PixelAssetDetail>("get_pixel_asset", { id }),
+    generatePixelAsset: (input: PixelGenerateInput) =>
+      invoke<PixelAssetDetail>("generate_pixel_asset", { input }),
+    importPixelAsset: (input: PixelImportInput) =>
+      invoke<PixelAssetDetail>("import_pixel_asset", { input }),
+    savePixelAssetFrames: (
+      assetId: string,
+      frames: PixelFrameInput[],
+      dimensions?: { width: number; height: number },
+      palette?: string[]
+    ) =>
+      invoke<PixelAssetDetail>("save_pixel_asset_frames", {
+        input: { assetId, frames, ...(dimensions ?? {}), ...(palette ? { palette } : {}) },
+      }),
+    savePixelAssetAnimations: (assetId: string, animations: PixelAnimationInput[]) =>
+      invoke<PixelAssetDetail>("save_pixel_asset_animations", {
+        input: { assetId, animations },
+      }),
+    savePixelAssetPalette: (assetId: string, palette: string[]) =>
+      invoke<PixelAssetDetail>("save_pixel_asset_palette", { input: { assetId, palette } }),
+    listPixelAssetVersions: (assetId: string) =>
+      invoke<PixelAssetVersion[]>("list_pixel_asset_versions", { id: assetId }),
+    getPixelAssetVersion: (assetId: string, version: number) =>
+      invoke<PixelAssetDetail>("get_pixel_asset_version", { input: { assetId, version } }),
+    restorePixelAssetVersion: (assetId: string, version: number) =>
+      invoke<PixelAssetDetail>("restore_pixel_asset_version", { input: { assetId, version } }),
+    listPixelPalettes: () => invoke<PixelSavedPalette[]>("list_pixel_palettes"),
+    savePixelPalette: (input: PixelSavedPaletteInput) =>
+      invoke<PixelSavedPalette>("save_pixel_palette", { input }),
+    deletePixelPalette: (id: string) => invoke<boolean>("delete_pixel_palette", { id }),
+    renamePixelAsset: (id: string, name: string) =>
+      invoke<PixelAssetRecord>("rename_pixel_asset", { id, name }),
+    duplicatePixelAsset: (id: string, name?: string) =>
+      invoke<PixelAssetDetail>("duplicate_pixel_asset", { id, name: name ?? null }),
+    deletePixelAsset: (id: string) => invoke<boolean>("delete_pixel_asset", { id }),
+    exportPixelAsset: (id: string, format: PixelExportFormat, options?: PixelExportOptions) =>
+      invoke<PixelExportResult>("export_pixel_asset", {
+        input: { assetId: id, format, options: options ?? null },
+      }),
+    openPixelExportFolder: (assetId: string) =>
+      invoke<string>("open_pixel_export_folder", { assetId }),
+    pickPixelReferenceImage: () => invoke<string | null>("pick_pixel_reference_image"),
 
     // Videos
     listVideos: () => invoke("list_videos"),
