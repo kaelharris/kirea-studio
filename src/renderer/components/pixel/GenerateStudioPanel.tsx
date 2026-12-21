@@ -339,7 +339,7 @@ export const GenerateStudioPanel: React.FC<GenerateStudioProps> = ({
                   ))}
                 </Select>
               </PixelField>
-              <PixelField label="Character (optional)" hint="Links this sprite to a saved identity.">
+              <PixelField label="Character (optional)" hint="Links this asset to a saved identity.">
                 <Select
                   value={characterId}
                   onChange={(event) => setCharacterId(event.target.value)}
@@ -368,7 +368,7 @@ export const GenerateStudioPanel: React.FC<GenerateStudioProps> = ({
             />
           </PixelField>
 
-          <PixelField label="Engine" hint="AI workflows (SpriteKiln / ComfyUI) are listed in Library once their nodes are installed; they are not required for local rendering.">
+          <PixelField label="Engine" hint="Assets render locally from deterministic recipes; no external pixel-AI backend is involved.">
             <Select value="pixelbolt" disabled>
               <option value="pixelbolt">Pixelbolt 0.17 · local deterministic</option>
             </Select>
@@ -388,7 +388,7 @@ export const GenerateStudioPanel: React.FC<GenerateStudioProps> = ({
           {kind === "character" && (
             <p className="text-[11px] text-fg-faint leading-relaxed">
               A character asset includes 20 frames across idle, walk, run, attack, jump, hurt and
-              death clips. Use Character Studio to render all four facings as one set.
+              death clips.
             </p>
           )}
           {kind === "effect" && (
@@ -398,7 +398,7 @@ export const GenerateStudioPanel: React.FC<GenerateStudioProps> = ({
           )}
           {kind === "tileset" && (
             <p className="text-[11px] text-fg-faint leading-relaxed">
-              Tilesets snap to 16 px tiles; the sheet is exported for Godot, Unity and Phaser.
+              Tilesets snap to 16 px tiles.
             </p>
           )}
         </Card>
@@ -421,7 +421,7 @@ export const GenerateStudioPanel: React.FC<GenerateStudioProps> = ({
               <Sparkles className="w-6 h-6 text-fg-subtle" />
               <p className="text-small text-fg-muted max-w-xs">
                 Nothing rendered yet in this session. Every asset is written to disk with frame PNGs,
-                a sprite sheet and version history.
+                a preview and version history.
               </p>
             </div>
           ) : (
@@ -461,7 +461,7 @@ export const GenerateStudioPanel: React.FC<GenerateStudioProps> = ({
           <div className="mt-4 flex items-center gap-2 text-[11px] text-fg-faint">
             <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />
             {busy
-              ? "Rendering with Pixelbolt, writing frame PNGs and a sheet…"
+              ? "Rendering with Pixelbolt, writing frame PNGs and a preview…"
               : "Renders finish in well under a second at these sizes."}
           </div>
         </Card>

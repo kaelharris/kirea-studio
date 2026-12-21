@@ -111,7 +111,6 @@ describe("TrainingManager integrity", () => {
       charactersDir,
       pixelAssetsDir: path.join(root, "pixel-assets"),
       pixelExportsDir: path.join(root, "pixel-exports"),
-      pixelAiTempDir: path.join(root, "pixel-ai-temp"),
     };
     fs.mkdirSync(modelsDir, { recursive: true });
     fs.mkdirSync(charactersDir, { recursive: true });

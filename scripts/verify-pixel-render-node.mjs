@@ -3,11 +3,12 @@
 // untouched Electron path uses.
 //
 // 1. Runs the ignored Rust dump test to emit recipe + native artefacts as JSONL.
-// 2. Re-renders every recipe in Node with pixelbolt: renderProject/buildAtlas/
+// 2. Re-renders every recipe in Node with pixelbolt: renderProject/
 //    encodePNG/encodeAPNG/animationGIF, mirroring src/main/pixel/pixel-service.ts
-//    exportAsset (png frame 0, sheet, gif, apng at the default animation).
-// 3. Compares: frame RGBA bytes, palette, animation maps (order-sensitive), sheet
-//    spec, atlas bytes, GIF bytes + metadata, and PNG/APNG pixel-exact via raw
+//    exportAsset (png frame 0, gif, apng at the default animation; sprite
+//    sheets and the atlas builder were retired product-wide on 2026-12-21).
+// 3. Compares: frame RGBA bytes, palette, animation maps (order-sensitive),
+//    GIF bytes + metadata, and PNG/APNG pixel-exact via raw
 //    scanline inflate (both encoders are deterministic per format; PNG byte-level
 //    equality is not asserted because Node zlib and flate2 emit different deflate
 //    streams for identical input).
@@ -36,7 +37,7 @@ execFileSync(
 );
 
 const engineDir = path.join(ROOT, "external", "pixel-engines", "pixelbolt", "src");
-const { renderProject, buildAtlas } = await import(
+const { renderProject } = await import(
   pathToFileURL(path.join(engineDir, "core.js")).href
 );
 const { encodePNG, encodeAPNG } = await import(
@@ -157,24 +158,8 @@ for (const line of readFileSync(DUMP, "utf8").split("\n").filter(Boolean)) {
     note(label, `animations mismatch ${JSON.stringify(nodeAnimations)} vs ${JSON.stringify(rust.animations)}`);
     continue;
   }
-  for (const key of ["columns", "padding", "scale", "width", "height"]) {
-    if (nodeProject.sheet[key] !== rust.sheet[key]) {
-      note(label, `sheet.${key} ${nodeProject.sheet[key]} vs ${rust.sheet[key]}`);
-    }
-  }
-
-  const nodeAtlas = buildAtlas(nodeProject);
-  if (nodeAtlas.width !== rust.atlas.width || nodeAtlas.height !== rust.atlas.height || !eq(b64(rust.atlas.data), nodeAtlas.data)) {
-    note(label, "atlas mismatch");
-    continue;
-  }
 
   // PNG exports: decode-compare (deflate stream bytes legitimately differ).
-  const nodeAtlasPng = encodePNG(nodeAtlas.data, nodeAtlas.width, nodeAtlas.height);
-  if (!eq(pngRawPixels(nodeAtlasPng), pngRawPixels(b64(rust.atlasPng))) || pngStructure(nodeAtlasPng) !== pngStructure(b64(rust.atlasPng))) {
-    note(label, "atlas PNG pixels/structure mismatch");
-    continue;
-  }
   const nodeFrame0Png = encodePNG(nodeProject.frames[0].data, nodeProject.width, nodeProject.height);
   if (!eq(pngRawPixels(nodeFrame0Png), pngRawPixels(b64(rust.frame0Png)))) {
     note(label, "frame-0 PNG pixels mismatch");

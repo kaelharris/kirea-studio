@@ -138,7 +138,6 @@ fn main() {
             "list_pixel_characters",
             "save_pixel_character",
             "delete_pixel_character",
-            "generate_pixel_character_views",
             "list_pixel_assets",
             "get_pixel_asset",
             "generate_pixel_asset",

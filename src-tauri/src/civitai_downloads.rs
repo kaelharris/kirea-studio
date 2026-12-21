@@ -124,8 +124,15 @@ fn write_file_atomic_sync(path: &Path, bytes: &[u8]) -> Result<(), String> {
     }
     let tmp = PathBuf::from(format!("{}.tmp", path.to_string_lossy()));
     std::fs::write(&tmp, bytes).map_err(|error| error.to_string())?;
-    let _ = std::fs::remove_file(path);
-    std::fs::rename(&tmp, path).map_err(|error| error.to_string())
+    // Rename replaces the target in place (MoveFileEx REPLACE_EXISTING); a
+    // delete-then-rename leaves readers a window where the file is missing.
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            let _ = std::fs::remove_file(path);
+            std::fs::rename(&tmp, path).map_err(|error| error.to_string())
+        }
+    }
 }
 
 fn preview_extension(content_type: &str) -> &'static str {

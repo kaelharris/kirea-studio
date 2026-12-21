@@ -1,9 +1,10 @@
 // Live verification for the native (Rust/Tauri) Pixel Studio store port.
-// Drives the golden path (projects → characters → generation → views → frames →
+// Drives the golden path (projects → characters → generation → frames →
 // animations → palette → versions → restore → duplicate/rename → palette library →
-// png/sheet/gif/apng exports → teardown) plus the explicitly-deferred rejections
-// through the release exe over CDP. Package/pixel-AI/sprite-kiln channels and the
-// zip/godot/unity/phaser exports must reject with parity-scope errors.
+// png/gif/apng exports → teardown) plus retired-surface rejections through the
+// release exe over CDP. Sprite packages, pixel-AI channels, sprite-kiln and the
+// sheet/zip/godot/unity/phaser exports were retired product-wide on 2026-12-21;
+// removed bridge methods must be absent and non-core export formats must reject.
 import { spawn, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -89,9 +90,13 @@ const staticExpr = `(async () => {
       await k.deletePixelProject(p.id);
     }
   });
-  out.aiStatus = await grab(() => k.getPixelAiStatus());
-  out.packagePlan = await grab(() => k.planPixelPackage({ assetIds: ["x"] }));
-  out.spriteKiln = await grab(() => k.getSpriteKilnReport());
+  // The bridge is a Proxy whose get trap synthesizes rejecting functions for
+  // any unknown name, so "absent" must be own-property semantics (forwarded to
+  // the real target), not typeof === "function".
+  out.retiredMethodsAbsent = ["getPixelAiStatus", "planPixelPackage", "getSpriteKilnReport",
+    "generatePixelCharacterViews", "exportPixelPackage", "importGeneratedPng"]
+    .filter((name) => Object.hasOwn(k, name));
+  out.retiredCallRejection = await grab(() => k.exportPixelPackage("fixture"));
   return out;
 })()`;
 
@@ -133,10 +138,6 @@ const fixtureExpr = `(async () => {
     previewIsPngDataUrl: String(asset.previewDataUrl || "").startsWith("data:image/png;base64,"),
     paletteLength: (asset.palette || []).length,
   };
-  const views = await k.generatePixelCharacterViews(character.id, 4242, 32, 32);
-  out.views = views.map((v) => ({ id: v.id, name: v.name, kind: v.kind,
-    frames: (v.frames || []).length }));
-  out.assetsAfterViews = (await k.listPixelAssets({ projectId: project.id })).length;
   const detail2 = await k.savePixelAssetFrames(asset.id, [
     { index: 0, name: "Idle", durationMs: 120, dataUrl: png("#ff0000") },
     { index: 1, name: "Step", durationMs: 140, dataUrl: png("#00ff00") },
@@ -180,10 +181,10 @@ const fixtureExpr = `(async () => {
   const formatShape = (r) => ({ format: r.format, filePath: r.filePath, width: r.width,
     height: r.height, frameCount: r.frameCount, note: r.note || null });
   out.exportPng = formatShape(await k.exportPixelAsset(asset.id, "png", { scale: 2 }));
-  out.exportSheet = formatShape(await k.exportPixelAsset(asset.id, "sheet"));
   out.exportGif = formatShape(await k.exportPixelAsset(asset.id, "gif", { animation: "Walk", scale: 2 }));
   out.exportApng = formatShape(await k.exportPixelAsset(asset.id, "apng"));
-  out.exportZipDeferred = await grab(() => k.exportPixelAsset(asset.id, "zip"));
+  out.exportSheetRejected = await grab(() => k.exportPixelAsset(asset.id, "sheet"));
+  out.exportZipRejected = await grab(() => k.exportPixelAsset(asset.id, "zip"));
   out.exportBadScale = await grab(() => k.exportPixelAsset(asset.id, "png", { scale: 42 }));
   out.openFolder = await grab(() => k.openPixelExportFolder(asset.id));
   const images = await k.listImages({ limit: 5 });
@@ -201,7 +202,7 @@ const fixtureExpr = `(async () => {
     out.imported = { skipped: "no library image available" };
   }
   out.ids = { projectId: project.id, characterId: character.id, assetId: asset.id,
-    duplicateId: copy.id, viewIds: out.views.map((v) => v.id),
+    duplicateId: copy.id,
     importedId: (out.imported && out.imported.id) || null };
   out.cleanup = ${KEEP} ? "kept (--keep-fixture)" : "pending teardown phase";
   return out;
@@ -216,9 +217,6 @@ const teardownExpr = (ids) => `(async () => {
     catch (e) { deletions.push([label, "reject: " + String((e && e.message) || e)]); }
   };
   if (ids.importedId) await tryDelete("imported", () => k.deletePixelAsset(ids.importedId));
-  for (const [i, id] of (ids.viewIds || []).entries()) {
-    await tryDelete("view" + i, () => k.deletePixelAsset(id));
-  }
   await tryDelete("duplicate", () => k.deletePixelAsset(ids.duplicateId));
   await tryDelete("asset", () => k.deletePixelAsset(ids.assetId));
   await tryDelete("character", () => k.deletePixelCharacter(ids.characterId));
@@ -291,15 +289,13 @@ async function main() {
     // IPC-serialized wrapper), so validation parity is asserted as rejection +
     // stable service-level messages only.
     expect("empty frames rejected", !statics.saveFramesEmpty?.ok, statics.saveFramesEmpty);
-    expect("pixel AI deferred",
-      /outside the current Tauri Image Studio parity scope/.test(statics.aiStatus?.reject || ""),
-      statics.aiStatus);
-    expect("package plan deferred",
-      /outside the current Tauri Image Studio parity scope/.test(statics.packagePlan?.reject || ""),
-      statics.packagePlan);
-    expect("sprite kiln deferred",
-      /outside the current Tauri Image Studio parity scope/.test(statics.spriteKiln?.reject || ""),
-      statics.spriteKiln);
+    expect("retired pixel methods absent from bridge",
+      Array.isArray(statics.retiredMethodsAbsent) && statics.retiredMethodsAbsent.length === 0,
+      statics.retiredMethodsAbsent);
+    expect("retired method call rejects parity-scope",
+      typeof statics.retiredCallRejection?.reject === "string" &&
+      statics.retiredCallRejection.reject.includes("outside the current Tauri Image Studio parity scope"),
+      statics.retiredCallRejection);
 
     fixture = await conn.evaluate(fixtureExpr);
     console.log("=== fixture golden path ===");
@@ -310,8 +306,6 @@ async function main() {
         && fixture.assetShape.previewIsPngDataUrl, fixture.assetShape);
     expect("generated asset has animation clips",
       (fixture.assetShape?.animationNames || []).length > 0, fixture.assetShape);
-    expect("four character views", fixture.views?.length === 4
-      && fixture.views.every((v) => v.frames >= 1), fixture.views);
     expect("frames saved -> v2 with Idle/Step",
       fixture.afterFrames?.version === 2
         && fixture.afterFrames.frames.map((f) => f.name).join(",") === "Idle,Step"
@@ -346,15 +340,14 @@ async function main() {
       fixture.paletteSaved?.name === "Probe Palette" && fixture.paletteDeleted === true, fixture);
     expect("blank palette name rejected", !!fixture.paletteBadName?.reject, fixture.paletteBadName);
     expect("bad palette color rejected", !!fixture.paletteBadColor?.reject, fixture.paletteBadColor);
-    for (const key of ["exportPng", "exportSheet", "exportGif", "exportApng"]) {
+    for (const key of ["exportPng", "exportGif", "exportApng"]) {
       expect(`${key} produced a file`,
         !!fixture[key]?.filePath && fixture[key].width > 0 && fixture[key].height > 0, fixture[key]);
     }
     expect("gif scale honoured (32 -> 64)",
       fixture.exportGif?.width === 64 && fixture.exportGif?.height === 64, fixture.exportGif);
-    expect("zip export deferred bridge-side",
-      /outside the current Tauri Image Studio parity scope/.test(fixture.exportZipDeferred?.reject || ""),
-      fixture.exportZipDeferred);
+    expect("sheet export rejected", !fixture.exportSheetRejected?.ok, fixture.exportSheetRejected);
+    expect("zip export rejected", !fixture.exportZipRejected?.ok, fixture.exportZipRejected);
     expect("bad export scale rejected", !!fixture.exportBadScale?.reject, fixture.exportBadScale);
     expect("library import works when an image exists",
       fixture.imported?.skipped === undefined
@@ -365,7 +358,7 @@ async function main() {
     // get_file_data_url only serves vault-scoped paths, so exported files are
     // inspected from Node with the absolute paths the export command returned.
     const exportRead = {};
-    for (const key of ["exportPng", "exportSheet", "exportGif", "exportApng"]) {
+    for (const key of ["exportPng", "exportGif", "exportApng"]) {
       const filePath = fixture[key]?.filePath;
       try {
         const bytes = readFileSync(filePath);
@@ -381,14 +374,12 @@ async function main() {
     console.log(JSON.stringify(exportRead, null, 2));
     expect("png export starts with PNG magic", exportRead.exportPng?.magic?.startsWith("\u0089PNG"),
       exportRead.exportPng);
-    expect("sheet export starts with PNG magic", exportRead.exportSheet?.magic?.startsWith("\u0089PNG"),
-      exportRead.exportSheet);
     expect("gif export starts with GIF8 magic", exportRead.exportGif?.magic?.startsWith("GIF8"),
       exportRead.exportGif);
     expect("apng export starts with PNG magic", exportRead.exportApng?.magic?.startsWith("\u0089PNG"),
       exportRead.exportApng);
     expect("exports non-empty",
-      ["exportPng", "exportSheet", "exportGif", "exportApng"].every((k) => (exportRead[k]?.bytes || 0) > 100),
+      ["exportPng", "exportGif", "exportApng"].every((k) => (exportRead[k]?.bytes || 0) > 100),
       exportRead);
 
     if (!KEEP) {

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { EventEmitter } from "node:events";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -24,26 +23,8 @@ import type {
   PixelProjectInput,
   PixelSavedPalette,
   PixelSavedPaletteInput,
-  SpriteKilnReport,
-  SpriteKilnWorkflowReport,
 } from "../../shared/pixel-types";
 import { PIXEL_KIND_LABELS } from "../../shared/pixel-types";
-import {
-  DEFAULT_PACKAGE_OUTPUTS,
-  DEFAULT_SHEET_LAYOUT,
-  type PixelPackageOutputs,
-  type PixelPackagePlan,
-  type PixelPackageProgress,
-  type PixelPackageRequest,
-  type PixelPackageResult,
-  type PixelPackageScope,
-  type PixelPackageSummary,
-  type PixelSheetLayout,
-} from "../../shared/pixel-package-types";
-import type { PixelAiGenerationMetadata } from "../../shared/pixel-ai-types";
-import { buildPackage, PackageCancelledError, type BuiltPackage } from "./export/package-builder";
-import { verifyPackage } from "./export/package-verify";
-import { writePackage } from "./export/package-writer";
 import {
   buildPalette,
   buildPixelRecipe,
@@ -55,7 +36,6 @@ import {
 import type { StudioRepository } from "../db/repositories";
 import type { StudioLogger } from "../logger";
 import type { StudioPaths } from "../paths";
-import type { ComfyRuntimeManager } from "../comfy/runtime-manager";
 import {
   buildPixelsFromImage,
   dataUrlToPng,
@@ -67,20 +47,13 @@ import {
 } from "./pixel-engine";
 
 const MAX_ASSET_SIDE = 256;
-const GENERATION_SIDECAR = "generation.json";
 
-export class PixelService extends EventEmitter {
-  private readonly packageJobs = new Map<string, AbortController>();
-  private appVersionPromise: Promise<string> | null = null;
-
+export class PixelService {
   constructor(
     private readonly paths: StudioPaths,
     private readonly repo: StudioRepository,
-    private readonly runtime: ComfyRuntimeManager,
     private readonly logger: StudioLogger
-  ) {
-    super();
-  }
+  ) {}
 
   listProjects(): PixelProject[] {
     this.ensureDefaultProject();
@@ -161,53 +134,6 @@ export class PixelService extends EventEmitter {
     });
   }
 
-  async generateCharacterViews(
-    characterId: string,
-    seed?: number,
-    width = 32,
-    height = 32
-  ): Promise<PixelAssetDetail[]> {
-    const character = this.repo.pixel.getCharacter(characterId);
-    if (!character) throw new Error("Character not found.");
-    const sharedSeed = seed ?? character.seed;
-    const views: Array<{ suffix: string; direction: "front" | "back" | "side"; mirror: boolean }> = [
-      { suffix: "Front", direction: "front", mirror: false },
-      { suffix: "Back", direction: "back", mirror: false },
-      { suffix: "Right", direction: "side", mirror: false },
-      { suffix: "Left", direction: "side", mirror: true },
-    ];
-    const results: PixelAssetDetail[] = [];
-    for (const view of views) {
-      const recipe = buildPixelRecipe({
-        kind: "character",
-        name: `${character.name} ${view.suffix}`,
-        width,
-        height,
-        paletteId: character.paletteId,
-        seed: sharedSeed,
-        direction: view.direction,
-      });
-      if (view.mirror) {
-        for (const frame of recipe.frames) frame.flipX = true;
-      }
-      results.push(
-        await this.persistNewAsset({
-          projectId: character.projectId,
-          characterId: character.id,
-          name: `${character.name} ${view.suffix}`,
-          kind: "character",
-          engine: "pixelbolt",
-          prompt: character.description,
-          seed: sharedSeed,
-          paletteId: character.paletteId,
-          recipe,
-          parentAssetId: null,
-        })
-      );
-    }
-    return results;
-  }
-
   async importLibraryImage(input: PixelImportInput): Promise<PixelAssetDetail> {
     const project = this.repo.pixel.getProject(input.projectId);
     if (!project) throw new Error("Pixel project not found.");
@@ -250,7 +176,6 @@ export class PixelService extends EventEmitter {
       palette: buildPalette(preset),
       frames: [{ name: "imported", duration: 400, pixels }],
       animations: { idle: { frames: ["imported"] } },
-      sheet: { columns: 1, padding: 0, scale: input.width <= 32 ? 4 : 2 },
     };
     return this.persistNewAsset({
       projectId: project.id,
@@ -263,64 +188,6 @@ export class PixelService extends EventEmitter {
       paletteId: input.paletteId,
       recipe,
       parentAssetId: null,
-    });
-  }
-
-  async importGeneratedPng(input: {
-    projectId: string;
-    characterId?: string | null;
-    parentAssetId?: string | null;
-    name: string;
-    kind: PixelAssetRecord["kind"];
-    prompt: string;
-    seed: number;
-    paletteId: string;
-    png: Buffer;
-    width: number;
-    height: number;
-    generation: PixelAiGenerationMetadata;
-  }): Promise<PixelAssetDetail> {
-    const project = this.repo.pixel.getProject(input.projectId);
-    if (!project) throw new Error("Pixel project not found.");
-    this.assertSize(input.width, input.height);
-    if (input.characterId) {
-      const character = this.repo.pixel.getCharacter(input.characterId);
-      if (!character || character.projectId !== project.id) {
-        throw new Error("Character not found in this project.");
-      }
-    }
-    if (input.parentAssetId) {
-      const parent = this.repo.pixel.getAsset(input.parentAssetId);
-      if (!parent || parent.projectId !== project.id) {
-        throw new Error("Parent asset not found in this project.");
-      }
-    }
-    const engine = await loadPixelEngine();
-    const pixels = buildPixelsFromImage(engine, input.png, input.width, input.height);
-    if (!pixels.length) throw new Error("The generated image became fully transparent.");
-    const preset = getPalettePreset(input.paletteId);
-    const recipe: PixelRecipe = {
-      version: 1,
-      name: slugify(input.name),
-      width: input.width,
-      height: input.height,
-      palette: buildPalette(preset),
-      frames: [{ name: "generated", duration: 400, pixels }],
-      animations: { idle: { frames: ["generated"] } },
-      sheet: { columns: 1, padding: 0, scale: input.width <= 32 ? 4 : 2 },
-    };
-    return this.persistNewAsset({
-      projectId: project.id,
-      characterId: input.characterId ?? null,
-      name: input.name.trim() || "AI pixel asset",
-      kind: input.kind,
-      engine: "comfyui",
-      prompt: input.prompt,
-      seed: input.seed,
-      paletteId: input.paletteId,
-      recipe,
-      parentAssetId: input.parentAssetId ?? null,
-      generation: input.generation,
     });
   }
 
@@ -386,7 +253,6 @@ export class PixelService extends EventEmitter {
       palette: previous.palette ?? buildPalette(getPalettePreset(asset.paletteId)),
       frames: nextFrames,
       animations,
-      sheet: previous.sheet ?? { columns: Math.min(4, nextFrames.length), padding: 0, scale: 1 },
     };
     const render = await renderRecipe(recipe);
     const version = asset.version + 1;
@@ -396,13 +262,7 @@ export class PixelService extends EventEmitter {
     const staging = this.stagingDirectory(asset.id);
     let committed = false;
     try {
-      const staged = await writeRenderFiles(engine, render, staging, slugify(asset.name));
-      await fs
-        .copyFile(
-          path.join(this.versionDirectory(asset.id, asset.version), GENERATION_SIDECAR),
-          path.join(staging, GENERATION_SIDECAR)
-        )
-        .catch(() => undefined);
+      const staged = await writeRenderFiles(engine, render, staging);
       await fs.mkdir(path.dirname(finalDirectory), { recursive: true });
       await fs.rename(staging, finalDirectory);
       committed = true;
@@ -419,7 +279,6 @@ export class PixelService extends EventEmitter {
         {
           recipeJson: JSON.stringify(recipe),
           previewPath: written.previewPath,
-          sheetPath: written.sheetPath,
           frameCount: render.frames.length,
           version,
           width,
@@ -567,7 +426,6 @@ export class PixelService extends EventEmitter {
       previewDataUrl: await readFileDataUrl(row.previewPath).catch(() => ""),
       frames,
       animations,
-      generation: await this.readGeneration(assetId, version),
     };
   }
 
@@ -634,7 +492,6 @@ export class PixelService extends EventEmitter {
     const newId = randomUUID();
     const directory = this.versionDirectory(newId, 1);
     const previewPath = path.join(directory, "preview.png");
-    const sheetPath = path.join(directory, "sheet.png");
     try {
       await fs.mkdir(directory, { recursive: true });
       const copied: Array<{ id: string; index: number; name: string; durationMs: number; filePath: string }> = [];
@@ -643,21 +500,7 @@ export class PixelService extends EventEmitter {
         await fs.copyFile(frame.filePath, target);
         copied.push({ ...frame, id: randomUUID(), filePath: target });
       }
-      let sheetCopied = false;
       await fs.copyFile(asset.previewPath, previewPath);
-      await fs
-        .copyFile(
-          path.join(this.versionDirectory(id, asset.version), GENERATION_SIDECAR),
-          path.join(directory, GENERATION_SIDECAR)
-        )
-        .catch(() => undefined);
-      if (asset.sheetPath) {
-        await fs.copyFile(asset.sheetPath, sheetPath)
-          .then(() => {
-            sheetCopied = true;
-          })
-          .catch(() => undefined);
-      }
       this.repo.pixel.insertAsset(
         {
           id: newId,
@@ -674,7 +517,6 @@ export class PixelService extends EventEmitter {
           palette: asset.palette,
           recipeJson: asset.recipeJson,
           previewPath,
-          sheetPath: sheetCopied ? sheetPath : null,
           parentAssetId: id,
         },
         copied
@@ -723,19 +565,6 @@ export class PixelService extends EventEmitter {
           width: render.width * scale,
           height: render.height * scale,
           frameCount: 1,
-        };
-        break;
-      }
-      case "sheet": {
-        const atlas = engine.buildAtlas(render);
-        const filePath = path.join(outputDir, `${slug}-sheet.png`);
-        await fs.writeFile(filePath, engine.encodePNG(atlas.data, atlas.width, atlas.height));
-        result = {
-          format,
-          filePath,
-          width: atlas.width,
-          height: atlas.height,
-          frameCount: render.frames.length,
         };
         break;
       }
@@ -789,58 +618,6 @@ export class PixelService extends EventEmitter {
         };
         break;
       }
-      case "zip": {
-        const built = await this.buildLegacyPackage(asset, "generic", scale);
-        const entries = new Map<string, Uint8Array>();
-        for (const [relative, data] of built.files) entries.set(`${built.root}/${relative}`, data);
-        const filePath = path.join(outputDir, `${slug}.zip`);
-        await fs.writeFile(filePath, engine.createZip(entries));
-        result = {
-          format,
-          filePath,
-          width: built.sheetSize?.width ?? render.width * scale,
-          height: built.sheetSize?.height ?? render.height * scale,
-          frameCount: built.summary.frames,
-          note: legacyNote(built),
-        };
-        break;
-      }
-      case "godot": {
-        const built = await this.writeLegacyPackage(asset, "godot", scale);
-        result = {
-          format,
-          filePath: path.join(built.folder, built.info.resource as string),
-          width: built.sheetSize?.width ?? render.width * scale,
-          height: built.sheetSize?.height ?? render.height * scale,
-          frameCount: built.summary.frames,
-          note: legacyNote(built),
-        };
-        break;
-      }
-      case "unity": {
-        const built = await this.writeLegacyPackage(asset, "unity", scale);
-        result = {
-          format,
-          filePath: path.join(built.folder, built.info.animations as string),
-          width: built.sheetSize?.width ?? render.width * scale,
-          height: built.sheetSize?.height ?? render.height * scale,
-          frameCount: built.summary.frames,
-          note: legacyNote(built),
-        };
-        break;
-      }
-      case "phaser": {
-        const built = await this.writeLegacyPackage(asset, "phaser", scale);
-        result = {
-          format,
-          filePath: path.join(built.folder, built.info.atlas as string),
-          width: built.sheetSize?.width ?? render.width * scale,
-          height: built.sheetSize?.height ?? render.height * scale,
-          frameCount: built.summary.frames,
-          note: legacyNote(built),
-        };
-        break;
-      }
       default:
         throw new Error(`Unsupported export format: ${String(format)}`);
     }
@@ -851,237 +628,6 @@ export class PixelService extends EventEmitter {
     });
     this.logger.log("INFO", "pixel", `Exported ${asset.name} as ${format} to ${result.filePath}`);
     return result;
-  }
-
-  async planPackage(input: PixelPackageRequest): Promise<PixelPackagePlan> {
-    const request = normalizePackageRequest(input);
-    const destination = this.packageDestination(request);
-    const built = await buildPackage(await this.packageContext(), { ...request, destination });
-    return this.toPlan(request, built, destination);
-  }
-
-  async exportPackage(input: PixelPackageRequest): Promise<PixelPackageResult> {
-    const jobId = input.jobId ?? randomUUID();
-    const request = normalizePackageRequest({ ...input, jobId });
-    const destination = this.packageDestination(request);
-    const controller = new AbortController();
-    this.packageJobs.set(jobId, controller);
-    const emit = (stage: PixelPackageProgress["stage"], done: number, total: number, message: string): void => {
-      this.emit("pixelPackageProgress", { jobId, stage, done, total, message } satisfies PixelPackageProgress);
-    };
-    try {
-      const engine = await loadPixelEngine();
-      const context = await this.packageContext(engine);
-      emit("collect", 0, 1, "Reading sprites");
-      const built = await buildPackage(context, { ...request, destination }, {
-        signal: controller.signal,
-        onProgress: emit,
-      });
-      const plan = this.toPlan(request, built, destination);
-      if (plan.blocked) {
-        const first = plan.issues.find((issue) => issue.severity === "error");
-        throw new Error(first?.message ?? "The package has errors and was not written.");
-      }
-      emit("write", 0, built.files.size, "Writing files");
-      const written = await writePackage(built.files, {
-        engine,
-        destination,
-        container: request.container,
-        root: built.summary.root,
-        signal: controller.signal,
-      });
-      emit("verify", 0, written.entries.size, "Checking the written package");
-      const verification = verifyPackage(written.entries, {
-        engine,
-        expected: built.expected,
-        root: written.root,
-      });
-      if (!verification.ok) {
-        await fs.rm(written.filePath, { recursive: true, force: true }).catch(() => undefined);
-        throw new Error(
-          `The package failed verification and was removed: ${verification.problems.slice(0, 4).join(" ")}`
-        );
-      }
-      const resolved: PixelPackagePlan = { ...plan, summary: { ...plan.summary, root: written.root } };
-      emit("done", 1, 1, `Wrote ${path.basename(written.filePath)}`);
-      this.logger.log(
-        "INFO",
-        "pixel",
-        `Exported ${written.root} as a ${request.container} pixel package (${plan.files.length} files, ${verification.checkedImages} images and ${verification.checkedRegions} sheet regions verified).`
-      );
-      return { filePath: written.filePath, container: request.container, plan: resolved, verification };
-    } catch (error) {
-      if (error instanceof PackageCancelledError || controller.signal.aborted) {
-        emit("cancelled", 0, 1, "Export cancelled");
-        throw new Error("The export was cancelled.");
-      }
-      emit("failed", 0, 1, error instanceof Error ? error.message : String(error));
-      throw error;
-    } finally {
-      this.packageJobs.delete(jobId);
-    }
-  }
-
-  cancelPackage(jobId: string): boolean {
-    const controller = this.packageJobs.get(jobId);
-    if (!controller) return false;
-    controller.abort();
-    return true;
-  }
-
-  private packageDestination(request: PixelPackageRequest): string {
-    return request.destination
-      ? path.resolve(request.destination)
-      : path.join(this.paths.pixelExportsDir, "packages");
-  }
-
-  private async packageContext(engine?: Awaited<ReturnType<typeof loadPixelEngine>>) {
-    return {
-      paths: this.paths,
-      repo: this.repo,
-      engine: engine ?? (await loadPixelEngine()),
-      appVersion: await this.resolveAppVersion(),
-    };
-  }
-
-  private resolveAppVersion(): Promise<string> {
-    if (!this.appVersionPromise) {
-      this.appVersionPromise = (async () => {
-        try {
-          const electron = (await import("electron")) as { app?: { getVersion?: () => string } };
-          const version = electron.app?.getVersion?.();
-          if (version) return version;
-        } catch {
-          // Not running inside Electron, e.g. unit tests.
-        }
-        try {
-          const parsed = JSON.parse(
-            await fs.readFile(path.join(process.cwd(), "package.json"), "utf8")
-          ) as { version?: unknown };
-          if (typeof parsed.version === "string") return parsed.version;
-        } catch {
-          // Fall through to the placeholder below.
-        }
-        return "unknown";
-      })();
-    }
-    return this.appVersionPromise;
-  }
-
-  private toPlan(request: PixelPackageRequest, built: BuiltPackage, destination: string): PixelPackagePlan {
-    const files = [...built.files.entries()].map(([file, data]) => ({
-      ...(built.meta.get(file) ?? { kind: "provenance" as const }),
-      path: file,
-      bytes: data.length,
-    }));
-    return {
-      request,
-      summary: built.summary,
-      files,
-      issues: built.issues,
-      blocked: built.issues.some((issue) => issue.severity === "error"),
-      totalBytes: files.reduce((sum, file) => sum + file.bytes, 0),
-      preview: built.preview,
-      destination,
-    };
-  }
-
-  private legacyRequest(asset: PixelAssetRecord, preset: "generic" | "godot" | "unity" | "phaser", scale: number): PixelPackageRequest {
-    return normalizePackageRequest({
-      scope: "asset",
-      assetId: asset.id,
-      preset,
-      container: "folder",
-      scale,
-      layout: { ...DEFAULT_SHEET_LAYOUT },
-      outputs: {
-        frames: true,
-        stills: true,
-        combinedSheet: true,
-        animationSheets: false,
-        directionSheets: false,
-        gif: false,
-        apng: false,
-      },
-      background: null,
-      pivot: "center",
-      pixelsPerUnit: 100,
-      destination: path.join(this.paths.pixelExportsDir, asset.id),
-    });
-  }
-
-  private async buildLegacyPackage(
-    asset: PixelAssetRecord,
-    preset: "generic" | "godot" | "unity" | "phaser",
-    scale: number
-  ): Promise<LegacyPackage> {
-    const request = this.legacyRequest(asset, preset, scale);
-    const built = await buildPackage(await this.packageContext(), request);
-    const failure = built.issues.find((issue) => issue.severity === "error");
-    if (failure) throw new Error(failure.message);
-    let sheetSize: { width: number; height: number } | null = null;
-    for (const [file, meta] of built.meta) {
-      if (meta.kind === "sheet" && file.startsWith("spritesheets/") && file.split("/").length === 2) {
-        sheetSize = { width: meta.width ?? 0, height: meta.height ?? 0 };
-        break;
-      }
-    }
-    return {
-      root: built.summary.root,
-      folder: "",
-      files: built.files,
-      summary: built.summary,
-      sheetSize,
-      info: built.engines[preset] ?? {},
-      warnings: built.issues.filter((issue) => issue.severity === "warning").map((issue) => issue.message),
-    };
-  }
-
-  private async writeLegacyPackage(
-    asset: PixelAssetRecord,
-    preset: "godot" | "unity" | "phaser",
-    scale: number
-  ): Promise<LegacyPackage> {
-    const built = await this.buildLegacyPackage(asset, preset, scale);
-    const written = await writePackage(built.files, {
-      engine: await loadPixelEngine(),
-      destination: path.join(this.paths.pixelExportsDir, asset.id),
-      container: "folder",
-      root: built.root,
-    });
-    return { ...built, root: written.root, folder: written.filePath };
-  }
-
-  async getSpriteKilnReport(): Promise<SpriteKilnReport> {
-    const root = this.resolveSpriteKilnRoot();
-    if (!root) {
-      return {
-        available: false,
-        rootPath: "",
-        workflows: [],
-        message:
-          "SpriteKiln is not present. Clone it into external/pixel-engines/spritekiln to inspect its workflows.",
-      };
-    }
-    const files = await collectWorkflowFiles(root, 0);
-    const objectInfo = await this.runtime
-      .getApiClient()
-      .getAllObjectInfo()
-      .catch(() => null);
-    const installed = objectInfo ? new Set(Object.keys(objectInfo)) : null;
-    const workflows: SpriteKilnWorkflowReport[] = [];
-    for (const file of files.slice(0, 24)) {
-      workflows.push(await inspectWorkflow(file, installed));
-    }
-    const runnable = workflows.filter((workflow) => workflow.runnable).length;
-    return {
-      available: true,
-      rootPath: root,
-      workflows,
-      message: installed
-        ? `${workflows.length} workflows inspected against the running ComfyUI; ${runnable} have every node available.`
-        : `${workflows.length} workflows inspected. Connect ComfyUI to check node availability.`,
-    };
   }
 
   private ensureDefaultProject(): void {
@@ -1105,7 +651,6 @@ export class PixelService extends EventEmitter {
     paletteId: string;
     recipe: PixelRecipe;
     parentAssetId: string | null;
-    generation?: PixelAiGenerationMetadata | null;
   }): Promise<PixelAssetDetail> {
     const engineModule = await loadPixelEngine();
     const render = await renderRecipe(input.recipe);
@@ -1114,14 +659,7 @@ export class PixelService extends EventEmitter {
     const staging = this.stagingDirectory(id);
     let committed = false;
     try {
-      const staged = await writeRenderFiles(engineModule, render, staging, slugify(input.name));
-      if (input.generation) {
-        await fs.writeFile(
-          path.join(staging, GENERATION_SIDECAR),
-          JSON.stringify(input.generation, null, 2),
-          { flush: true }
-        );
-      }
+      const staged = await writeRenderFiles(engineModule, render, staging);
       await fs.mkdir(path.dirname(finalDirectory), { recursive: true });
       await fs.rename(staging, finalDirectory);
       committed = true;
@@ -1142,7 +680,6 @@ export class PixelService extends EventEmitter {
           palette: paletteColors(getPalettePreset(input.paletteId)),
           recipeJson: JSON.stringify(input.recipe),
           previewPath: written.previewPath,
-          sheetPath: written.sheetPath,
           parentAssetId: input.parentAssetId,
         },
         render.frames.map((frame, index) => ({
@@ -1196,33 +733,7 @@ export class PixelService extends EventEmitter {
       previewDataUrl: this.readPreview(asset),
       frames,
       animations,
-      generation: await this.readGeneration(asset.id, asset.version),
     };
-  }
-
-  private async readGeneration(
-    assetId: string,
-    version: number
-  ): Promise<PixelAiGenerationMetadata | null> {
-    const candidates = [
-      path.join(this.versionDirectory(assetId, version), GENERATION_SIDECAR),
-      path.join(this.assetDirectory(assetId), GENERATION_SIDECAR),
-    ];
-    for (const file of candidates) {
-      try {
-        const parsed = JSON.parse(await fs.readFile(file, "utf8")) as unknown;
-        if (
-          parsed &&
-          typeof parsed === "object" &&
-          (parsed as { backend?: unknown }).backend === "spritekiln"
-        ) {
-          return parsed as PixelAiGenerationMetadata;
-        }
-      } catch {
-        // Try the next location.
-      }
-    }
-    return null;
   }
 
   private readPreview(asset: PixelAssetRecord): string {
@@ -1279,34 +790,6 @@ export class PixelService extends EventEmitter {
     );
   }
 
-  private resolveSpriteKilnRoot(): string | null {
-    const candidates: string[] = [];
-    try {
-      const electron = require("electron") as {
-        app?: { isPackaged?: boolean; getAppPath?: () => string };
-      };
-      const app = electron.app;
-      if (app && typeof app.getAppPath === "function") {
-        candidates.push(
-          app.isPackaged
-            ? path.join(process.resourcesPath, "pixel-engines", "spritekiln")
-            : path.join(app.getAppPath(), "external", "pixel-engines", "spritekiln")
-        );
-      }
-    } catch {
-      // Not running inside Electron.
-    }
-    candidates.push(path.join(process.cwd(), "external", "pixel-engines", "spritekiln"));
-    for (const candidate of candidates) {
-      try {
-        if (fsSync.existsSync(candidate)) return candidate;
-      } catch {
-        // Keep looking.
-      }
-    }
-    return null;
-  }
-
   private assertSize(width: number, height: number): void {
     if (
       !Number.isInteger(width) ||
@@ -1322,16 +805,15 @@ export class PixelService extends EventEmitter {
 }
 
 function rebaseRenderFiles(
-  written: { framePaths: string[]; previewPath: string; sheetPath: string },
+  written: { framePaths: string[]; previewPath: string },
   fromDirectory: string,
   toDirectory: string
-): { framePaths: string[]; previewPath: string; sheetPath: string } {
+): { framePaths: string[]; previewPath: string } {
   const rebase = (filePath: string): string =>
     path.join(toDirectory, path.relative(fromDirectory, filePath));
   return {
     framePaths: written.framePaths.map(rebase),
     previewPath: rebase(written.previewPath),
-    sheetPath: rebase(written.sheetPath),
   };
 }
 
@@ -1405,147 +887,4 @@ function nearestPaletteColor(
     }
   }
   return best;
-}
-
-async function collectWorkflowFiles(root: string, depth: number): Promise<string[]> {
-  if (depth > 4) return [];
-  const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
-  const files: string[] = [];
-  for (const entry of entries) {
-    if (entry.name === ".git" || entry.name === "node_modules") continue;
-    const fullPath = path.join(root, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await collectWorkflowFiles(fullPath, depth + 1)));
-      continue;
-    }
-    if (!entry.name.endsWith(".json")) continue;
-    const text = await fs.readFile(fullPath, "utf8").catch(() => "");
-    if (text.includes('"nodes"') && text.includes('"links"')) files.push(fullPath);
-    if (files.length >= 40) break;
-  }
-  return files;
-}
-
-async function inspectWorkflow(
-  file: string,
-  installed: Set<string> | null
-): Promise<SpriteKilnWorkflowReport> {
-  const title = path.basename(file);
-  try {
-    const raw = JSON.parse(await fs.readFile(file, "utf8")) as {
-      nodes?: Array<{ type?: string; widgets_values?: unknown[] }>;
-    };
-    const nodes = raw.nodes ?? [];
-    const nodeTypes = [...new Set(nodes.map((node) => String(node.type ?? "")).filter(Boolean))];
-    const modelFiles = new Set<string>();
-    for (const node of nodes) {
-      for (const value of node.widgets_values ?? []) {
-        if (typeof value === "string" && /\.(safetensors|ckpt|pt|pth|bin)$/i.test(value)) {
-          modelFiles.add(value);
-        }
-      }
-    }
-    const missingNodes = installed
-      ? nodeTypes.filter((type) => !installed.has(type))
-      : nodeTypes.filter((type) => /pixel|sprite|kiln/i.test(type));
-    const runnable = installed !== null && missingNodes.length === 0;
-    return {
-      file,
-      title,
-      nodeCount: nodes.length,
-      nodeTypes,
-      modelFiles: [...modelFiles],
-      customNodeTypes: missingNodes,
-      runnable,
-      reason: runnable
-        ? null
-        : installed
-          ? `Missing nodes: ${missingNodes.join(", ") || "unknown"}`
-          : "Connect ComfyUI to verify node availability.",
-    };
-  } catch (error) {
-    return {
-      file,
-      title,
-      nodeCount: 0,
-      nodeTypes: [],
-      modelFiles: [],
-      customNodeTypes: [],
-      runnable: false,
-      reason: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
-
-interface LegacyPackage {
-  root: string;
-  folder: string;
-  files: Map<string, Buffer>;
-  summary: PixelPackageSummary;
-  sheetSize: { width: number; height: number } | null;
-  info: Record<string, unknown>;
-  warnings: string[];
-}
-
-function legacyNote(built: LegacyPackage): string | undefined {
-  if (built.warnings.length) return built.warnings.slice(0, 3).join(" ");
-  const approximate = built.info.approximateTiming;
-  return Array.isArray(approximate) && approximate.length
-    ? `Godot keeps fractional frame times for: ${approximate.join(", ")}.`
-    : undefined;
-}
-
-const PACKAGE_SCOPES: PixelPackageScope[] = ["asset", "animation", "character", "project"];
-
-function normalizePackageRequest(input: PixelPackageRequest): PixelPackageRequest {
-  if (!PACKAGE_SCOPES.includes(input.scope)) {
-    throw new Error(`Unknown pixel package scope: ${String(input.scope)}`);
-  }
-  if (!["generic", "godot", "unity", "phaser"].includes(input.preset)) {
-    throw new Error(`Unknown pixel package preset: ${String(input.preset)}`);
-  }
-  if (input.container !== "zip" && input.container !== "folder") {
-    throw new Error(`Unknown pixel package container: ${String(input.container)}`);
-  }
-  if (input.pivot !== "center" && input.pivot !== "bottom-center" && input.pivot !== "top-left") {
-    throw new Error(`Unknown pivot: ${String(input.pivot)}`);
-  }
-  if (!Number.isInteger(input.scale) || input.scale < 1 || input.scale > 8) {
-    throw new Error("Packages export at a whole-number scale from 1 to 8.");
-  }
-  if (!Number.isFinite(input.pixelsPerUnit) || input.pixelsPerUnit < 1 || input.pixelsPerUnit > 10000) {
-    throw new Error("Pixels per unit must be between 1 and 10000.");
-  }
-  if (input.version !== undefined && (!Number.isInteger(input.version) || input.version < 1)) {
-    throw new Error("Pick a version number of 1 or higher.");
-  }
-  if (input.scope === "asset" && !input.assetId) throw new Error("Choose the asset to export.");
-  if (input.scope === "character" && !input.characterId) throw new Error("Choose the character to export.");
-  if (input.scope === "project" && !input.projectId) throw new Error("Choose the project to export.");
-  if (input.scope === "animation") {
-    if (!input.animation?.trim()) throw new Error("Choose the animation to export.");
-    if (!input.characterId && !input.assetId) throw new Error("Choose the sprite or character whose animation to export.");
-  }
-  const background = input.background?.trim() || null;
-  if (background && !/^#[0-9a-f]{6}$/i.test(background)) {
-    throw new Error("The background colour must look like #1a1a2e.");
-  }
-  const source = input.layout ?? DEFAULT_SHEET_LAYOUT;
-  const layout: PixelSheetLayout = {
-    columns: clampInt(source.columns, 0, 64, DEFAULT_SHEET_LAYOUT.columns),
-    rows: clampInt(source.rows, 0, 64, DEFAULT_SHEET_LAYOUT.rows),
-    padding: clampInt(source.padding, 0, 64, DEFAULT_SHEET_LAYOUT.padding),
-    spacing: clampInt(source.spacing, 0, 64, DEFAULT_SHEET_LAYOUT.spacing),
-    extrude: clampInt(source.extrude, 0, 8, DEFAULT_SHEET_LAYOUT.extrude),
-    trim: Boolean(source.trim),
-    uniformFrames: Boolean(source.uniformFrames),
-    maxSize: clampInt(source.maxSize, 64, 16384, DEFAULT_SHEET_LAYOUT.maxSize),
-  };
-  const outputs: PixelPackageOutputs = { ...DEFAULT_PACKAGE_OUTPUTS, ...(input.outputs ?? {}) };
-  return { ...input, background, layout, outputs, destination: input.destination?.trim() || null };
-}
-
-function clampInt(value: unknown, min: number, max: number, fallback: number): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(value)));
 }

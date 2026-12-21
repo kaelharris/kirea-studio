@@ -1,10 +1,6 @@
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
 import type { AppSettings, ModelRecord } from "../../shared/types";
-import {
-  DEFAULT_PACKAGE_OUTPUTS,
-  DEFAULT_SHEET_LAYOUT,
-} from "../../shared/pixel-package-types";
 import type { CivitaiClient } from "../civitai/civitai-client";
 import type { CivitaiDownloadManager } from "../civitai/download-manager";
 import type { CivitaiKeyStore } from "../civitai/secure-key-store";
@@ -137,12 +133,6 @@ export const PartialSettingsSchema = z
       .refine((v) => isAllowedLoopbackHost(v), "Only loopback ComfyUI hosts are permitted.")
       .optional(),
     comfyPort: z.number().int().min(1024).max(65535).optional(),
-    pixelBackendHost: z
-      .string()
-      .refine((v) => isAllowedLoopbackHost(v), "Only loopback Pixel backend hosts are permitted.")
-      .optional(),
-    pixelBackendPort: z.number().int().min(1024).max(65535).optional(),
-    pixelBackendWorkflowRoot: z.string().max(1024).optional(),
     managedComfyPath: z.string().max(1024).optional(),
     autoStartRuntime: z.boolean().optional(),
     outputDirectory: z.string().min(1).max(1024).optional(),
@@ -825,16 +815,7 @@ export const PixelKindSchema = z.enum([
 
 export const PixelPaletteIdSchema = z.enum(["kirea", "ember", "forest", "neon", "mono"]);
 export const PixelDirectionSchema = z.enum(["front", "back", "side"]);
-export const PixelExportFormatSchema = z.enum([
-  "png",
-  "sheet",
-  "gif",
-  "apng",
-  "zip",
-  "godot",
-  "unity",
-  "phaser",
-]);
+export const PixelExportFormatSchema = z.enum(["png", "gif", "apng"]);
 export const PixelIdSchema = z.string().min(1).max(64);
 export const PixelFrameIdSchema = z
   .string()
@@ -983,60 +964,6 @@ export const PixelExportRequestSchema = z
   })
   .strict();
 
-export const PixelPackageLayoutSchema = z
-  .object({
-    columns: z.number().int().min(0).max(256),
-    rows: z.number().int().min(0).max(256),
-    padding: z.number().int().min(0).max(64),
-    spacing: z.number().int().min(0).max(64),
-    extrude: z.number().int().min(0).max(8),
-    trim: z.boolean(),
-    uniformFrames: z.boolean(),
-    maxSize: z.number().int().min(64).max(16384),
-  })
-  .strict();
-
-export const PixelPackageOutputsSchema = z
-  .object({
-    frames: z.boolean(),
-    stills: z.boolean(),
-    combinedSheet: z.boolean(),
-    animationSheets: z.boolean(),
-    directionSheets: z.boolean(),
-    gif: z.boolean(),
-    apng: z.boolean(),
-  })
-  .strict();
-
-export const PixelPackageRequestSchema = z
-  .object({
-    jobId: z.string().uuid().optional(),
-    scope: z.enum(["asset", "animation", "character", "project"]),
-    projectId: PixelIdSchema.optional(),
-    characterId: PixelIdSchema.optional(),
-    assetId: PixelIdSchema.optional(),
-    animation: z.string().trim().min(1).max(60).optional(),
-    version: z.number().int().min(1).max(100000).optional(),
-    preset: z.enum(["generic", "godot", "unity", "phaser"]).default("generic"),
-    container: z.enum(["zip", "folder"]).default("zip"),
-    scale: z.number().int().min(1).max(8).default(1),
-    layout: PixelPackageLayoutSchema.default({ ...DEFAULT_SHEET_LAYOUT }),
-    outputs: PixelPackageOutputsSchema.default({ ...DEFAULT_PACKAGE_OUTPUTS }),
-    background: z
-      .string()
-      .regex(/^#[0-9a-f]{6}$/, "Background must be a #rrggbb colour.")
-      .nullable()
-      .default(null),
-    pivot: z.enum(["center", "bottom-center", "top-left"]).default("bottom-center"),
-    pixelsPerUnit: z.number().int().min(1).max(10000).default(100),
-    destination: z.string().max(1024).nullable().default(null),
-  })
-  .strict();
-
-export const PixelPackageJobSchema = z.string().uuid();
-
-export const PixelPackageRevealSchema = z.string().trim().min(1).max(1024);
-
 export const PixelAssetFiltersSchema = z
   .object({
     projectId: PixelIdSchema.optional(),
@@ -1046,78 +973,6 @@ export const PixelAssetFiltersSchema = z
   })
   .strict()
   .optional();
-
-const PixelAiImageInputSchema = z.discriminatedUnion("kind", [
-  z
-    .object({
-      kind: z.literal("asset"),
-      assetId: PixelIdSchema,
-      frameIndex: z.number().int().min(0).max(255).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("dataUrl"),
-      dataUrl: z
-        .string()
-        .max(28_000_000)
-        .regex(
-          /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/,
-          "Images must be PNG, JPEG or WebP data URLs."
-        ),
-      fileName: z.string().max(255).optional(),
-    })
-    .strict(),
-]);
-
-const PixelAiInpaintRegionSchema = z
-  .object({
-    x: z.number().int().min(0).max(255),
-    y: z.number().int().min(0).max(255),
-    width: z.number().int().min(1).max(256),
-    height: z.number().int().min(1).max(256),
-    grow: z.number().int().min(0).max(8).optional(),
-  })
-  .strict();
-
-export const PixelAiGenerateSchema = z
-  .object({
-    projectId: PixelIdSchema,
-    characterId: z.string().max(64).nullable().optional(),
-    parentAssetId: z.string().max(64).nullable().optional(),
-    kind: PixelKindSchema,
-    name: z.string().trim().min(1).max(120),
-    mode: z.enum(["text", "image", "reference", "inpaint", "directions"]),
-    prompt: z.string().max(10000),
-    negativePrompt: z.string().max(10000).optional(),
-    width: z.number().int().min(8).max(256),
-    height: z.number().int().min(8).max(256),
-    paletteId: PixelPaletteIdSchema,
-    seed: z.number().int().min(-1).max(4294967295).optional(),
-    style: z.string().max(64).optional(),
-    transparent: z.boolean().optional(),
-    steps: z.number().int().min(1).max(60).optional(),
-    longSide: z.number().int().min(512).max(2048).optional(),
-    conversion: z.enum(["direct", "ai"]).optional(),
-    strength: z.number().min(0).max(2).optional(),
-    directionCount: z.union([z.literal(4), z.literal(8)]).optional(),
-    image: PixelAiImageInputSchema.optional(),
-    reference: z
-      .object({
-        subject: PixelAiImageInputSchema,
-        style: PixelAiImageInputSchema.optional(),
-      })
-      .strict()
-      .optional(),
-    inpaint: z
-      .object({
-        base: PixelAiImageInputSchema,
-        region: PixelAiInpaintRegionSchema,
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
 
 export interface HandlerContext {
   paths: StudioPaths;

@@ -2,10 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Boxes,
   Copy,
   FolderOpen,
-  Grid3X3,
   Layers,
   Pause,
   Pencil,
@@ -29,7 +27,6 @@ import {
   Select,
 } from "../ui/Primitives";
 import { PixelImage, checkerStyle } from "./pixel-ui";
-import { PackageExportDialog, type PackageExportTarget } from "./PackageExportDialog";
 
 interface AnimationStudioProps {
   assets: PixelAssetRecord[];
@@ -67,7 +64,6 @@ export const AnimationStudioPanel: React.FC<AnimationStudioProps> = ({
   const [saving, setSaving] = useState(false);
   const [clipSaving, setClipSaving] = useState(false);
   const [clipNameDraft, setClipNameDraft] = useState("");
-  const [packageTarget, setPackageTarget] = useState<PackageExportTarget | null>(null);
   const [fpsDraft, setFpsDraft] = useState("10");
   const [durationDraft, setDurationDraft] = useState<Record<number, number>>({});
   const [nameDraft, setNameDraft] = useState<Record<number, string>>({});
@@ -437,12 +433,12 @@ export const AnimationStudioPanel: React.FC<AnimationStudioProps> = ({
     await persist(buildFrames(), `Frame ${index + 1} updated.`);
   };
 
-  const exportNow = async (format: "sheet" | "gif"): Promise<void> => {
+  const exportNow = async (format: "gif"): Promise<void> => {
     if (!detail) return;
     try {
       const result = await window.kirea.exportPixelAsset(detail.id, format, {
         scale: zoom <= 2 ? 4 : 2,
-        animation: format === "gif" && animation !== ALL ? animation : undefined,
+        animation: animation !== ALL ? animation : undefined,
       });
       await window.kirea.openPixelExportFolder(detail.id);
       onToast(`Exported ${result.frameCount} frames to ${result.filePath}`, "info");
@@ -506,27 +502,8 @@ export const AnimationStudioPanel: React.FC<AnimationStudioProps> = ({
           <Badge tone="neutral">v{detail.version}</Badge>
           <Badge tone="sand">{detail.paletteId}</Badge>
           <span className="ml-auto flex items-center gap-1.5">
-            <Button size="sm" variant="utility" onClick={() => void exportNow("sheet")}>
-              <Grid3X3 className="w-3 h-3" /> Sheet
-            </Button>
             <Button size="sm" variant="utility" onClick={() => void exportNow("gif")}>
               <Repeat className="w-3 h-3" /> GIF
-            </Button>
-            <Button
-              size="sm"
-              variant="utility"
-              onClick={() =>
-                setPackageTarget({
-                  scope: animation !== ALL ? "animation" : "asset",
-                  assetId: detail.id,
-                  projectId: detail.projectId,
-                  ...(animation !== ALL ? { animation } : {}),
-                  label:
-                    animation !== ALL ? `${detail.name} · ${animation}` : detail.name,
-                })
-              }
-            >
-              <Boxes className="w-3 h-3" /> Package
             </Button>
             <Button
               size="sm"
@@ -699,7 +676,7 @@ export const AnimationStudioPanel: React.FC<AnimationStudioProps> = ({
           )}
           <p className="text-[11px] text-fg-faint leading-relaxed border-t border-border pt-2">
             Frame edits are versioned. Saving a change increments the asset version and rewrites
-            the preview and sheet.
+            the preview.
           </p>
         </Card>
       </div>
@@ -963,18 +940,11 @@ export const AnimationStudioPanel: React.FC<AnimationStudioProps> = ({
       <div className="flex items-center gap-2 text-[11px] text-fg-faint">
         <FolderOpen className="w-3 h-3" />
         {saving
-          ? "Writing frames, preview and sheet…"
+          ? "Writing frames and preview…"
           : clipSaving
             ? "Writing animation clips…"
             : "All frame and clip data is stored on disk."}
       </div>
-
-      <PackageExportDialog
-        open={!!packageTarget}
-        onClose={() => setPackageTarget(null)}
-        target={packageTarget}
-        onToast={onToast}
-      />
     </div>
   );
 };

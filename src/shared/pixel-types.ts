@@ -11,15 +11,7 @@ export type PixelKind =
 export type PixelEngineKind = "pixelbolt" | "comfyui" | "imported";
 export type PixelDirection = "front" | "back" | "side";
 
-export type PixelExportFormat =
-  | "png"
-  | "sheet"
-  | "gif"
-  | "apng"
-  | "zip"
-  | "godot"
-  | "unity"
-  | "phaser";
+export type PixelExportFormat = "png" | "gif" | "apng";
 
 export interface PixelPalettePreset {
   id: string;
@@ -149,7 +141,6 @@ export interface PixelAssetRecord {
   palette: string[];
   previewDataUrl: string;
   previewPath: string;
-  sheetPath: string | null;
   recipeJson: string;
   parentAssetId: string | null;
   version: number;
@@ -174,7 +165,6 @@ export interface PixelAnimationRecord {
 export interface PixelAssetDetail extends PixelAssetRecord {
   frames: PixelFrameRecord[];
   animations: Record<string, PixelAnimationRecord>;
-  generation: import("./pixel-ai-types").PixelAiGenerationMetadata | null;
 }
 
 export interface PixelAssetVersion {
@@ -256,22 +246,4 @@ export interface PixelExportResult {
   height: number;
   frameCount: number;
   note?: string;
-}
-
-export interface SpriteKilnWorkflowReport {
-  file: string;
-  title: string;
-  nodeCount: number;
-  nodeTypes: string[];
-  modelFiles: string[];
-  customNodeTypes: string[];
-  runnable: boolean;
-  reason: string | null;
-}
-
-export interface SpriteKilnReport {
-  available: boolean;
-  rootPath: string;
-  workflows: SpriteKilnWorkflowReport[];
-  message: string;
 }

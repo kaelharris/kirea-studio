@@ -178,15 +178,6 @@ pub struct RecipeAnimation {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct RecipeSheet {
-    pub columns: i64,
-    pub padding: i64,
-    pub scale: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trim: Option<bool>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Recipe {
     pub version: i64,
     pub name: String,
@@ -198,8 +189,6 @@ pub struct Recipe {
     pub frames: Vec<RecipeFrame>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub animations: Option<OrderedMap<RecipeAnimation>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sheet: Option<RecipeSheet>,
 }
 
 impl RecipeAnimation {
@@ -668,18 +657,6 @@ fn character_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -
         symbols,
         frames,
         animations: Some(animations),
-        sheet: Some(RecipeSheet {
-            columns: 4,
-            padding: 0,
-            scale: if input.width <= 32 {
-                4
-            } else if input.width <= 64 {
-                2
-            } else {
-                1
-            },
-            trim: None,
-        }),
     }
 }
 
@@ -748,12 +725,6 @@ fn creature_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) ->
             blink,
         ],
         animations: Some(animations),
-        sheet: Some(RecipeSheet {
-            columns: 3,
-            padding: 0,
-            scale: if input.width <= 32 { 4 } else { 2 },
-            trim: None,
-        }),
     }
 }
 
@@ -823,15 +794,7 @@ fn weapon_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> R
             "k",
         ),
     ];
-    single_frame_recipe(
-        input,
-        palette,
-        ops,
-        "rest",
-        if w <= 32 { 4 } else { 2 },
-        input.width,
-        input.height,
-    )
+    single_frame_recipe(input, palette, ops, "rest", input.width, input.height)
 }
 
 fn item_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> Recipe {
@@ -895,15 +858,7 @@ fn item_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> Rec
             "k",
         ),
     ];
-    single_frame_recipe(
-        input,
-        palette,
-        ops,
-        "rest",
-        if w <= 32 { 4 } else { 2 },
-        input.width,
-        input.height,
-    )
+    single_frame_recipe(input, palette, ops, "rest", input.width, input.height)
 }
 
 fn object_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> Recipe {
@@ -967,15 +922,7 @@ fn object_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> R
             "k",
         ),
     ];
-    single_frame_recipe(
-        input,
-        palette,
-        ops,
-        "rest",
-        if w <= 32 { 4 } else { 2 },
-        input.width,
-        input.height,
-    )
+    single_frame_recipe(input, palette, ops, "rest", input.width, input.height)
 }
 
 fn single_frame_recipe(
@@ -983,7 +930,6 @@ fn single_frame_recipe(
     palette: OrderedMap<String>,
     ops: Vec<RecipeOp>,
     frame_name: &str,
-    sheet_scale: i64,
     width: i64,
     height: i64,
 ) -> Recipe {
@@ -1000,12 +946,6 @@ fn single_frame_recipe(
         symbols: OrderedMap::new(),
         frames: vec![frame],
         animations: Some(animations),
-        sheet: Some(RecipeSheet {
-            columns: 1,
-            padding: 0,
-            scale: sheet_scale,
-            trim: None,
-        }),
     }
 }
 
@@ -1059,7 +999,7 @@ fn tileset_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> 
             }
         }
     }
-    single_frame_recipe(input, palette, ops, "sheet", 1, w, h)
+    single_frame_recipe(input, palette, ops, "tiles", w, h)
 }
 
 fn environment_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> Recipe {
@@ -1135,15 +1075,7 @@ fn environment_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>)
             "d",
         ),
     ];
-    single_frame_recipe(
-        input,
-        palette,
-        ops,
-        "vista",
-        if w <= 64 { 3 } else { 2 },
-        input.width,
-        input.height,
-    )
+    single_frame_recipe(input, palette, ops, "vista", input.width, input.height)
 }
 
 fn effect_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> Recipe {
@@ -1218,12 +1150,6 @@ fn effect_recipe(input: &BuildRecipeInput<'_>, palette: OrderedMap<String>) -> R
         symbols: OrderedMap::new(),
         frames,
         animations: Some(animations),
-        sheet: Some(RecipeSheet {
-            columns: steps as i64,
-            padding: 0,
-            scale: if w <= 32 { 4 } else { 2 },
-            trim: None,
-        }),
     }
 }
 
@@ -1300,7 +1226,6 @@ mod tests {
             animations.keys().cloned().collect::<Vec<_>>(),
             vec!["idle", "walk", "run", "attack", "jump", "hurt", "death"]
         );
-        assert_eq!(recipe.sheet.as_ref().unwrap().scale, 4);
         assert_eq!(recipe.symbols.get("sword").map(Vec::len), Some(13));
     }
 
@@ -1420,7 +1345,7 @@ mod tests {
     }
 
     /// Differential gate for the render/export layer: dumps recipe + native
-    /// render/atlas/PNG/APNG/GIF artefacts so
+    /// render/PNG/APNG/GIF artefacts so
     /// `scripts/verify-pixel-render-node.mjs` can rebuild everything with the
     /// vendored pixelbolt engine in Node and deep-compare.
     #[test]
@@ -1466,11 +1391,6 @@ mod tests {
                             continue;
                         }
                     };
-                    let atlas =
-                        crate::pixelbolt::build_atlas(&project).expect("native atlas failed");
-                    let atlas_png =
-                        crate::pixelbolt::encode_png(&atlas.data, atlas.width, atlas.height)
-                            .expect("native atlas png failed");
                     let frame0_png = crate::pixelbolt::encode_png(
                         &project.frames[0].data,
                         project.width,
@@ -1538,19 +1458,6 @@ mod tests {
                                     "loop": a.loop_,
                                     "duration": a.duration,
                                 })).collect::<Vec<_>>(),
-                                "sheet": {
-                                    "columns": project.sheet.columns,
-                                    "padding": project.sheet.padding,
-                                    "scale": project.sheet.scale,
-                                    "width": project.sheet.width,
-                                    "height": project.sheet.height,
-                                },
-                                "atlas": {
-                                    "width": atlas.width,
-                                    "height": atlas.height,
-                                    "data": STANDARD.encode(&atlas.data),
-                                },
-                                "atlasPng": STANDARD.encode(&atlas_png),
                                 "frame0Png": STANDARD.encode(&frame0_png),
                                 "apng": STANDARD.encode(&apng),
                                 "apngAnimation": first_name,

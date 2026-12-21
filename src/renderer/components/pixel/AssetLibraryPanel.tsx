@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
-  Boxes,
   Copy,
   Download,
   FolderOpen,
@@ -47,8 +46,6 @@ import {
   PixelImage,
   formatPixelDate,
 } from "./pixel-ui";
-import { SpriteKilnPanel } from "./SpriteKilnPanel";
-import { PackageExportDialog, type PackageExportTarget } from "./PackageExportDialog";
 
 const KIND_OPTIONS: PixelKind[] = [
   "character",
@@ -63,13 +60,8 @@ const KIND_OPTIONS: PixelKind[] = [
 
 const EXPORT_FORMATS: Array<{ id: PixelExportFormat; label: string; hint: string }> = [
   { id: "png", label: "PNG frame", hint: "Single frame at native pixels." },
-  { id: "sheet", label: "Sprite sheet", hint: "All frames atlased horizontally." },
   { id: "gif", label: "Animated GIF", hint: "Looping animation at the chosen scale." },
   { id: "apng", label: "Animated APNG", hint: "Lossless animation with alpha." },
-  { id: "zip", label: "ZIP bundle", hint: "Frames, sheet, recipe and metadata." },
-  { id: "godot", label: "Godot SpriteFrames", hint: ".tres plus sheet PNG." },
-  { id: "unity", label: "Unity atlas JSON", hint: "Sheet plus frame rectangles." },
-  { id: "phaser", label: "Phaser atlas JSON", hint: "Atlas metadata for Phaser 3." },
 ];
 
 interface AssetLibraryProps {
@@ -109,13 +101,12 @@ export const AssetLibraryPanel: React.FC<AssetLibraryProps> = ({
 
   const [exportTarget, setExportTarget] = useState<PixelAssetRecord | null>(null);
   const [exportDetail, setExportDetail] = useState<PixelAssetDetail | null>(null);
-  const [exportFormat, setExportFormat] = useState<PixelExportFormat>("sheet");
+  const [exportFormat, setExportFormat] = useState<PixelExportFormat>("png");
   const [exportScale, setExportScale] = useState(2);
   const [exportAnimation, setExportAnimation] = useState("");
   const [exportFrame, setExportFrame] = useState(0);
   const [exportResult, setExportResult] = useState<PixelExportResult | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [packageTarget, setPackageTarget] = useState<PackageExportTarget | null>(null);
 
   const [versionsTarget, setVersionsTarget] = useState<PixelAssetRecord | null>(null);
   const [versions, setVersions] = useState<PixelAssetVersion[]>([]);
@@ -211,7 +202,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryProps> = ({
     setExportResult(null);
     setExportDetail(null);
     setExportScale(asset.width <= 32 ? 4 : 2);
-    setExportFormat("sheet");
+    setExportFormat("png");
     setExportFrame(0);
     setExportAnimation("");
     try {
@@ -345,7 +336,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryProps> = ({
     const name =
       importForm.name.trim() ||
       selectedImage?.fileName.replace(/\.[a-z0-9]+$/i, "") ||
-      "Imported sprite";
+      "Imported asset";
     setImporting(true);
     try {
       const detail = await window.kirea.importPixelAsset({
@@ -510,22 +501,6 @@ export const AssetLibraryPanel: React.FC<AssetLibraryProps> = ({
                     <Button
                       size="sm"
                       variant="utility"
-                      onClick={() =>
-                        setPackageTarget({
-                          scope: "asset",
-                          assetId: asset.id,
-                          projectId: asset.projectId,
-                          label: asset.name,
-                        })
-                      }
-                      aria-label={`Export ${asset.name} as a game-ready package`}
-                      title="Game-ready package"
-                    >
-                      <Boxes className="w-3 h-3" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="utility"
                       onClick={() => void openVersions(asset)}
                       aria-label={`Version history for ${asset.name}`}
                     >
@@ -615,7 +590,6 @@ export const AssetLibraryPanel: React.FC<AssetLibraryProps> = ({
             rows, recipes and exports, not image blobs.
           </p>
         </Card>
-        <SpriteKilnPanel />
       </div>
 
       <Modal
@@ -885,13 +859,6 @@ export const AssetLibraryPanel: React.FC<AssetLibraryProps> = ({
         )}
       </Modal>
 
-      <PackageExportDialog
-        open={!!packageTarget}
-        onClose={() => setPackageTarget(null)}
-        target={packageTarget}
-        onToast={onToast}
-      />
-
       <ConfirmDialog
         open={!!restoreTarget}
         onClose={() => setRestoreTarget(null)}
@@ -999,80 +966,10 @@ export const AssetLibraryPanel: React.FC<AssetLibraryProps> = ({
               </p>
             </PixelField>
 
-            {generationDetail.generation ? (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <span className="text-fg-muted">Workflow</span>
-                    <p className="font-mono text-fg break-all">
-                      {generationDetail.generation.workflowId} ·{" "}
-                      {generationDetail.generation.workflowFile}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-fg-muted">Model</span>
-                    <p className="font-mono text-fg break-all">
-                      {generationDetail.generation.model}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-fg-muted">Backend</span>
-                    <p className="font-mono text-fg">
-                      {generationDetail.generation.backend} ·{" "}
-                      {generationDetail.generation.backendVersion ?? "unknown version"}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-fg-muted">SpriteKiln prompt id</span>
-                    <p className="font-mono text-fg break-all">
-                      {generationDetail.generation.promptId}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-fg-muted">Generated</span>
-                    <p className="font-mono text-fg">
-                      {formatPixelDate(generationDetail.generation.timestamp)}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-fg-muted">Style</span>
-                    <p className="font-mono text-fg">
-                      {generationDetail.generation.style ?? "default"}
-                    </p>
-                  </div>
-                </div>
-                {generationDetail.generation.reference ? (
-                  <div>
-                    <span className="text-fg-muted">Reference</span>
-                    <p className="text-fg">
-                      {generationDetail.generation.reference.subject.label}
-                      {generationDetail.generation.reference.style
-                        ? ` · style: ${generationDetail.generation.reference.style.label}`
-                        : ""}
-                    </p>
-                  </div>
-                ) : null}
-                <PixelField label="Settings">
-                  <pre className="rounded border border-border bg-surface-subtle p-2 text-[10px] text-fg-muted overflow-auto max-h-40">
-                    {JSON.stringify(generationDetail.generation.settings, null, 2)}
-                  </pre>
-                </PixelField>
-                {generationDetail.generation.notes.length ? (
-                  <PixelField label="Notes">
-                    <ul className="list-disc pl-4 text-fg-muted space-y-1">
-                      {generationDetail.generation.notes.map((note, index) => (
-                        <li key={index}>{note}</li>
-                      ))}
-                    </ul>
-                  </PixelField>
-                ) : null}
-              </>
-            ) : (
-              <p className="text-fg-faint">
-                No SpriteKiln generation sidecar is stored for this asset. Procedural or imported
-                assets still keep their recipe and version provenance.
-              </p>
-            )}
+            <p className="text-fg-faint">
+              Recipe, prompt and version provenance are stored with every asset. Sprite-AI
+              generation sidecars were retired and are no longer surfaced.
+            </p>
           </div>
         ) : (
           <p className="text-small text-fg-muted">No generation information available.</p>

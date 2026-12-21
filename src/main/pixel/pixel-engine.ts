@@ -15,45 +15,10 @@ export interface RenderedProject {
   frames: RenderedFrame[];
   animations: Record<string, { frames: number[]; loop: boolean; duration: number }>;
   warnings: string[];
-  sheet: { columns: number; padding: number; scale: number };
-}
-
-export interface PixelAtlas {
-  data: Uint8ClampedArray;
-  width: number;
-  height: number;
-  metadata: {
-    frames: Record<
-      string,
-      {
-        frame: { x: number; y: number; w: number; h: number };
-        spriteSourceSize: { x: number; y: number; w: number; h: number };
-        sourceSize: { w: number; h: number };
-        duration: number;
-      }
-    >;
-    animations: Record<string, { frames: string[]; loop: boolean; duration: number }>;
-    meta: { image: string; size: { w: number; h: number }; scale: string; frameTags: unknown[] };
-  };
-}
-
-export interface SpriteFramesAtlas {
-  frames: Record<
-    string,
-    {
-      frame: { x: number; y: number; w: number; h: number };
-      spriteSourceSize: { x: number; y: number; w: number; h: number };
-      sourceSize: { w: number; h: number };
-      duration: number;
-    }
-  >;
-  animations: Record<string, { frames: string[]; loop: boolean }>;
-  meta: { image: string };
 }
 
 export interface PixelboltModule {
   renderProject(spec: unknown): RenderedProject;
-  buildAtlas(project: RenderedProject): PixelAtlas;
   encodePNG(data: Uint8ClampedArray, width: number, height: number): Buffer;
   encodeGIF(
     frames: Array<{ data: Uint8ClampedArray; duration: number }>,
@@ -88,12 +53,6 @@ export interface PixelboltModule {
     duration: number;
     loop: boolean;
     notes: string[];
-  };
-  createZip(files: Map<string, Uint8Array>): Buffer;
-  godotTiming(durations: number[]): { speed: number; durations: number[]; exact: boolean };
-  spriteFrames(atlas: SpriteFramesAtlas, options?: { image?: string }): {
-    text: string;
-    approximate: string[];
   };
   decodePNG(bytes: Buffer): { data: Uint8ClampedArray; width: number; height: number };
   scalePixels(
@@ -172,9 +131,8 @@ export async function renderRecipe(recipe: unknown): Promise<RenderedProject> {
 export async function writeRenderFiles(
   engine: PixelboltModule,
   render: RenderedProject,
-  directory: string,
-  slug: string
-): Promise<{ framePaths: string[]; previewPath: string; sheetPath: string }> {
+  directory: string
+): Promise<{ framePaths: string[]; previewPath: string }> {
   await fs.mkdir(directory, { recursive: true });
   const framePaths: string[] = [];
   for (const [index, frame] of render.frames.entries()) {
@@ -190,10 +148,7 @@ export async function writeRenderFiles(
     render.width,
     render.height
   );
-  const sheetPath = path.join(directory, `${slug}-sheet.png`);
-  const atlas = engine.buildAtlas(render);
-  await writePngDurable(engine, sheetPath, atlas.data, atlas.width, atlas.height);
-  return { framePaths, previewPath, sheetPath };
+  return { framePaths, previewPath };
 }
 
 async function writePngDurable(
@@ -210,23 +165,6 @@ async function writePngDurable(
       `Wrote ${decoded.width}×${decoded.height} to ${path.basename(filePath)}; expected ${width}×${height}.`
     );
   }
-}
-
-export async function writePreviewFile(
-  engine: PixelboltModule,
-  render: RenderedProject,
-  directory: string
-): Promise<{ previewPath: string; sheetPath: string }> {
-  await fs.mkdir(directory, { recursive: true });
-  const previewPath = path.join(directory, "preview.png");
-  await fs.writeFile(
-    previewPath,
-    engine.encodePNG(render.frames[0]!.data, render.width, render.height)
-  );
-  const atlas = engine.buildAtlas(render);
-  const sheetPath = path.join(directory, "sheet.png");
-  await fs.writeFile(sheetPath, engine.encodePNG(atlas.data, atlas.width, atlas.height));
-  return { previewPath, sheetPath };
 }
 
 export async function dataUrlToPng(dataUrl: string): Promise<Buffer> {

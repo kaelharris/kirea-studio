@@ -28,7 +28,6 @@ export interface PixelAssetInsert {
   palette: string[];
   recipeJson: string;
   previewPath: string;
-  sheetPath: string | null;
   parentAssetId: string | null;
 }
 
@@ -161,9 +160,9 @@ export class PixelRepository {
         .prepare(
           `INSERT INTO pixel_assets (
              id, project_id, character_id, name, kind, engine, width, height, frame_count,
-             prompt, seed, palette_id, palette_json, recipe_json, preview_path, sheet_path,
+             prompt, seed, palette_id, palette_json, recipe_json, preview_path,
              parent_asset_id, version, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
         )
         .run(
           asset.id,
@@ -181,7 +180,6 @@ export class PixelRepository {
           JSON.stringify(asset.palette),
           asset.recipeJson,
           asset.previewPath,
-          asset.sheetPath,
           asset.parentAssetId,
           now,
           now
@@ -244,7 +242,6 @@ export class PixelRepository {
     patch: {
       recipeJson: string;
       previewPath: string;
-      sheetPath: string | null;
       frameCount: number;
       version: number;
       width: number;
@@ -259,7 +256,7 @@ export class PixelRepository {
       this.studioDb.db
         .prepare(
           `UPDATE pixel_assets SET
-             frame_count = ?, recipe_json = ?, preview_path = ?, sheet_path = ?,
+             frame_count = ?, recipe_json = ?, preview_path = ?,
              version = ?, width = ?, height = ?, palette_json = ?, updated_at = ?
            WHERE id = ?`
         )
@@ -267,7 +264,6 @@ export class PixelRepository {
           patch.frameCount,
           patch.recipeJson,
           patch.previewPath,
-          patch.sheetPath,
           patch.version,
           patch.width,
           patch.height,
@@ -556,7 +552,6 @@ function mapAssetRow(row: Record<string, unknown>): PixelAssetRecord {
     palette,
     previewDataUrl: "",
     previewPath: String(row.preview_path ?? ""),
-    sheetPath: row.sheet_path ? String(row.sheet_path) : null,
     recipeJson: String(row.recipe_json ?? "{}"),
     parentAssetId: row.parent_asset_id ? String(row.parent_asset_id) : null,
     version: Number(row.version ?? 1),

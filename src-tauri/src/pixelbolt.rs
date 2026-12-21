@@ -2,8 +2,8 @@
 //! (`external/pixel-engines/pixelbolt/src/{core,png,import,gif}.js`) that
 //! Kirea's Pixel Studio actually exercises: recipe rendering (grid/stamp/
 //! pixel/rect/ellipse/clear ops, `from` + translate/flip frames, pixel
-//! corrections, animations, sheet planning), scalePixels, atlas building,
-//! PNG encode/decode, APNG encode and the GIF89a encoder (exact colours, no
+//! corrections, animations), scalePixels, PNG encode/decode, APNG encode and
+//! the GIF89a encoder (exact colours, no
 //! quantization) including the animation wrapper with its user-visible notes.
 //!
 //! Ops outside that grammar reject explicitly instead of silently rendering
@@ -28,17 +28,6 @@ pub struct AnimationClip {
     pub duration: i64,
 }
 
-pub struct SheetSpec {
-    pub columns: i64,
-    pub padding: i64,
-    pub scale: i64,
-    // Mirrors the pixelbolt sheet shape; only the differential dump tests read these.
-    #[allow(dead_code)]
-    pub width: i64,
-    #[allow(dead_code)]
-    pub height: i64,
-}
-
 pub struct RenderedProject {
     // Mirrors the pixelbolt project shape; only the differential dump tests read this.
     #[allow(dead_code)]
@@ -48,13 +37,6 @@ pub struct RenderedProject {
     pub palette: OrderedMap<String>,
     pub frames: Vec<RenderedFrame>,
     pub animations: OrderedMap<AnimationClip>,
-    pub sheet: SheetSpec,
-}
-
-pub struct Atlas {
-    pub data: Vec<u8>,
-    pub width: usize,
-    pub height: usize,
 }
 
 fn fail(path: impl AsRef<str>, message: impl AsRef<str>) -> String {
@@ -435,7 +417,6 @@ pub fn render_project(recipe: &Recipe) -> Result<RenderedProject, String> {
     }
 
     let animations = read_animations(recipe, &rendered)?;
-    let sheet = read_sheet(recipe, frame_count, width as i64, height as i64)?;
 
     Ok(RenderedProject {
         name: recipe.name.clone(),
@@ -444,7 +425,6 @@ pub fn render_project(recipe: &Recipe) -> Result<RenderedProject, String> {
         palette: recipe.palette.clone(),
         frames: rendered,
         animations,
-        sheet,
     })
 }
 
@@ -735,59 +715,8 @@ fn read_animations(
     Ok(out)
 }
 
-fn read_sheet(
-    recipe: &Recipe,
-    frame_count: usize,
-    width: i64,
-    height: i64,
-) -> Result<SheetSpec, String> {
-    let columns = integer_in_range(
-        recipe
-            .sheet
-            .as_ref()
-            .map_or((frame_count as i64).min(8), |sheet| sheet.columns),
-        "project.sheet.columns",
-        1,
-        256,
-    )?;
-    let padding = integer_in_range(
-        recipe.sheet.as_ref().map_or(0, |sheet| sheet.padding),
-        "project.sheet.padding",
-        0,
-        16,
-    )?;
-    let scale = integer_in_range(
-        recipe.sheet.as_ref().map_or(1, |sheet| sheet.scale),
-        "project.sheet.scale",
-        1,
-        16,
-    )?;
-    if recipe.sheet.as_ref().and_then(|sheet| sheet.trim) == Some(true) {
-        return Err(fail(
-            "project.sheet.trim",
-            "trimmed sheets are not supported by the native renderer yet",
-        ));
-    }
-    let sheet_width = columns * (width + padding * 2) * scale;
-    let sheet_height =
-        frame_count.div_ceil(columns as usize) as i64 * (height + padding * 2) * scale;
-    if sheet_width * sheet_height > 16_777_216 {
-        return Err(fail(
-            "project.sheet",
-            "atlas exceeds 16,777,216 pixels; reduce scale or columns",
-        ));
-    }
-    Ok(SheetSpec {
-        columns,
-        padding,
-        scale,
-        width: sheet_width,
-        height: sheet_height,
-    })
-}
-
 // ---------------------------------------------------------------------------
-// scalePixels + buildAtlas (non-trim)
+// scalePixels
 // ---------------------------------------------------------------------------
 
 pub fn scale_pixels(data: &[u8], width: i64, height: i64, scale: i64) -> Result<Vec<u8>, String> {
@@ -815,48 +744,6 @@ pub fn scale_pixels(data: &[u8], width: i64, height: i64, scale: i64) -> Result<
         }
     }
     Ok(result)
-}
-
-pub fn build_atlas(project: &RenderedProject) -> Result<Atlas, String> {
-    let s = project.sheet.scale;
-    let grid_width = project.sheet.columns * (project.width as i64 + project.sheet.padding * 2) * s;
-    let grid_height = project
-        .frames
-        .len()
-        .div_ceil(project.sheet.columns as usize) as i64
-        * (project.height as i64 + project.sheet.padding * 2)
-        * s;
-    if grid_width * grid_height > 16_777_216 {
-        return Err(fail(
-            "project.sheet",
-            "atlas exceeds 16,777,216 pixels; reduce scale or columns",
-        ));
-    }
-    let atlas_width = grid_width as usize;
-    let atlas_height = grid_height as usize;
-    let mut data = vec![0u8; atlas_width * atlas_height * 4];
-    let row_bytes = (project.width as i64 * s * 4) as usize;
-    for (i, frame) in project.frames.iter().enumerate() {
-        let pixels = scale_pixels(&frame.data, project.width as i64, project.height as i64, s)?;
-        let x = ((i as i64 % project.sheet.columns)
-            * (project.width as i64 + project.sheet.padding * 2)
-            + project.sheet.padding)
-            * s;
-        let y = ((i as i64 / project.sheet.columns)
-            * (project.height as i64 + project.sheet.padding * 2)
-            + project.sheet.padding)
-            * s;
-        for row in 0..(project.height as i64 * s) as usize {
-            let from = row * row_bytes;
-            let to = ((y as usize + row) * atlas_width + x as usize) * 4;
-            data[to..to + row_bytes].copy_from_slice(&pixels[from..from + row_bytes]);
-        }
-    }
-    Ok(Atlas {
-        data,
-        width: atlas_width,
-        height: atlas_height,
-    })
 }
 
 // ---------------------------------------------------------------------------
@@ -2218,7 +2105,7 @@ mod tests {
     }
 
     #[test]
-    fn animations_and_sheet_defaults() {
+    fn animations_are_read_from_recipe() {
         let recipe = tiny_character_recipe();
         let project = render_project(&recipe).unwrap();
         let idle = project.animations.get("idle").unwrap();
@@ -2228,10 +2115,6 @@ mod tests {
         assert_eq!(blink.frames, vec![0, 2, 0]);
         assert!(!blink.loop_);
         assert_eq!(blink.duration, 420 + 140 + 420);
-        assert_eq!(project.sheet.columns, 3);
-        assert_eq!(project.sheet.scale, 4);
-        assert_eq!(project.sheet.width, 3 * 16 * 4);
-        assert_eq!(project.sheet.height, 16 * 4);
     }
 
     #[test]
@@ -2363,23 +2246,6 @@ mod tests {
         assert_eq!(&scaled[4..8], &[1, 2, 3, 4]);
         assert_eq!(&scaled[8..12], &[5, 6, 7, 8]);
         assert_eq!(&scaled[16..20], &[1, 2, 3, 4]); // second row duplicates first
-    }
-
-    #[test]
-    fn atlas_blits_grid_positions() {
-        let recipe = tiny_character_recipe();
-        let project = render_project(&recipe).unwrap();
-        let atlas = build_atlas(&project).unwrap();
-        assert_eq!(atlas.width, (3 * 16 * 4) as usize);
-        assert_eq!(atlas.height, (16 * 4) as usize);
-        // Frame 0 blits at the grid origin; compare row by row (different strides).
-        let scaled = scale_pixels(&project.frames[0].data, 16, 16, 4).unwrap();
-        let block = 16 * 4 * 4;
-        for row in 0..(16 * 4) {
-            let atlas_row = &atlas.data[row * atlas.width * 4..row * atlas.width * 4 + block];
-            let scaled_row = &scaled[row * block..(row + 1) * block];
-            assert_eq!(atlas_row, scaled_row, "atlas row {row}");
-        }
     }
 
     #[test]

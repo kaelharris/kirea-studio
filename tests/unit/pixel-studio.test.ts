@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ComfyRuntimeManager } from "../../src/main/comfy/runtime-manager";
 import { StudioDatabase } from "../../src/main/db/database";
 import { StudioRepository } from "../../src/main/db/repositories";
 import { StudioLogger } from "../../src/main/logger";
@@ -38,7 +37,6 @@ function makeHarness() {
     charactersDir: path.join(root, "characters"),
     pixelAssetsDir: path.join(root, "pixel-assets"),
     pixelExportsDir: path.join(root, "pixel-exports"),
-    pixelAiTempDir: path.join(root, "pixel-ai-temp"),
   };
   for (const dir of Object.values(paths)) {
     if (typeof dir === "string" && path.extname(dir) === "") fs.mkdirSync(dir, { recursive: true });
@@ -47,19 +45,12 @@ function makeHarness() {
   databases.push(db);
   const repo = new StudioRepository(db);
   const logger = new StudioLogger(paths.logsDir);
-  const runtime = {
-    getApiClient: () => ({
-      getAllObjectInfo: async () => {
-        throw new Error("runtime offline");
-      },
-    }),
-  } as unknown as ComfyRuntimeManager;
-  const service = new PixelService(paths, repo, runtime, logger);
+  const service = new PixelService(paths, repo, logger);
   const reopen = (): PixelService => {
     db.close();
     const reopened = new StudioDatabase(paths.dbPath);
     databases.push(reopened);
-    return new PixelService(paths, new StudioRepository(reopened), runtime, logger);
+    return new PixelService(paths, new StudioRepository(reopened), logger);
   };
   return { root, paths, db, repo, service, reopen };
 }
@@ -238,7 +229,7 @@ describe("PixelService", () => {
     );
   });
 
-  it("exports sprite sheets, GIFs, and ZIP bundles with real files", async () => {
+  it("exports PNG frames, GIFs, and APNGs with real files", async () => {
     const { service } = makeHarness();
     const project = service.listProjects()[0]!;
     const detail = await service.generateAsset({
@@ -250,20 +241,16 @@ describe("PixelService", () => {
       paletteId: "neon",
       seed: 11,
     });
-    const sheet = await service.exportAsset(detail.id, "sheet");
-    expect(fs.statSync(sheet.filePath).size).toBeGreaterThan(100);
+    const png = await service.exportAsset(detail.id, "png", { scale: 4, frameIndex: 2 });
+    expect(fs.statSync(png.filePath).size).toBeGreaterThan(100);
     const gif = await service.exportAsset(detail.id, "gif", { scale: 4 });
     expect(fs.statSync(gif.filePath).size).toBeGreaterThan(100);
     expect(gif.frameCount).toBe(6);
-    const zip = await service.exportAsset(detail.id, "zip");
-    expect(fs.statSync(zip.filePath).size).toBeGreaterThan(200);
-    const phaser = await service.exportAsset(detail.id, "phaser");
-    const atlas = JSON.parse(fs.readFileSync(phaser.filePath, "utf8")) as {
-      frames: Record<string, unknown>;
-      animations: Record<string, unknown>;
-    };
-    expect(Object.keys(atlas.frames)).toHaveLength(6);
-    expect(Object.keys(atlas.animations)).toContain("burst");
+    const apng = await service.exportAsset(detail.id, "apng");
+    expect(fs.statSync(apng.filePath).size).toBeGreaterThan(200);
+    await expect(service.exportAsset(detail.id, "zip" as never)).rejects.toThrow(
+      /Unsupported|unknown|invalid/i
+    );
   });
 
   it("keeps frame ids and artwork stable through reorder, rename, duplicate, delete, and reload", async () => {
@@ -560,154 +547,6 @@ describe("PixelService", () => {
     expect(retried.frames.map((frame) => frame.dataUrl)).toEqual(
       before.frames.map((frame) => frame.dataUrl)
     );
-  });
-
-  it("links an imported generation to a parent asset and rejects a parent from another project", async () => {
-    const { service } = makeHarness();
-    const project = service.listProjects()[0]!;
-    const identity = await service.generateAsset({
-      projectId: project.id,
-      kind: "character",
-      name: "Identity",
-      width: 16,
-      height: 16,
-      paletteId: "kirea",
-      seed: 5,
-    });
-    const png = await sharp({
-      create: {
-        width: 16,
-        height: 16,
-        channels: 4,
-        background: { r: 30, g: 60, b: 200, alpha: 1 },
-      },
-    })
-      .png()
-      .toBuffer();
-    const generation = {
-      backend: "spritekiln" as const,
-      backendVersion: "0.41.0",
-      workflowId: "reference_to_pixel" as const,
-      workflowFile: "03_reference_to_pixel_art.api.json",
-      model: "flux-2-klein-4b.safetensors",
-      prompt: "same character in a red cloak",
-      negativePrompt: "",
-      seed: 9,
-      width: 16,
-      height: 16,
-      paletteId: "kirea",
-      palette: ["#191920", "#4f7bfc", "#e8c9ae", "#d9c9a8", "#f2dc93"],
-      style: "character (front, RPG)",
-      timestamp: new Date(0).toISOString(),
-      promptId: "prompt-9",
-      reference: {
-        subject: { source: "asset" as const, label: "Identity" },
-        style: null,
-      },
-      settings: { referenceStrength: 0.7 },
-      notes: [],
-    };
-
-    const variation = await service.importGeneratedPng({
-      projectId: project.id,
-      parentAssetId: identity.id,
-      name: "Identity variation",
-      kind: "character",
-      prompt: "same character in a red cloak",
-      seed: 9,
-      paletteId: "kirea",
-      png,
-      width: 16,
-      height: 16,
-      generation,
-    });
-    expect(variation.parentAssetId).toBe(identity.id);
-    expect(variation.generation).toEqual(generation);
-
-    const otherProject = service.saveProject({ name: "Other" });
-    await expect(
-      service.importGeneratedPng({
-        projectId: otherProject.id,
-        parentAssetId: identity.id,
-        name: "Cross-project variation",
-        kind: "character",
-        prompt: "same character",
-        seed: 10,
-        paletteId: "kirea",
-        png,
-        width: 16,
-        height: 16,
-        generation,
-      })
-    ).rejects.toThrow("Parent asset not found in this project.");
-  });
-
-  it("imports a generated PNG with AI metadata and keeps it across versions", async () => {
-    const { paths, service } = makeHarness();
-    const project = service.listProjects()[0]!;
-    const png = await sharp({
-      create: {
-        width: 16,
-        height: 16,
-        channels: 4,
-        background: { r: 20, g: 40, b: 220, alpha: 1 },
-      },
-    })
-      .png()
-      .toBuffer();
-    const generation = {
-      backend: "spritekiln" as const,
-      backendVersion: "0.41.0",
-      workflowId: "text_to_pixel" as const,
-      workflowFile: "01_text_to_pixel_art.api.json",
-      model: "z_image_turbo.safetensors",
-      prompt: "a blue slime",
-      negativePrompt: "",
-      seed: 77,
-      width: 16,
-      height: 16,
-      paletteId: "kirea",
-      palette: ["#191920", "#4f7bfc", "#e8c9ae", "#d9c9a8", "#f2dc93"],
-      style: "game asset",
-      timestamp: new Date(0).toISOString(),
-      promptId: "prompt-77",
-      reference: null,
-      settings: { steps: 8, transparent: true },
-      notes: ["Negative prompts are stored but not applied."],
-    };
-
-    const imported = await service.importGeneratedPng({
-      projectId: project.id,
-      name: "AI Slime",
-      kind: "creature",
-      prompt: "a blue slime",
-      seed: 77,
-      paletteId: "kirea",
-      png,
-      width: 16,
-      height: 16,
-      generation,
-    });
-
-    expect(imported.engine).toBe("comfyui");
-    expect(imported.generation).toEqual(generation);
-    expect(imported.frameCount).toBe(1);
-    expect(imported.frames[0]?.dataUrl.startsWith("data:image/png;base64,")).toBe(true);
-    expect(
-      fs.existsSync(
-        path.join(framePaths(paths, imported.id, 1), "generation.json")
-      )
-    ).toBe(true);
-
-    const edited = await service.saveFrames(
-      imported.id,
-      withIndexes((await service.getAsset(imported.id)).frames)
-    );
-    expect(edited.version).toBe(2);
-    expect(edited.generation).toEqual(generation);
-    expect(
-      fs.existsSync(path.join(framePaths(paths, imported.id, 2), "generation.json"))
-    ).toBe(true);
   });
 
   it("round-trips palette and pixel edits through a saved version and restart (Workflow A)", async () => {

@@ -252,8 +252,6 @@ const api: KireaDesktopApi = {
   listPixelCharacters: (projectId) => ipcRenderer.invoke("pixel:listCharacters", projectId),
   savePixelCharacter: (input) => ipcRenderer.invoke("pixel:saveCharacter", input),
   deletePixelCharacter: (id) => ipcRenderer.invoke("pixel:deleteCharacter", id),
-  generatePixelCharacterViews: (characterId, seed, width, height) =>
-    ipcRenderer.invoke("pixel:generateCharacterViews", characterId, seed, width, height),
   listPixelAssets: (filters) => ipcRenderer.invoke("pixel:listAssets", filters),
   getPixelAsset: (id) => ipcRenderer.invoke("pixel:getAsset", id),
   generatePixelAsset: (input) => ipcRenderer.invoke("pixel:generateAsset", input),
@@ -285,20 +283,6 @@ const api: KireaDesktopApi = {
   openPixelExportFolder: (assetId) =>
     ipcRenderer.invoke("pixel:openExportFolder", assetId),
   pickPixelReferenceImage: () => ipcRenderer.invoke("pixel:pickImage"),
-  planPixelPackage: (request) => ipcRenderer.invoke("pixel:packagePlan", request),
-  exportPixelPackage: (request) => ipcRenderer.invoke("pixel:packageExport", request),
-  cancelPixelPackage: (jobId) => ipcRenderer.invoke("pixel:packageCancel", jobId),
-  pickPixelPackageDestination: () =>
-    ipcRenderer.invoke("pixel:packagePickDestination"),
-  revealPixelPackage: (targetPath) =>
-    ipcRenderer.invoke("pixel:packageReveal", targetPath),
-  getSpriteKilnReport: () => ipcRenderer.invoke("pixel:spriteKilnReport"),
-  getPixelAiStatus: () => ipcRenderer.invoke("pixel:aiStatus"),
-  testPixelAiConnection: () => ipcRenderer.invoke("pixel:aiTestConnection"),
-  generatePixelAi: (input) => ipcRenderer.invoke("pixel:aiGenerate", input),
-  cancelPixelAiJob: (jobId) => ipcRenderer.invoke("pixel:aiCancel", jobId),
-  getPixelAiJob: (jobId) => ipcRenderer.invoke("pixel:aiGetJob", jobId),
-  listPixelAiJobs: () => ipcRenderer.invoke("pixel:aiListJobs"),
 
   // Push events
   onRuntimeChanged: (cb) => subscribe("event:runtimeChanged", cb),
@@ -308,8 +292,6 @@ const api: KireaDesktopApi = {
     subscribe("event:civitaiDownloadProgress", cb),
   onImageCreated: (cb) => subscribe("event:imageCreated", cb),
   onVideoCreated: (cb) => subscribe("event:videoCreated", cb),
-  onPixelAiJobUpdated: (cb) => subscribe("event:pixelAiJobUpdated", cb),
-  onPixelPackageProgress: (cb) => subscribe("event:pixelPackageProgress", cb),
   onUpdateStateChanged: (cb) => subscribe("event:updateStateChanged", cb),
   onTrainingProgress: (cb) => subscribe("event:trainingProgress", cb),
   onTrainingLog: (cb) => subscribe("event:trainingLog", cb),

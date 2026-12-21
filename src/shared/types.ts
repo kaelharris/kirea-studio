@@ -81,11 +81,6 @@ export interface AppSettings {
   externalComfyPath: string;
   comfyHost: string;
   comfyPort: number;
-  /** Dedicated ComfyUI host for Pixel Studio AI generation; kept separate from the main runtime. */
-  pixelBackendHost: string;
-  pixelBackendPort: number;
-  /** Optional path to an external SpriteKiln checkout containing workflows/api. */
-  pixelBackendWorkflowRoot: string;
   managedComfyPath: string;
   autoStartRuntime: boolean;
   outputDirectory: string;

@@ -74,7 +74,6 @@ function makePaths(root: string): StudioPaths {
     charactersDir: path.join(root, "characters"),
     pixelAssetsDir: path.join(root, "pixel-assets"),
     pixelExportsDir: path.join(root, "pixel-exports"),
-    pixelAiTempDir: path.join(root, "temp", "pixel-ai"),
   };
 }
 
@@ -115,7 +114,7 @@ function makeJob(overrides: Partial<GenerationJob> = {}): GenerationJob {
   };
 }
 
-const SPRITE_RECIPE: PixelRecipe = {
+const ASSET_RECIPE: PixelRecipe = {
   version: 1,
   name: "pixie-idle",
   width: 32,
@@ -262,9 +261,8 @@ function makeFixture(): Fixture {
       seed: 3,
       paletteId: "kirea",
       palette: ["#111111", "#4f7bfc"],
-      recipeJson: JSON.stringify(SPRITE_RECIPE),
+      recipeJson: JSON.stringify(ASSET_RECIPE),
       previewPath,
-      sheetPath: null,
       parentAssetId: null,
     } satisfies PixelAssetInsert,
     []
@@ -285,7 +283,6 @@ function makeFixture(): Fixture {
       palette: [],
       recipeJson: "",
       previewPath: missingPreviewPath,
-      sheetPath: null,
       parentAssetId: null,
     } satisfies PixelAssetInsert,
     []

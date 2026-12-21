@@ -1941,7 +1941,7 @@ export const PixelEditorPanel: React.FC<PixelEditorProps> = ({
           </div>
 
           <div className="space-y-2 min-w-0">
-            <span className="text-[11px] font-medium text-fg">Colours in this sprite</span>
+            <span className="text-[11px] font-medium text-fg">Colours in this asset</span>
             <div className="max-h-48 overflow-auto rounded border border-border divide-y divide-border">
               {usedColors.slice(0, 40).map((entry) => {
                 const outside = outsideColors.some((color) => color.hex === entry.hex);
@@ -1967,7 +1967,7 @@ export const PixelEditorPanel: React.FC<PixelEditorProps> = ({
                 );
               })}
               {!usedColors.length ? (
-                <p className="p-2 text-[10px] text-fg-faint">The sprite is fully transparent.</p>
+                <p className="p-2 text-[10px] text-fg-faint">The asset is fully transparent.</p>
               ) : null}
             </div>
             <p className="text-[10px] text-fg-faint leading-relaxed">

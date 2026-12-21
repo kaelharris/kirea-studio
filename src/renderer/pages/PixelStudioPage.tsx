@@ -4,10 +4,8 @@ import {
   Film,
   FolderKanban,
   Grid3X3,
-  Package,
   Pencil,
   Plus,
-  Sparkles,
   Trash2,
   Trees,
   Users,
@@ -34,17 +32,14 @@ import {
   Textarea,
 } from "../components/ui/Primitives";
 import { GenerateStudioPanel } from "../components/pixel/GenerateStudioPanel";
-import { AiGeneratePanel } from "../components/pixel/AiGeneratePanel";
 import { CharacterStudioPanel } from "../components/pixel/CharacterStudioPanel";
 import { AnimationStudioPanel } from "../components/pixel/AnimationStudioPanel";
 import { PixelEditorPanel } from "../components/pixel/PixelEditorPanel";
 import { AssetLibraryPanel } from "../components/pixel/AssetLibraryPanel";
-import { PackageExportDialog } from "../components/pixel/PackageExportDialog";
 import { PixelField } from "../components/pixel/pixel-ui";
 
 type PixelTab =
   | "generate"
-  | "ai"
   | "characters"
   | "animation"
   | "environment"
@@ -61,7 +56,6 @@ interface PixelStudioPageProps {
 
 const TABS: Array<{ id: PixelTab; label: string; icon: React.ReactNode }> = [
   { id: "generate", label: "Generate", icon: <Wand2 className="w-3.5 h-3.5" /> },
-  { id: "ai", label: "AI Generate", icon: <Sparkles className="w-3.5 h-3.5" /> },
   { id: "characters", label: "Characters", icon: <Users className="w-3.5 h-3.5" /> },
   { id: "animation", label: "Animation", icon: <Film className="w-3.5 h-3.5" /> },
   { id: "environment", label: "Environment", icon: <Trees className="w-3.5 h-3.5" /> },
@@ -100,7 +94,6 @@ export const PixelStudioPage: React.FC<PixelStudioPageProps> = ({
   });
   const [projectSaving, setProjectSaving] = useState(false);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
-  const [packageOpen, setPackageOpen] = useState(false);
 
   const activeProject = projects.find((project) => project.id === projectId) ?? null;
 
@@ -409,13 +402,6 @@ export const PixelStudioPage: React.FC<PixelStudioPageProps> = ({
               <Plus className="w-3.5 h-3.5" /> Project
             </Button>
             <Button
-              variant="secondary"
-              disabled={!projectId}
-              onClick={() => setPackageOpen(true)}
-            >
-              <Package className="w-3.5 h-3.5" /> Export project
-            </Button>
-            <Button
               variant="utility"
               aria-label="Delete project"
               disabled={!activeProject || projects.length <= 1}
@@ -495,17 +481,6 @@ export const PixelStudioPage: React.FC<PixelStudioPageProps> = ({
             />
           )}
 
-          {tab === "ai" && (
-            <AiGeneratePanel
-              projectId={projectId}
-              characters={characters}
-              assets={assets}
-              onGenerated={(details) => void handleGenerated(details)}
-              onInspect={inspect}
-              onToast={onToast}
-            />
-          )}
-
           {tab === "characters" && (
             <CharacterStudioPanel
               projectId={projectId}
@@ -513,7 +488,6 @@ export const PixelStudioPage: React.FC<PixelStudioPageProps> = ({
               assets={assets}
               focusCharacterId={focusCharacterId}
               onCharactersChanged={refreshCharacters}
-              onGenerated={(details) => void handleGenerated(details)}
               onInspect={inspect}
               onToast={onToast}
             />
@@ -672,17 +646,6 @@ export const PixelStudioPage: React.FC<PixelStudioPageProps> = ({
         title="Delete project"
         description={`Delete ${activeProject?.name ?? "this project"} and every asset file inside it? This cannot be undone.`}
         confirmLabel="Delete project"
-      />
-
-      <PackageExportDialog
-        open={packageOpen}
-        onClose={() => setPackageOpen(false)}
-        target={
-          activeProject
-            ? { scope: "project", projectId: activeProject.id, label: activeProject.name }
-            : null
-        }
-        onToast={onToast}
       />
     </div>
   );

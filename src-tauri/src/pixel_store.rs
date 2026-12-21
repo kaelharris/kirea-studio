@@ -15,10 +15,11 @@
 //! - Detail payloads use `PixelJson` so animation-clip key order (first key
 //!   is the default clip in the UI) matches the stored recipe order instead
 //!   of serde_json's alphabetical maps.
-//! - `zip`/`godot`/`unity`/`phaser` exports, package jobs, the SpriteKiln
-//!   report and every pixel-AI method stay Proxy-rejecting in the renderer
-//!   bridge and are NOT implemented here; the native `export_pixel_asset`
-//!   still guards them defensively.
+//! - Sprite sheets, sprite packages (`zip`/`godot`/`unity`/`phaser`), the
+//!   SpriteKiln report, pixel-AI channels and character view turnarounds were
+//!   retired product-wide on 2026-12-21 (see MIGRATION_PROGRESS) and are not
+//!   implemented natively; the legacy `sheet_path` column and
+//!   `generation.json` sidecars stay on disk but are neither read nor written.
 //! - Electron's main-process `logger.log("INFO", "pixel", …)` lines have no
 //!   renderer-visible effect and are not reproduced.
 
@@ -28,11 +29,11 @@ use crate::model_vault::open_vault_db;
 use crate::pixel_recipe::{
     build_palette, build_pixel_recipe, get_palette_preset, palette_colors, recipe_from_json,
     recipe_to_json, slugify, BuildRecipeInput, OrderedMap, Recipe, RecipeAnimation, RecipeFrame,
-    RecipePixel, RecipeSheet,
+    RecipePixel,
 };
 use crate::pixelbolt::{
-    animation_gif, build_atlas, decode_png, encode_apng, encode_png, render_project, scale_pixels,
-    ApngFrame, RenderedProject,
+    animation_gif, decode_png, encode_apng, encode_png, render_project, scale_pixels, ApngFrame,
+    RenderedProject,
 };
 use crate::resolve_legacy_user_data_dir;
 use crate::story_store::new_uuid;
@@ -155,7 +156,6 @@ fn contained_in_root(root: &Path, joined: &Path) -> bool {
     }
 }
 
-const GENERATION_SIDECAR: &str = "generation.json";
 const MAX_ASSET_SIDE: i64 = 256;
 
 // ---------------------------------------------------------------------------
@@ -505,7 +505,6 @@ fn map_asset_row(row: &Row<'_>) -> rusqlite::Result<Value> {
         "palette": palette,
         "previewDataUrl": "",
         "previewPath": row.get::<_, Option<String>>("preview_path")?.unwrap_or_default(),
-        "sheetPath": row.get::<_, Option<String>>("sheet_path")?.filter(|v| !v.is_empty()),
         "recipeJson": row.get::<_, Option<String>>("recipe_json")?.unwrap_or_else(|| "{}".into()),
         "parentAssetId": row
             .get::<_, Option<String>>("parent_asset_id")?
@@ -766,7 +765,6 @@ struct AssetInsert {
     palette: Vec<String>,
     recipe_json: String,
     preview_path: String,
-    sheet_path: Option<String>,
     parent_asset_id: Option<String>,
 }
 
@@ -841,9 +839,9 @@ fn repo_insert_asset(
     tx.execute(
         "INSERT INTO pixel_assets (
            id, project_id, character_id, name, kind, engine, width, height, frame_count,
-           prompt, seed, palette_id, palette_json, recipe_json, preview_path, sheet_path,
+           prompt, seed, palette_id, palette_json, recipe_json, preview_path,
            parent_asset_id, version, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 1, ?18, ?19)",
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 1, ?17, ?18)",
         params![
             asset.id,
             asset.project_id,
@@ -860,7 +858,6 @@ fn repo_insert_asset(
             serde_json::to_string(&asset.palette).unwrap_or_else(|_| "[]".into()),
             asset.recipe_json,
             asset.preview_path,
-            asset.sheet_path,
             asset.parent_asset_id,
             now,
             now
@@ -951,7 +948,6 @@ fn repo_get_frames(connection: &Connection, asset_id: &str) -> Result<Vec<FrameR
 struct ReplaceFramesPatch {
     recipe_json: String,
     preview_path: String,
-    sheet_path: Option<String>,
     frame_count: i64,
     version: i64,
     width: i64,
@@ -974,14 +970,13 @@ fn repo_replace_frames(
     insert_frames(&tx, asset_id, frames)?;
     tx.execute(
         "UPDATE pixel_assets SET
-           frame_count = ?1, recipe_json = ?2, preview_path = ?3, sheet_path = ?4,
-           version = ?5, width = ?6, height = ?7, palette_json = ?8, updated_at = ?9
-         WHERE id = ?10",
+           frame_count = ?1, recipe_json = ?2, preview_path = ?3,
+           version = ?4, width = ?5, height = ?6, palette_json = ?7, updated_at = ?8
+         WHERE id = ?9",
         params![
             patch.frame_count,
             patch.recipe_json,
             patch.preview_path,
-            patch.sheet_path,
             patch.version,
             patch.width,
             patch.height,
@@ -1286,14 +1281,9 @@ fn write_png_durable(path: &Path, data: &[u8], width: usize, height: usize) -> R
 struct WrittenRender {
     frame_paths: Vec<String>,
     preview_path: String,
-    sheet_path: String,
 }
 
-fn write_render_files(
-    render: &RenderedProject,
-    directory: &Path,
-    slug: &str,
-) -> Result<WrittenRender, String> {
+fn write_render_files(render: &RenderedProject, directory: &Path) -> Result<WrittenRender, String> {
     fs::create_dir_all(directory)
         .map_err(|error| format!("Could not create {}: {error}", directory.display()))?;
     let mut frame_paths = Vec::with_capacity(render.frames.len());
@@ -1313,13 +1303,9 @@ fn write_render_files(
         render.width,
         render.height,
     )?;
-    let sheet_path = directory.join(format!("{slug}-sheet.png"));
-    let atlas = build_atlas(render)?;
-    write_png_durable(&sheet_path, &atlas.data, atlas.width, atlas.height)?;
     Ok(WrittenRender {
         frame_paths,
         preview_path: preview_path.display().to_string(),
-        sheet_path: sheet_path.display().to_string(),
     })
 }
 
@@ -1335,7 +1321,6 @@ fn rebase_written(written: WrittenRender, from: &Path, to: &Path) -> WrittenRend
     WrittenRender {
         frame_paths: written.frame_paths.iter().map(|p| rebase(p)).collect(),
         preview_path: rebase(&written.preview_path),
-        sheet_path: rebase(&written.sheet_path),
     }
 }
 
@@ -1443,24 +1428,6 @@ fn remove_legacy_frame_files(directory: &Path) {
 // Detail assembly (pixel-service.ts buildDetail / readGeneration)
 // ---------------------------------------------------------------------------
 
-fn read_generation(root: &Path, asset_id: &str, version: i64) -> Option<Value> {
-    let candidates = [
-        version_directory(root, asset_id, version).join(GENERATION_SIDECAR),
-        asset_directory(root, asset_id).join(GENERATION_SIDECAR),
-    ];
-    for file in candidates {
-        let Ok(text) = fs::read_to_string(&file) else {
-            continue;
-        };
-        if let Ok(parsed) = serde_json::from_str::<Value>(&text) {
-            if parsed.get("backend").and_then(Value::as_str) == Some("spritekiln") {
-                return Some(parsed);
-            }
-        }
-    }
-    None
-}
-
 fn read_preview(preview_path: &str) -> String {
     fs::read(preview_path)
         .map(|bytes| png_to_data_url(&bytes))
@@ -1508,12 +1475,7 @@ fn animations_pixel_json(
     PixelJson::Obj(clips)
 }
 
-fn detail_from_asset(
-    root: &Path,
-    asset: &Value,
-    frames: &[FrameRow],
-    animations: PixelJson,
-) -> PixelJson {
+fn detail_from_asset(asset: &Value, frames: &[FrameRow], animations: PixelJson) -> PixelJson {
     let mut detail = PixelJson::from(asset.clone());
     let frame_entries: Vec<PixelJson> = frames
         .iter()
@@ -1544,22 +1506,11 @@ fn detail_from_asset(
         ),
         ("frames".into(), PixelJson::Arr(frame_entries)),
         ("animations".into(), animations),
-        (
-            "generation".into(),
-            PixelJson::Val(
-                read_generation(
-                    root,
-                    asset.get("id").and_then(Value::as_str).unwrap_or_default(),
-                    asset.get("version").and_then(Value::as_i64).unwrap_or(1),
-                )
-                .unwrap_or(Value::Null),
-            ),
-        ),
     ]);
     detail
 }
 
-fn build_detail(connection: &Connection, root: &Path, id: &str) -> Result<PixelJson, String> {
+fn build_detail(connection: &Connection, id: &str) -> Result<PixelJson, String> {
     let asset =
         repo_get_asset(connection, id)?.ok_or_else(|| "Pixel asset not found.".to_string())?;
     let rows = repo_get_frames(connection, id)?;
@@ -1574,7 +1525,7 @@ fn build_detail(connection: &Connection, root: &Path, id: &str) -> Result<PixelJ
         name_to_index.insert(row.name.clone(), row.index as usize);
     }
     let animations = animations_pixel_json(&recipe, &name_to_index, &rows);
-    Ok(detail_from_asset(root, &asset, &rows, animations))
+    Ok(detail_from_asset(&asset, &rows, animations))
 }
 
 // ---------------------------------------------------------------------------
@@ -1605,7 +1556,7 @@ fn persist_new_asset(
     let staging = staging_directory(root, &id);
     let mut committed = false;
     let outcome: Result<(), String> = (|| {
-        let staged = write_render_files(&render, &staging, &slugify(input.name))?;
+        let staged = write_render_files(&render, &staging)?;
         fs::create_dir_all(final_directory.parent().unwrap_or(Path::new(root)))
             .map_err(|error| format!("Could not create the versions directory: {error}"))?;
         fs::rename(&staging, &final_directory)
@@ -1629,7 +1580,6 @@ fn persist_new_asset(
             palette: palette_colors(preset),
             recipe_json,
             preview_path: written.preview_path.clone(),
-            sheet_path: Some(written.sheet_path.clone()),
             parent_asset_id: input.parent_asset_id.map(str::to_string),
         };
         let frames: Vec<FrameInsert> = render
@@ -1654,7 +1604,7 @@ fn persist_new_asset(
         return Err(error);
     }
     let _ = fs::remove_dir_all(&staging);
-    build_detail(connection, root, &id)
+    build_detail(connection, &id)
 }
 
 fn ensure_default_project(connection: &mut Connection) -> Result<(), String> {
@@ -1851,8 +1801,7 @@ pub(crate) fn list_pixel_assets(filters: Option<Value>) -> Result<Vec<Value>, St
 pub(crate) fn get_pixel_asset(id: String) -> Result<PixelJson, String> {
     checked_pixel_id(&id, "id")?;
     let connection = open_vault_db()?;
-    let root = pixel_assets_dir()?;
-    build_detail(&connection, &root, &id)
+    build_detail(&connection, &id)
 }
 
 #[tauri::command]
@@ -1975,119 +1924,6 @@ pub(crate) fn generate_pixel_asset(input: Value) -> Result<PixelJson, String> {
             parent_asset_id: None,
         },
     )
-}
-
-#[tauri::command]
-pub(crate) fn generate_pixel_character_views(
-    character_id: String,
-    seed: Option<Value>,
-    width: Option<Value>,
-    height: Option<Value>,
-) -> Result<Vec<PixelJson>, String> {
-    checked_pixel_id(&character_id, "characterId")?;
-    let shared_seed = match seed {
-        None | Some(Value::Null) => None,
-        Some(value) => {
-            let parsed = value.as_f64().filter(|number| {
-                number.fract() == 0.0 && (0.0..=4_294_967_295f64).contains(number)
-            });
-            match parsed {
-                Some(number) => Some(number as i64),
-                None => {
-                    return Err(format!(
-                        "{VALID_PREFIX} seed must be an integer from 0 to 4294967295."
-                    ))
-                }
-            }
-        }
-    };
-    let parse_side = |value: &Option<Value>, key: &str| -> Result<i64, String> {
-        match value {
-            None => Ok(32),
-            Some(Value::Null) => Err(format!("{VALID_PREFIX} {key} must be a number.")),
-            Some(number) => {
-                let parsed = number
-                    .as_f64()
-                    .filter(|value| value.fract() == 0.0 && (8.0..=256f64).contains(value));
-                parsed.map(|value| value as i64).ok_or_else(|| {
-                    format!("{VALID_PREFIX} {key} must be an integer from 8 to 256.")
-                })
-            }
-        }
-    };
-    let width = parse_side(&width, "width")?;
-    let height = parse_side(&height, "height")?;
-
-    let mut connection = open_vault_db()?;
-    let root = pixel_assets_dir()?;
-    let character = repo_get_character(&connection, &character_id)?
-        .ok_or_else(|| "Character not found.".to_string())?;
-    let character_name = character
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let palette_id = character
-        .get("paletteId")
-        .and_then(Value::as_str)
-        .unwrap_or("kirea")
-        .to_string();
-    let prompt = character
-        .get("description")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let project_id = character
-        .get("projectId")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let shared_seed = match shared_seed {
-        Some(seed) => seed,
-        None => character.get("seed").and_then(Value::as_i64).unwrap_or(1),
-    };
-
-    let views: [(&str, &str, bool); 4] = [
-        ("Front", "front", false),
-        ("Back", "back", false),
-        ("Right", "side", false),
-        ("Left", "side", true),
-    ];
-    let mut results = Vec::with_capacity(4);
-    for (suffix, direction, mirror) in views {
-        let name = format!("{character_name} {suffix}");
-        let mut recipe = build_pixel_recipe(&BuildRecipeInput {
-            kind: "character",
-            name: &name,
-            width,
-            height,
-            palette_id: &palette_id,
-            seed: shared_seed,
-            direction: Some(direction),
-        });
-        if mirror {
-            for frame in &mut recipe.frames {
-                frame.flip_x = Some(true);
-            }
-        }
-        results.push(persist_new_asset(
-            &mut connection,
-            &root,
-            &NewAsset {
-                project_id: &project_id,
-                character_id: Some(&character_id),
-                name: &name,
-                kind: "character",
-                engine: "pixelbolt",
-                prompt: &prompt,
-                seed: shared_seed,
-                palette_id: &palette_id,
-                recipe: &recipe,
-                parent_asset_id: None,
-            },
-        )?);
-    }
-    Ok(results)
 }
 
 #[tauri::command]
@@ -2239,12 +2075,6 @@ pub(crate) fn import_pixel_asset(input: Value) -> Result<PixelJson, String> {
             pixels: Some(pixels),
         }],
         animations: Some(animations),
-        sheet: Some(RecipeSheet {
-            columns: 1,
-            padding: 0,
-            scale: if width <= 32 { 4 } else { 2 },
-            trim: None,
-        }),
     };
     let display_name = {
         let trimmed = raw_name.trim();
@@ -2439,8 +2269,6 @@ fn save_frames_core(
     }
     let previous_name = previous.name.clone();
     let previous_palette = previous.palette.clone();
-    let previous_sheet = previous.sheet.clone();
-    let next_frame_count = next_frames.len();
     let recipe = Recipe {
         version: 1,
         name: if previous_name.is_empty() {
@@ -2459,12 +2287,6 @@ fn save_frames_core(
         symbols: OrderedMap::new(),
         frames: next_frames,
         animations: Some(clips),
-        sheet: Some(previous_sheet.unwrap_or(RecipeSheet {
-            columns: next_frame_count.min(4) as i64,
-            padding: 0,
-            scale: 1,
-            trim: None,
-        })),
     };
     let render = render_project(&recipe)?;
     let version = asset.get("version").and_then(Value::as_i64).unwrap_or(1) + 1;
@@ -2473,23 +2295,7 @@ fn save_frames_core(
     let staging = staging_directory(root, asset_id);
     let mut committed = false;
     let outcome: Result<(), String> = (|| {
-        let staged = write_render_files(
-            &render,
-            &staging,
-            &slugify(
-                asset
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default(),
-            ),
-        )?;
-        let sidecar_from = version_directory(
-            root,
-            asset_id,
-            asset.get("version").and_then(Value::as_i64).unwrap_or(1),
-        )
-        .join(GENERATION_SIDECAR);
-        let _ = fs::copy(&sidecar_from, staging.join(GENERATION_SIDECAR));
+        let staged = write_render_files(&render, &staging)?;
         fs::create_dir_all(final_directory.parent().unwrap_or(Path::new(root)))
             .map_err(|error| format!("Could not create the versions directory: {error}"))?;
         fs::rename(&staging, &final_directory)
@@ -2515,7 +2321,6 @@ fn save_frames_core(
             &ReplaceFramesPatch {
                 recipe_json: recipe_to_json(&recipe),
                 preview_path: written.preview_path.clone(),
-                sheet_path: Some(written.sheet_path.clone()),
                 frame_count: render.frames.len() as i64,
                 version,
                 width,
@@ -2533,7 +2338,7 @@ fn save_frames_core(
     }
     let _ = fs::remove_dir_all(&staging);
     remove_legacy_frame_files(&asset_directory(root, asset_id));
-    build_detail(connection, root, asset_id)
+    build_detail(connection, asset_id)
 }
 
 fn validated_frame_inputs(frames: &Value) -> Result<Vec<FrameInput>, String> {
@@ -2722,7 +2527,6 @@ pub(crate) fn save_pixel_asset_animations(input: Value) -> Result<PixelJson, Str
     }
 
     let mut connection = open_vault_db()?;
-    let root = pixel_assets_dir()?;
     let asset = repo_get_asset(&connection, &asset_id)?
         .ok_or_else(|| "Pixel asset not found.".to_string())?;
     let rows = repo_get_frames(&connection, &asset_id)?;
@@ -2777,7 +2581,7 @@ pub(crate) fn save_pixel_asset_animations(input: Value) -> Result<PixelJson, Str
         &recipe_to_json(&recipe),
         asset.get("version").and_then(Value::as_i64).unwrap_or(1) + 1,
     )?;
-    build_detail(&connection, &root, &asset_id)
+    build_detail(&connection, &asset_id)
 }
 
 #[tauri::command]
@@ -2795,7 +2599,6 @@ pub(crate) fn save_pixel_asset_palette(input: Value) -> Result<PixelJson, String
     let palette = validated_palette_option(&obj)?
         .ok_or_else(|| format!("{VALID_PREFIX} palette must be an array."))?;
     let mut connection = open_vault_db()?;
-    let root = pixel_assets_dir()?;
     let asset = repo_get_asset(&connection, &asset_id)?
         .ok_or_else(|| "Pixel asset not found.".to_string())?;
     let colors = normalize_palette(&palette)?;
@@ -2805,7 +2608,7 @@ pub(crate) fn save_pixel_asset_palette(input: Value) -> Result<PixelJson, String
         &colors,
         asset.get("version").and_then(Value::as_i64).unwrap_or(1) + 1,
     )?;
-    build_detail(&connection, &root, &asset_id)
+    build_detail(&connection, &asset_id)
 }
 
 // ---------------------------------------------------------------------------
@@ -2932,7 +2735,7 @@ fn resolve_asset_version(
     })
 }
 
-fn version_detail(root: &Path, resolved: &ResolvedVersion) -> PixelJson {
+fn version_detail(resolved: &ResolvedVersion) -> PixelJson {
     let asset_id = resolved
         .asset
         .get("id")
@@ -2973,12 +2776,6 @@ fn version_detail(root: &Path, resolved: &ResolvedVersion) -> PixelJson {
         ),
         ("frames".into(), PixelJson::Arr(frame_entries)),
         ("animations".into(), resolved.animations.clone()),
-        (
-            "generation".into(),
-            PixelJson::Val(
-                read_generation(root, asset_id, resolved.version).unwrap_or(Value::Null),
-            ),
-        ),
     ]);
     detail
 }
@@ -3023,7 +2820,7 @@ pub(crate) fn get_pixel_asset_version(input: Value) -> Result<PixelJson, String>
     let connection = open_vault_db()?;
     let root = pixel_assets_dir()?;
     let resolved = resolve_asset_version(&connection, &root, &asset_id, version)?;
-    Ok(version_detail(&root, &resolved))
+    Ok(version_detail(&resolved))
 }
 
 #[tauri::command]
@@ -3179,7 +2976,6 @@ pub(crate) fn duplicate_pixel_asset(id: String, name: Option<Value>) -> Result<P
     let new_id = new_uuid();
     let directory = version_directory(&root, &new_id, 1);
     let preview_path = directory.join("preview.png");
-    let sheet_path = directory.join("sheet.png");
     let asset_name = asset
         .get("name")
         .and_then(Value::as_str)
@@ -3216,19 +3012,6 @@ pub(crate) fn duplicate_pixel_asset(id: String, name: Option<Value>) -> Result<P
             .to_string();
         fs::copy(&source_preview, &preview_path)
             .map_err(|error| format!("Could not copy the preview image: {error}"))?;
-        let sidecar_from = version_directory(
-            &root,
-            &id,
-            asset.get("version").and_then(Value::as_i64).unwrap_or(1),
-        )
-        .join(GENERATION_SIDECAR);
-        let _ = fs::copy(&sidecar_from, directory.join(GENERATION_SIDECAR));
-        let mut sheet_copied = false;
-        if let Some(sheet_from) = asset.get("sheetPath").and_then(Value::as_str) {
-            if fs::copy(sheet_from, &sheet_path).is_ok() {
-                sheet_copied = true;
-            }
-        }
         let palette: Vec<String> = asset
             .get("palette")
             .and_then(Value::as_array)
@@ -3281,7 +3064,6 @@ pub(crate) fn duplicate_pixel_asset(id: String, name: Option<Value>) -> Result<P
                 .unwrap_or("{}")
                 .to_string(),
             preview_path: preview_path.display().to_string(),
-            sheet_path: sheet_copied.then(|| sheet_path.display().to_string()),
             parent_asset_id: Some(id.clone()),
         };
         repo_insert_asset(&mut connection, &insert, &copied)
@@ -3290,7 +3072,7 @@ pub(crate) fn duplicate_pixel_asset(id: String, name: Option<Value>) -> Result<P
         remove_asset_directory(&root, &new_id);
         return Err(error);
     }
-    build_detail(&connection, &root, &new_id)
+    build_detail(&connection, &new_id)
 }
 
 #[tauri::command]
@@ -3306,10 +3088,8 @@ pub(crate) fn delete_pixel_asset(id: String) -> Result<bool, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Export (pixel-service.ts exportAsset — png/sheet/gif/apng only)
+// Export (pixel-service.ts exportAsset — png/gif/apng only)
 // ---------------------------------------------------------------------------
-
-const DEFERRED_EXPORT_FORMATS: [&str; 4] = ["zip", "godot", "unity", "phaser"];
 
 #[tauri::command]
 pub(crate) fn export_pixel_asset(input: Value) -> Result<PixelJson, String> {
@@ -3328,11 +3108,6 @@ pub(crate) fn export_pixel_asset(input: Value) -> Result<PixelJson, String> {
         .and_then(Value::as_str)
         .ok_or_else(|| format!("{VALID_PREFIX} format must be a string."))?
         .to_string();
-    if DEFERRED_EXPORT_FORMATS.contains(&format.as_str()) {
-        return Err(format!(
-            "Exporting pixel assets as \"{format}\" is outside the current Tauri Image Studio parity scope."
-        ));
-    }
     let options = match obj.get("options") {
         None | Some(Value::Null) => Map::new(),
         Some(value) => input_object(value)?.clone(),
@@ -3409,20 +3184,6 @@ pub(crate) fn export_pixel_asset(input: Value) -> Result<PixelJson, String> {
                 width: render.width as i64 * scale,
                 height: render.height as i64 * scale,
                 frame_count: 1,
-                note: None,
-            };
-        }
-        "sheet" => {
-            let atlas = build_atlas(&render)?;
-            let file_path = output_dir.join(format!("{slug}-sheet.png"));
-            let bytes = encode_png(&atlas.data, atlas.width, atlas.height)?;
-            fs::write(&file_path, bytes)
-                .map_err(|error| format!("Could not write {}: {error}", file_path.display()))?;
-            parts = PixelExportParts {
-                file_path: file_path.display().to_string(),
-                width: atlas.width as i64,
-                height: atlas.height as i64,
-                frame_count: render.frames.len() as i64,
                 note: None,
             };
         }

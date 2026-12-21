@@ -47,7 +47,6 @@ describe("training IPC path containment and lifecycle", () => {
       charactersDir: path.join(root, "characters"),
       pixelAssetsDir: path.join(root, "pixel-assets"),
       pixelExportsDir: path.join(root, "pixel-exports"),
-      pixelAiTempDir: path.join(root, "pixel-ai-temp"),
     };
     fs.mkdirSync(paths.charactersDir, { recursive: true });
     fs.mkdirSync(paths.defaultOutputDir, { recursive: true });

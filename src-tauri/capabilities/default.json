@@ -145,7 +145,6 @@
     "allow-list-pixel-characters",
     "allow-save-pixel-character",
     "allow-delete-pixel-character",
-    "allow-generate-pixel-character-views",
     "allow-list-pixel-assets",
     "allow-get-pixel-asset",
     "allow-generate-pixel-asset",

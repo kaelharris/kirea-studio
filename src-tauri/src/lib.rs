@@ -1009,7 +1009,6 @@ pub fn run() {
             pixel_store::list_pixel_characters,
             pixel_store::save_pixel_character,
             pixel_store::delete_pixel_character,
-            pixel_store::generate_pixel_character_views,
             pixel_store::list_pixel_assets,
             pixel_store::get_pixel_asset,
             pixel_store::generate_pixel_asset,

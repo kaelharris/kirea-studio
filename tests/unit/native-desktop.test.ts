@@ -489,14 +489,6 @@ describe("installNativeImageStudioBridge", () => {
     await kirea.deletePixelCharacter("c1");
     expect(mockedInvoke).toHaveBeenLastCalledWith("delete_pixel_character", { id: "c1" });
 
-    await kirea.generatePixelCharacterViews("c1", 42);
-    expect(mockedInvoke).toHaveBeenLastCalledWith("generate_pixel_character_views", {
-      characterId: "c1",
-      seed: 42,
-      width: null,
-      height: null,
-    });
-
     await kirea.listPixelAssets();
     expect(mockedInvoke).toHaveBeenLastCalledWith("list_pixel_assets", {
       filters: null,
@@ -624,26 +616,6 @@ describe("installNativeImageStudioBridge", () => {
 
     await kirea.pickPixelReferenceImage();
     expect(mockedInvoke).toHaveBeenLastCalledWith("pick_pixel_reference_image");
-
-    // Package planning, sprite kiln and the pixel-AI backend stay Electron-only.
-    for (const [label, call] of [
-      ["getPixelAiStatus", () => kirea.getPixelAiStatus()],
-      ["testPixelAiConnection", () => kirea.testPixelAiConnection()],
-      ["generatePixelAi", () => kirea.generatePixelAi({ assetId: "a1", prompt: "p" } as never)],
-      ["cancelPixelAiJob", () => kirea.cancelPixelAiJob("job1")],
-      ["getPixelAiJob", () => kirea.getPixelAiJob("job1")],
-      ["listPixelAiJobs", () => kirea.listPixelAiJobs()],
-      ["planPixelPackage", () => kirea.planPixelPackage({ assetIds: ["a1"] } as never)],
-      ["exportPixelPackage", () => kirea.exportPixelPackage({ assetIds: ["a1"] } as never)],
-      ["cancelPixelPackage", () => kirea.cancelPixelPackage("job1")],
-      ["pickPixelPackageDestination", () => kirea.pickPixelPackageDestination()],
-      ["revealPixelPackage", () => kirea.revealPixelPackage("C:\\tmp")],
-      ["getSpriteKilnReport", () => kirea.getSpriteKilnReport()],
-    ] as Array<[string, () => Promise<unknown>]>) {
-      await expect(call()).rejects.toThrow(
-        `${label} is outside the current Tauri Image Studio parity scope`
-      );
-    }
   });
 
   it("bridges workflow import and Civitai workflow browser channels", async () => {

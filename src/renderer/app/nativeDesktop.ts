@@ -480,9 +480,8 @@ export function installNativeImageStudioBridge(): void {
     openCanvasExportFolder: (storyId: string) =>
       invoke<string>("open_canvas_export_folder", { storyId }),
 
-    // Pixel Studio (package planning, pixel-AI backend and sprite-kiln channels stay
-    // Electron-only; they fall through to the Proxy rejection below, and zip/godot/
-    // unity/phaser exports are rejected bridge-side in the Rust export command).
+    // Pixel Studio (sprite packages, pixel-AI backends and sprite-kiln were retired
+    // product-wide on 2026-12-21; the editor channels mirror the Electron surface).
     listPixelProjects: () => invoke<PixelProject[]>("list_pixel_projects"),
     savePixelProject: (input: PixelProjectInput) =>
       invoke<PixelProject>("save_pixel_project", { input }),
@@ -492,13 +491,6 @@ export function installNativeImageStudioBridge(): void {
     savePixelCharacter: (input: PixelCharacterInput) =>
       invoke<PixelCharacter>("save_pixel_character", { input }),
     deletePixelCharacter: (id: string) => invoke<boolean>("delete_pixel_character", { id }),
-    generatePixelCharacterViews: (characterId: string, seed?: number, width?: number, height?: number) =>
-      invoke<PixelAssetDetail[]>("generate_pixel_character_views", {
-        characterId,
-        seed: seed ?? null,
-        width: width ?? null,
-        height: height ?? null,
-      }),
     listPixelAssets: (filters?: PixelAssetFilters) =>
       invoke<PixelAssetRecord[]>("list_pixel_assets", { filters: filters ?? null }),
     getPixelAsset: (id: string) => invoke<PixelAssetDetail>("get_pixel_asset", { id }),

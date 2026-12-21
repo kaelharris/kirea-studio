@@ -15,12 +15,6 @@ import type {
   HuggingFaceStartRequest,
 } from "./huggingface";
 import type {
-  PixelAiBackendStatus,
-  PixelAiConnectionTest,
-  PixelAiGenerateInput,
-  PixelAiJob,
-} from "./pixel-ai-types";
-import type {
   PixelAssetDetail,
   PixelAssetFilters,
   PixelAnimationInput,
@@ -38,14 +32,7 @@ import type {
   PixelProjectInput,
   PixelSavedPalette,
   PixelSavedPaletteInput,
-  SpriteKilnReport,
 } from "./pixel-types";
-import type {
-  PixelPackagePlan,
-  PixelPackageProgress,
-  PixelPackageRequest,
-  PixelPackageResult,
-} from "./pixel-package-types";
 import type {
   AppDiagnostics,
   AppSettings,
@@ -425,12 +412,6 @@ export interface KireaDesktopApi {
   listPixelCharacters(projectId?: string): Promise<PixelCharacter[]>;
   savePixelCharacter(input: PixelCharacterInput): Promise<PixelCharacter>;
   deletePixelCharacter(id: string): Promise<boolean>;
-  generatePixelCharacterViews(
-    characterId: string,
-    seed?: number,
-    width?: number,
-    height?: number
-  ): Promise<PixelAssetDetail[]>;
   listPixelAssets(filters?: PixelAssetFilters): Promise<PixelAssetRecord[]>;
   getPixelAsset(id: string): Promise<PixelAssetDetail>;
   generatePixelAsset(input: PixelGenerateInput): Promise<PixelAssetDetail>;
@@ -462,18 +443,6 @@ export interface KireaDesktopApi {
   ): Promise<PixelExportResult>;
   openPixelExportFolder(assetId: string): Promise<string>;
   pickPixelReferenceImage(): Promise<string | null>;
-  planPixelPackage(request: PixelPackageRequest): Promise<PixelPackagePlan>;
-  exportPixelPackage(request: PixelPackageRequest): Promise<PixelPackageResult>;
-  cancelPixelPackage(jobId: string): Promise<boolean>;
-  pickPixelPackageDestination(): Promise<string | null>;
-  revealPixelPackage(targetPath: string): Promise<void>;
-  getSpriteKilnReport(): Promise<SpriteKilnReport>;
-  getPixelAiStatus(): Promise<PixelAiBackendStatus>;
-  testPixelAiConnection(): Promise<PixelAiConnectionTest>;
-  generatePixelAi(input: PixelAiGenerateInput): Promise<PixelAiJob>;
-  cancelPixelAiJob(jobId: string): Promise<boolean>;
-  getPixelAiJob(jobId: string): Promise<PixelAiJob>;
-  listPixelAiJobs(): Promise<PixelAiJob[]>;
 
   // Event listeners (returning unsubscribe function)
   onRuntimeChanged(cb: (state: RuntimeState) => void): () => void;
@@ -482,8 +451,6 @@ export interface KireaDesktopApi {
   onCivitaiDownloadProgress(cb: (task: CivitaiDownloadTask) => void): () => void;
   onImageCreated(cb: (image: GeneratedImageRecord) => void): () => void;
   onVideoCreated(cb: (video: GeneratedVideoRecord) => void): () => void;
-  onPixelAiJobUpdated(cb: (job: PixelAiJob) => void): () => void;
-  onPixelPackageProgress(cb: (progress: PixelPackageProgress) => void): () => void;
   onTrainingProgress(
     cb: (payload: { jobId: string; step: number; maxSteps: number; epoch?: number; loss?: number | null }) => void
   ): () => void;

@@ -1,12 +1,9 @@
 import { dialog, shell } from "electron";
 import { z } from "zod";
 import { IPC_CHANNELS } from "../../../shared/ipc-channels";
-import { PixelAiService } from "../../pixel/ai/pixel-ai-service";
-import { SpriteKilnProvider } from "../../pixel/ai/spritekiln-provider";
 import { resolvePixelExportDirectory } from "../../pixel/pixel-export-path";
 import { PixelService } from "../../pixel/pixel-service";
 import {
-  PixelAiGenerateSchema,
   PixelAssetFiltersSchema,
   PixelCharacterInputSchema,
   PixelExportRequestSchema,
@@ -14,9 +11,6 @@ import {
   PixelIdSchema,
   PixelImportSchema,
   PixelPaletteRecordSchema,
-  PixelPackageJobSchema,
-  PixelPackageRevealSchema,
-  PixelPackageRequestSchema,
   PixelProjectInputSchema,
   PixelSaveAnimationsSchema,
   PixelSaveFramesSchema,
@@ -27,26 +21,7 @@ import {
 } from "../schemas";
 
 export function registerPixelHandlers(ctx: HandlerContext, handle: IpcRegistrarHandle): void {
-  const service = new PixelService(ctx.paths, ctx.repo, ctx.runtime, ctx.logger);
-  const aiProvider = new SpriteKilnProvider(
-    ctx.paths,
-    ctx.repo,
-    ctx.getSettings,
-    ctx.logger
-  );
-  const aiService = new PixelAiService(service, aiProvider, ctx.logger);
-  aiService.on("jobUpdated", (job) => {
-    const window = ctx.getMainWindow();
-    if (window && !window.isDestroyed()) {
-      window.webContents.send(IPC_CHANNELS.EVENT_PIXEL_AI_JOB_UPDATED, job);
-    }
-  });
-  service.on("pixelPackageProgress", (progress) => {
-    const window = ctx.getMainWindow();
-    if (window && !window.isDestroyed()) {
-      window.webContents.send(IPC_CHANNELS.EVENT_PIXEL_PACKAGE_PROGRESS, progress);
-    }
-  });
+  const service = new PixelService(ctx.paths, ctx.repo, ctx.logger);
 
   handle(IPC_CHANNELS.PIXEL_PROJECTS_LIST, () => service.listProjects());
 
@@ -72,19 +47,6 @@ export function registerPixelHandlers(ctx: HandlerContext, handle: IpcRegistrarH
 
   handle(IPC_CHANNELS.PIXEL_CHARACTERS_DELETE, (_event, idRaw: unknown) =>
     service.deleteCharacter(PixelIdSchema.parse(idRaw))
-  );
-
-  handle(
-    IPC_CHANNELS.PIXEL_CHARACTERS_GENERATE_VIEWS,
-    (_event, characterIdRaw: unknown, seedRaw: unknown, widthRaw: unknown, heightRaw: unknown) =>
-      service.generateCharacterViews(
-        PixelIdSchema.parse(characterIdRaw),
-        seedRaw === undefined || seedRaw === null
-          ? undefined
-          : z.number().int().min(0).max(4294967295).parse(seedRaw),
-        widthRaw === undefined ? 32 : z.number().int().min(8).max(256).parse(widthRaw),
-        heightRaw === undefined ? 32 : z.number().int().min(8).max(256).parse(heightRaw)
-      )
   );
 
   handle(IPC_CHANNELS.PIXEL_ASSETS_LIST, (_event, filtersRaw: unknown) =>
@@ -173,21 +135,6 @@ export function registerPixelHandlers(ctx: HandlerContext, handle: IpcRegistrarH
     return result;
   });
 
-  handle(IPC_CHANNELS.PIXEL_SPRITEKILN_REPORT, () => service.getSpriteKilnReport());
-
-  handle(IPC_CHANNELS.PIXEL_AI_STATUS, () => aiService.getStatus());
-  handle(IPC_CHANNELS.PIXEL_AI_TEST_CONNECTION, () => aiService.testConnection());
-  handle(IPC_CHANNELS.PIXEL_AI_GENERATE, (_event, inputRaw: unknown) =>
-    aiService.startJob(PixelAiGenerateSchema.parse(inputRaw))
-  );
-  handle(IPC_CHANNELS.PIXEL_AI_CANCEL, (_event, jobIdRaw: unknown) =>
-    aiService.cancelJob(z.string().uuid().parse(jobIdRaw))
-  );
-  handle(IPC_CHANNELS.PIXEL_AI_GET_JOB, (_event, jobIdRaw: unknown) =>
-    aiService.getJob(z.string().uuid().parse(jobIdRaw))
-  );
-  handle(IPC_CHANNELS.PIXEL_AI_LIST_JOBS, () => aiService.listJobs());
-
   handle(IPC_CHANNELS.PIXEL_ASSETS_OPEN_EXPORT, async (_event, assetIdRaw: unknown) => {
     const target = resolvePixelExportDirectory(ctx.paths.pixelExportsDir, assetIdRaw);
     const error = await shell.openPath(target);
@@ -205,39 +152,5 @@ export function registerPixelHandlers(ctx: HandlerContext, handle: IpcRegistrarH
       ? await dialog.showOpenDialog(window, options)
       : await dialog.showOpenDialog(options);
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
-  });
-
-  handle(IPC_CHANNELS.PIXEL_PACKAGE_PLAN, (_event, inputRaw: unknown) =>
-    service.planPackage(PixelPackageRequestSchema.parse(inputRaw))
-  );
-
-  handle(IPC_CHANNELS.PIXEL_PACKAGE_EXPORT, (_event, inputRaw: unknown) =>
-    service.exportPackage(PixelPackageRequestSchema.parse(inputRaw))
-  );
-
-  handle(IPC_CHANNELS.PIXEL_PACKAGE_CANCEL, (_event, jobIdRaw: unknown) =>
-    service.cancelPackage(PixelPackageJobSchema.parse(jobIdRaw))
-  );
-
-  handle(IPC_CHANNELS.PIXEL_PACKAGE_PICK_DESTINATION, async () => {
-    const window = ctx.getMainWindow();
-    const options = {
-      title: "Choose a package destination",
-      defaultPath: ctx.paths.pixelExportsDir,
-      properties: ["openDirectory" as const, "createDirectory" as const],
-    };
-    const result = window
-      ? await dialog.showOpenDialog(window, options)
-      : await dialog.showOpenDialog(options);
-    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
-  });
-
-  handle(IPC_CHANNELS.PIXEL_PACKAGE_REVEAL, async (_event, targetRaw: unknown) => {
-    const target = PixelPackageRevealSchema.parse(targetRaw);
-    if (target.toLowerCase().endsWith(".zip")) {
-      shell.showItemInFolder(target);
-    } else {
-      await shell.openPath(target);
-    }
   });
 }

@@ -20,7 +20,6 @@ export interface PixelRecipe {
   symbols?: Record<string, string[]>;
   frames: PixelRecipeFrame[];
   animations?: Record<string, { frames: string[]; loop?: boolean }>;
-  sheet?: { columns: number; padding: number; scale: number };
 }
 
 export interface BuildRecipeInput {
@@ -281,7 +280,6 @@ function characterRecipe(input: BuildRecipeInput, palette: Record<string, string
       hurt: { frames: ["hurt_1", "hurt_2"], loop: false },
       death: { frames: ["death_1", "death_2", "death_3"], loop: false },
     },
-    sheet: { columns: 4, padding: 0, scale: input.width <= 32 ? 4 : input.width <= 64 ? 2 : 1 },
   };
 }
 
@@ -310,7 +308,6 @@ function creatureRecipe(input: BuildRecipeInput, palette: Record<string, string>
       idle: { frames: ["rest", "squish"] },
       blink: { frames: ["rest", "blink", "rest"], loop: false },
     },
-    sheet: { columns: 3, padding: 0, scale: input.width <= 32 ? 4 : 2 },
   };
 }
 
@@ -333,7 +330,6 @@ function weaponRecipe(input: BuildRecipeInput, palette: Record<string, string>):
     palette,
     frames: [{ name: "rest", duration: 400, ops }],
     animations: { idle: { frames: ["rest"] } },
-    sheet: { columns: 1, padding: 0, scale: w <= 32 ? 4 : 2 },
   };
 }
 
@@ -357,7 +353,6 @@ function itemRecipe(input: BuildRecipeInput, palette: Record<string, string>): P
     palette,
     frames: [{ name: "rest", duration: 400, ops }],
     animations: { idle: { frames: ["rest"] } },
-    sheet: { columns: 1, padding: 0, scale: w <= 32 ? 4 : 2 },
   };
 }
 
@@ -381,7 +376,6 @@ function objectRecipe(input: BuildRecipeInput, palette: Record<string, string>):
     palette,
     frames: [{ name: "rest", duration: 400, ops }],
     animations: { idle: { frames: ["rest"] } },
-    sheet: { columns: 1, padding: 0, scale: w <= 32 ? 4 : 2 },
   };
 }
 
@@ -433,9 +427,8 @@ function tilesetRecipe(input: BuildRecipeInput, palette: Record<string, string>)
     width: w,
     height: h,
     palette,
-    frames: [{ name: "sheet", duration: 400, ops }],
-    animations: { idle: { frames: ["sheet"] } },
-    sheet: { columns: 1, padding: 0, scale: 1 },
+    frames: [{ name: "tiles", duration: 400, ops }],
+    animations: { idle: { frames: ["tiles"] } },
   };
 }
 
@@ -463,7 +456,6 @@ function environmentRecipe(input: BuildRecipeInput, palette: Record<string, stri
     palette,
     frames: [{ name: "vista", duration: 400, ops }],
     animations: { idle: { frames: ["vista"] } },
-    sheet: { columns: 1, padding: 0, scale: w <= 64 ? 3 : 2 },
   };
 }
 
@@ -500,7 +492,6 @@ function effectRecipe(input: BuildRecipeInput, palette: Record<string, string>):
     palette,
     frames,
     animations: { burst: { frames: frames.map((frame) => frame.name), loop: false } },
-    sheet: { columns: steps, padding: 0, scale: w <= 32 ? 4 : 2 },
   };
 }
 
