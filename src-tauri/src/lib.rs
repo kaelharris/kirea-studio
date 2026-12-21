@@ -34,7 +34,11 @@ mod story_planner;
 mod story_store;
 mod training_manager;
 mod video_store;
+mod workflow_archive;
+mod workflow_civitai;
 mod workflow_graph;
+mod workflow_import;
+mod workflow_ledger;
 
 use credential_store::{CredentialKind, CredentialStatus, CredentialStore};
 use path_safety::{
@@ -1011,7 +1015,19 @@ pub fn run() {
             pixel_store::delete_pixel_asset,
             pixel_store::export_pixel_asset,
             pixel_store::open_pixel_export_folder,
-            pixel_store::pick_pixel_reference_image
+            pixel_store::pick_pixel_reference_image,
+            workflow_import::analyze_workflow_url,
+            workflow_import::analyze_workflow_file,
+            workflow_import::analyze_workflow_archive_file,
+            workflow_import::install_workflow_import,
+            workflow_import::list_installed_workflows,
+            workflow_import::reveal_installed_workflow,
+            workflow_import::remove_installed_workflow,
+            workflow_import::revalidate_installed_workflow,
+            workflow_import::reimport_installed_workflow,
+            workflow_civitai::search_civitai_workflows,
+            workflow_civitai::get_civitai_workflow_details,
+            workflow_civitai::prepare_civitai_workflow_import
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");

@@ -645,4 +645,76 @@ describe("installNativeImageStudioBridge", () => {
       );
     }
   });
+
+  it("bridges workflow import and Civitai workflow browser channels", async () => {
+    const mockWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+      writable: true,
+    });
+
+    installNativeImageStudioBridge();
+    const kirea = mockWindow.kirea as typeof window.kirea;
+    const mockedInvoke = vi.mocked(invoke);
+    mockedInvoke.mockResolvedValue(undefined);
+
+    await kirea.analyzeWorkflowUrl("https://example.test/w.json");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("analyze_workflow_url", {
+      url: "https://example.test/w.json",
+    });
+
+    await kirea.analyzeWorkflowFile();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("analyze_workflow_file");
+
+    await kirea.analyzeWorkflowArchiveFile();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("analyze_workflow_archive_file");
+
+    await kirea.installWorkflowImport("preview-1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("install_workflow_import", {
+      previewId: "preview-1",
+    });
+
+    await kirea.listInstalledWorkflows();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_installed_workflows");
+
+    await kirea.revealInstalledWorkflow("C:\\wf\\one.json");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("reveal_installed_workflow", {
+      filePath: "C:\\wf\\one.json",
+    });
+
+    await kirea.removeInstalledWorkflow("C:\\wf\\one.json");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("remove_installed_workflow", {
+      filePath: "C:\\wf\\one.json",
+    });
+
+    await kirea.revalidateInstalledWorkflow("C:\\wf\\one.json");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("revalidate_installed_workflow", {
+      filePath: "C:\\wf\\one.json",
+    });
+
+    await kirea.reimportInstalledWorkflow("C:\\wf\\one.json");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("reimport_installed_workflow", {
+      filePath: "C:\\wf\\one.json",
+    });
+
+    await kirea.searchCivitaiWorkflows({ query: "flux", limit: 12 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("search_civitai_workflows", {
+      request: { query: "flux", limit: 12 },
+    });
+    await kirea.searchCivitaiWorkflows(undefined as never);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("search_civitai_workflows", {
+      request: null,
+    });
+
+    await kirea.getCivitaiWorkflowDetails(42);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("get_civitai_workflow_details", {
+      modelId: 42,
+    });
+
+    await kirea.prepareCivitaiWorkflowImport({ modelId: 42, versionId: 7 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("prepare_civitai_workflow_import", {
+      request: { modelId: 42, versionId: 7 },
+    });
+  });
 });

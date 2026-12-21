@@ -149,6 +149,18 @@ fn main() {
             "export_pixel_asset",
             "open_pixel_export_folder",
             "pick_pixel_reference_image",
+            "analyze_workflow_url",
+            "analyze_workflow_file",
+            "analyze_workflow_archive_file",
+            "install_workflow_import",
+            "list_installed_workflows",
+            "reveal_installed_workflow",
+            "remove_installed_workflow",
+            "revalidate_installed_workflow",
+            "reimport_installed_workflow",
+            "search_civitai_workflows",
+            "get_civitai_workflow_details",
+            "prepare_civitai_workflow_import",
         ]),
     ))
     .expect("failed to build Tauri application metadata");

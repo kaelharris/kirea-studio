@@ -88,6 +88,21 @@ import type {
 } from "../../shared/huggingface";
 import { DEFAULT_UPDATE_STATE } from "./app-constants";
 import { WORKFLOW_TEMPLATES } from "../../shared/workflow-templates";
+import type {
+  CivitaiWorkflowImportPreview,
+  CivitaiWorkflowImportRequest,
+  CivitaiWorkflowSearchQuery,
+  CivitaiWorkflowSearchResult,
+  CivitaiWorkflowSummary,
+} from "../../shared/civitai-workflows";
+import type {
+  InstalledWorkflowFile,
+  WorkflowArchivePreview,
+  WorkflowFileAnalysisResult,
+  WorkflowImportReport,
+  WorkflowInstallResult,
+  WorkflowRevalidationResult,
+} from "../../shared/workflow-import";
 
 declare global {
   interface Window {
@@ -513,6 +528,34 @@ export function installNativeImageStudioBridge(): void {
     openPixelExportFolder: (assetId: string) =>
       invoke<string>("open_pixel_export_folder", { assetId }),
     pickPixelReferenceImage: () => invoke<string | null>("pick_pixel_reference_image"),
+
+    // Workflow import (the file dialogs need a real click, so analyzeWorkflowFile /
+    // analyzeWorkflowArchiveFile are live-verified only by contract, not CDP flow).
+    analyzeWorkflowUrl: (url: string) =>
+      invoke<WorkflowImportReport>("analyze_workflow_url", { url }),
+    analyzeWorkflowFile: () =>
+      invoke<WorkflowFileAnalysisResult | null>("analyze_workflow_file"),
+    analyzeWorkflowArchiveFile: () =>
+      invoke<WorkflowArchivePreview | null>("analyze_workflow_archive_file"),
+    installWorkflowImport: (previewId: string) =>
+      invoke<WorkflowInstallResult>("install_workflow_import", { previewId }),
+    listInstalledWorkflows: () => invoke<InstalledWorkflowFile[]>("list_installed_workflows"),
+    revealInstalledWorkflow: (filePath: string) =>
+      invoke<void>("reveal_installed_workflow", { filePath }),
+    removeInstalledWorkflow: (filePath: string) =>
+      invoke<boolean>("remove_installed_workflow", { filePath }),
+    revalidateInstalledWorkflow: (filePath: string) =>
+      invoke<WorkflowRevalidationResult>("revalidate_installed_workflow", { filePath }),
+    reimportInstalledWorkflow: (filePath: string) =>
+      invoke<WorkflowImportReport>("reimport_installed_workflow", { filePath }),
+    searchCivitaiWorkflows: (query: CivitaiWorkflowSearchQuery) =>
+      invoke<CivitaiWorkflowSearchResult>("search_civitai_workflows", {
+        request: query ?? null,
+      }),
+    getCivitaiWorkflowDetails: (modelId: number) =>
+      invoke<CivitaiWorkflowSummary>("get_civitai_workflow_details", { modelId }),
+    prepareCivitaiWorkflowImport: (request: CivitaiWorkflowImportRequest) =>
+      invoke<CivitaiWorkflowImportPreview>("prepare_civitai_workflow_import", { request }),
 
     // Videos
     listVideos: () => invoke("list_videos"),

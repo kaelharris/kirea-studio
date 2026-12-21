@@ -155,6 +155,18 @@
     "allow-delete-pixel-asset",
     "allow-export-pixel-asset",
     "allow-open-pixel-export-folder",
-    "allow-pick-pixel-reference-image"
+    "allow-pick-pixel-reference-image",
+    "allow-analyze-workflow-url",
+    "allow-analyze-workflow-file",
+    "allow-analyze-workflow-archive-file",
+    "allow-install-workflow-import",
+    "allow-list-installed-workflows",
+    "allow-reveal-installed-workflow",
+    "allow-remove-installed-workflow",
+    "allow-revalidate-installed-workflow",
+    "allow-reimport-installed-workflow",
+    "allow-search-civitai-workflows",
+    "allow-get-civitai-workflow-details",
+    "allow-prepare-civitai-workflow-import"
   ]
 }
