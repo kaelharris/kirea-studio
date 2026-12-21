@@ -412,9 +412,7 @@ export function useAppController() {
       }
     });
 
-    const unsubUpdate = isTauri()
-      ? () => undefined
-      : window.kirea.onUpdateStateChanged((nextState) => {
+    const unsubUpdate = window.kirea.onUpdateStateChanged((nextState) => {
       setUpdateState(nextState);
     });
 

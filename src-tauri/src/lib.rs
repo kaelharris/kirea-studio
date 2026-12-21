@@ -34,6 +34,7 @@ pub mod settings_store;
 mod story_planner;
 mod story_store;
 mod training_manager;
+mod update_service;
 mod video_store;
 mod workflow_archive;
 mod workflow_civitai;
@@ -851,6 +852,7 @@ pub fn run() {
             app.manage(downloads);
             let civitai_downloads = civitai_downloads::prepare_civitai_context(&handle)?;
             app.manage(civitai_downloads);
+            update_service::init(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -915,6 +917,13 @@ pub fn run() {
             native_runtime::get_samplers_and_schedulers,
             runtime_lifecycle::check_runtime_release,
             runtime_lifecycle::install_managed_runtime,
+            update_service::get_update_state,
+            update_service::check_for_updates,
+            update_service::download_update,
+            update_service::cancel_update_download,
+            update_service::dismiss_update,
+            update_service::set_update_channel,
+            update_service::install_update,
             model_vault::scan_models,
             model_vault::list_models,
             model_vault::update_model_metadata,

@@ -86,7 +86,11 @@ import type {
   HuggingFaceSearchResult,
   HuggingFaceStartRequest,
 } from "../../shared/huggingface";
-import { DEFAULT_UPDATE_STATE } from "./app-constants";
+import type {
+  UpdateChannel,
+  UpdateInstallResult,
+  UpdateState,
+} from "../../shared/update-types";
 import { WORKFLOW_TEMPLATES } from "../../shared/workflow-templates";
 import type {
   CivitaiWorkflowImportPreview,
@@ -171,7 +175,15 @@ export function installNativeImageStudioBridge(): void {
       invoke<string | null>("pick_directory", { title: title ?? null }),
     pickImage: () => invoke<string | null>("pick_native_image"),
     getFileDataUrl: (filePath: string) => invoke<string>("get_file_data_url", { filePath }),
-    getUpdateState: async () => ({ ...DEFAULT_UPDATE_STATE }),
+    getUpdateState: () => invoke<UpdateState>("get_update_state"),
+    checkForUpdates: () => invoke<UpdateState>("check_for_updates"),
+    downloadUpdate: () => invoke<UpdateState>("download_update"),
+    cancelUpdateDownload: () => invoke<UpdateState>("cancel_update_download"),
+    dismissUpdate: () => invoke<UpdateState>("dismiss_update"),
+    setUpdateChannel: (channel: UpdateChannel) =>
+      invoke<UpdateState>("set_update_channel", { channel }),
+    installUpdate: (force?: boolean) =>
+      invoke<UpdateInstallResult>("install_update", { forceRaw: force ?? null }),
 
     // Settings
     getSettings: () => invoke<AppSettings>("get_settings"),
@@ -571,6 +583,8 @@ export function installNativeImageStudioBridge(): void {
       subscribeTauriEvent("video-created", cb),
     onRuntimeChanged: (cb: (state: RuntimeState) => void) =>
       subscribeTauriEvent<RuntimeState>("runtime-changed", cb),
+    onUpdateStateChanged: (cb: (state: UpdateState) => void) =>
+      subscribeTauriEvent<UpdateState>("update-changed", cb),
     onJobUpdated: (cb: (job: GenerationJob) => void) =>
       subscribeTauriEvent<GenerationJob>("job-updated", cb),
     onImageCreated: (cb: (image: GeneratedImageRecord) => void) =>

@@ -737,4 +737,44 @@ describe("installNativeImageStudioBridge", () => {
     await kirea.installManagedRuntime();
     expect(mockedInvoke).toHaveBeenLastCalledWith("install_managed_runtime");
   });
+
+  it("maps the updater calls and event subscription onto the bridged commands", async () => {
+    const mockWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+      writable: true,
+    });
+
+    installNativeImageStudioBridge();
+    const kirea = mockWindow.kirea as typeof window.kirea;
+    const mockedInvoke = vi.mocked(invoke);
+    mockedInvoke.mockResolvedValue(undefined);
+
+    await kirea.getUpdateState();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("get_update_state");
+    await kirea.checkForUpdates();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("check_for_updates");
+    await kirea.downloadUpdate();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("download_update");
+    await kirea.cancelUpdateDownload();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("cancel_update_download");
+    await kirea.dismissUpdate();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("dismiss_update");
+    await kirea.setUpdateChannel("prerelease");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("set_update_channel", {
+      channel: "prerelease",
+    });
+    await kirea.installUpdate(true);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("install_update", {
+      forceRaw: true,
+    });
+    await kirea.installUpdate();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("install_update", {
+      forceRaw: null,
+    });
+
+    kirea.onUpdateStateChanged(() => undefined);
+    expect(vi.mocked(listen)).toHaveBeenCalledWith("update-changed", expect.any(Function));
+  });
 });
