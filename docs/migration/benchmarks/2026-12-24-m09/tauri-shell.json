@@ -1,0 +1,477 @@
+{
+  "runtime": "tauri",
+  "measuredAt": "2026-12-24T22:18:45.806Z",
+  "machine": {
+    "os": "Windows 11 Pro 10.0.26200",
+    "cpuLogical": 16,
+    "appData": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop"
+  },
+  "methodology": {
+    "startup": "spawn to CDP Runtime.evaluate confirming document.title=Kirea Studio and #root innerText includes Video Studio; warm OS file cache; remote debugging enabled",
+    "memory": "process tree (root + recursive children) sampled after 15s settle; WorkingSet64 and PrivateMemorySize64 summed",
+    "cpu": "summed TotalProcessorTime delta over 10s divided by 16 logical CPUs",
+    "library": "renderer performance.now around window.kirea.listLibraryMedia and Library UI navigation/search-summary"
+  },
+  "samples": [
+    {
+      "run": 1,
+      "readyMs": 471.2901,
+      "workingSetMiB": 470.22265625,
+      "privateMiB": 376.52734375,
+      "idleCpuPct": 0.5760661438199633,
+      "cpuDeltaSeconds": 0.921875,
+      "cpuElapsed": 10.0018354,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 143.8999999910593,
+            "count": 710
+          },
+          {
+            "ms": 144,
+            "count": 710
+          },
+          {
+            "ms": 149.5,
+            "count": 710
+          },
+          {
+            "ms": 161.3999999910593,
+            "count": 710
+          },
+          {
+            "ms": 240.5,
+            "count": 710
+          }
+        ],
+        "search": [
+          {
+            "ms": 7.800000011920929,
+            "count": 1
+          },
+          {
+            "ms": 4.699999988079071,
+            "count": 1
+          },
+          {
+            "ms": 4.300000011920929,
+            "count": 1
+          },
+          {
+            "ms": 5.0999999940395355,
+            "count": 1
+          },
+          {
+            "ms": 4.299999997019768,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 1.9000000059604645,
+            "count": 3
+          },
+          {
+            "ms": 1.7999999970197678,
+            "count": 3
+          },
+          {
+            "ms": 1.9000000059604645,
+            "count": 3
+          },
+          {
+            "ms": 1.7999999970197678,
+            "count": 3
+          },
+          {
+            "ms": 2.2000000029802322,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 77.59999999403954,
+        "librarySettledMs": 78,
+        "cards": 60,
+        "filterMs": 228.1000000089407,
+        "filterSettledMs": 337,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 2,
+      "readyMs": 474.1877999999997,
+      "workingSetMiB": 471.47265625,
+      "privateMiB": 286.45703125,
+      "idleCpuPct": 0.33201557222467964,
+      "cpuDeltaSeconds": 0.53125,
+      "cpuElapsed": 10.000472199999997,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 138.5,
+            "count": 710
+          },
+          {
+            "ms": 142.29999999701977,
+            "count": 710
+          },
+          {
+            "ms": 145.29999999701977,
+            "count": 710
+          },
+          {
+            "ms": 149.40000000596046,
+            "count": 710
+          },
+          {
+            "ms": 188,
+            "count": 710
+          }
+        ],
+        "search": [
+          {
+            "ms": 4.200000002980232,
+            "count": 1
+          },
+          {
+            "ms": 6.0999999940395355,
+            "count": 1
+          },
+          {
+            "ms": 5,
+            "count": 1
+          },
+          {
+            "ms": 3.7999999970197678,
+            "count": 1
+          },
+          {
+            "ms": 3.7000000029802322,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 1.7000000029802322,
+            "count": 3
+          },
+          {
+            "ms": 1.8999999910593033,
+            "count": 3
+          },
+          {
+            "ms": 1.6000000089406967,
+            "count": 3
+          },
+          {
+            "ms": 2.2000000029802322,
+            "count": 3
+          },
+          {
+            "ms": 1.699999988079071,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 64.5,
+        "librarySettledMs": 65.30000001192093,
+        "cards": 60,
+        "filterMs": 227,
+        "filterSettledMs": 336.3999999910593,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 3,
+      "readyMs": 381.4250999999931,
+      "workingSetMiB": 434.7890625,
+      "privateMiB": 230.51171875,
+      "idleCpuPct": 0.17571539889710927,
+      "cpuDeltaSeconds": 0.28125,
+      "cpuElapsed": 10.003747600000002,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 137.69999998807907,
+            "count": 710
+          },
+          {
+            "ms": 144.09999999403954,
+            "count": 710
+          },
+          {
+            "ms": 146.5,
+            "count": 710
+          },
+          {
+            "ms": 154.6000000089407,
+            "count": 710
+          },
+          {
+            "ms": 188.6000000089407,
+            "count": 710
+          }
+        ],
+        "search": [
+          {
+            "ms": 4.399999991059303,
+            "count": 1
+          },
+          {
+            "ms": 3.7999999970197678,
+            "count": 1
+          },
+          {
+            "ms": 4,
+            "count": 1
+          },
+          {
+            "ms": 3.800000011920929,
+            "count": 1
+          },
+          {
+            "ms": 4,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 1.699999988079071,
+            "count": 3
+          },
+          {
+            "ms": 1.9000000059604645,
+            "count": 3
+          },
+          {
+            "ms": 1.7000000029802322,
+            "count": 3
+          },
+          {
+            "ms": 1.8999999910593033,
+            "count": 3
+          },
+          {
+            "ms": 2.5,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 64.40000000596046,
+        "librarySettledMs": 65.1000000089407,
+        "cards": 60,
+        "filterMs": 229.29999999701977,
+        "filterSettledMs": 337.19999998807907,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 4,
+      "readyMs": 467.54109999998764,
+      "workingSetMiB": 431.0703125,
+      "privateMiB": 229.20703125,
+      "idleCpuPct": 0.27304966844243445,
+      "cpuDeltaSeconds": 0.4375,
+      "cpuElapsed": 10.014203699999998,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 140,
+            "count": 710
+          },
+          {
+            "ms": 140.59999999403954,
+            "count": 710
+          },
+          {
+            "ms": 140.6000000089407,
+            "count": 710
+          },
+          {
+            "ms": 141.1000000089407,
+            "count": 710
+          },
+          {
+            "ms": 182.5,
+            "count": 710
+          }
+        ],
+        "search": [
+          {
+            "ms": 5.200000002980232,
+            "count": 1
+          },
+          {
+            "ms": 4.5,
+            "count": 1
+          },
+          {
+            "ms": 4.0999999940395355,
+            "count": 1
+          },
+          {
+            "ms": 4,
+            "count": 1
+          },
+          {
+            "ms": 4,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 2,
+            "count": 3
+          },
+          {
+            "ms": 1.7000000029802322,
+            "count": 3
+          },
+          {
+            "ms": 1.5999999940395355,
+            "count": 3
+          },
+          {
+            "ms": 1.9000000059604645,
+            "count": 3
+          },
+          {
+            "ms": 2,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 66.59999999403954,
+        "librarySettledMs": 67.29999999701977,
+        "cards": 60,
+        "filterMs": 225.29999999701977,
+        "filterSettledMs": 333.59999999403954,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 5,
+      "readyMs": 410.9665999999852,
+      "workingSetMiB": 443.484375,
+      "privateMiB": 238.49609375,
+      "idleCpuPct": 0.2926067807818341,
+      "cpuDeltaSeconds": 0.46875,
+      "cpuElapsed": 10.01237049999999,
+      "processCount": 7,
+      "processNames": {
+        "kirea-studio": 1,
+        "msedgewebview2": 6
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 143,
+            "count": 710
+          },
+          {
+            "ms": 149,
+            "count": 710
+          },
+          {
+            "ms": 149.90000000596046,
+            "count": 710
+          },
+          {
+            "ms": 162.79999999701977,
+            "count": 710
+          },
+          {
+            "ms": 178.8999999910593,
+            "count": 710
+          }
+        ],
+        "search": [
+          {
+            "ms": 5.9000000059604645,
+            "count": 1
+          },
+          {
+            "ms": 5.199999988079071,
+            "count": 1
+          },
+          {
+            "ms": 3.800000011920929,
+            "count": 1
+          },
+          {
+            "ms": 4.0999999940395355,
+            "count": 1
+          },
+          {
+            "ms": 4.0999999940395355,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 1.800000011920929,
+            "count": 3
+          },
+          {
+            "ms": 1.7999999970197678,
+            "count": 3
+          },
+          {
+            "ms": 1.7000000029802322,
+            "count": 3
+          },
+          {
+            "ms": 1.699999988079071,
+            "count": 3
+          },
+          {
+            "ms": 1.800000011920929,
+            "count": 3
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 72.79999999701977,
+        "librarySettledMs": 73.5,
+        "cards": 60,
+        "filterMs": 251.8999999910593,
+        "filterSettledMs": 363.79999999701977,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    }
+  ]
+}

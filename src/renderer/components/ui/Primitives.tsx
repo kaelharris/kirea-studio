@@ -72,7 +72,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       ref={ref}
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 disabled:cursor-not-allowed ${typeClasses} ${VARIANT_CLASSES[variant]} ${sizeClasses} ${className}`}
+      className={`inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] disabled:active:scale-100 disabled:cursor-not-allowed ${typeClasses} ${VARIANT_CLASSES[variant]} ${sizeClasses} ${className}`}
       {...rest}
     >
       {loading && (
@@ -204,7 +204,7 @@ export const SectionHeader: React.FC<{
   compact?: boolean;
 }> = ({ title, subtitle, actions, sticky = false, compact = false }) => (
   <div
-    className={`flex flex-wrap items-center justify-between gap-3 border-b border-border ${
+    className={`flex flex-wrap items-center justify-between gap-3 border-b border-border/80 ${
       compact ? "pb-2" : "pb-3"
     } ${
       sticky
@@ -378,7 +378,7 @@ export const Modal: React.FC<{
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`w-full ${maxWidthClass} bg-surface border border-border-strong rounded-2xl overflow-hidden shadow-[var(--shadow-float)] animate-[kirea-panel-in_180ms_ease-out] focus-visible:outline-none`}
+        className={`w-full ${maxWidthClass} bg-surface border border-border-strong rounded-2xl overflow-hidden shadow-[var(--shadow-float)] animate-[kirea-panel-in_180ms_var(--ease-out)] focus-visible:outline-none`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-surface-elevated">
@@ -428,13 +428,12 @@ export const ConfirmDialog: React.FC<{
       zIndexClass={zIndexClass}
     >
       <div>
-        <p className="text-small text-fg-muted leading-relaxed font-mono">{description}</p>
+        <p className="text-small text-fg-muted leading-relaxed">{description}</p>
         <div className="mt-5 flex justify-end gap-2">
           <Button
             variant="secondary"
             onClick={onClose}
             data-autofocus={defaultFocusConfirm ? undefined : "true"}
-            className="font-mono text-xs uppercase"
           >
             Cancel
           </Button>
@@ -445,7 +444,6 @@ export const ConfirmDialog: React.FC<{
               onConfirm();
               onClose();
             }}
-            className="font-mono text-xs uppercase font-bold"
           >
             {confirmLabel}
           </Button>

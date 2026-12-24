@@ -1,0 +1,136 @@
+{
+  "measuredAt": "2026-12-24T22:08:45.710Z",
+  "modelsDetected": {
+    "totalModels": 217,
+    "wan": [],
+    "umt5": [],
+    "wanVae": [],
+    "ltx": [],
+    "t5": [
+      {
+        "name": "t5xxl_fp16",
+        "rel": "t5xxl_fp16.safetensors",
+        "arch": "flux",
+        "cat": "text_encoder"
+      }
+    ]
+  },
+  "wan21T2v": {
+    "status": "BLOCKED_MISSING_WEIGHTS",
+    "reason": "External Hugging Face throughput measured at ~0.54 MiB/s single / <1 MiB/s parallel; 15.06 GiB Wan+LTX download aborted.",
+    "mp4Exists": false
+  },
+  "ltxT2v": {
+    "status": "BLOCKED_MISSING_WEIGHTS",
+    "reason": "External Hugging Face throughput measured at ~0.54 MiB/s single / <1 MiB/s parallel; 15.06 GiB Wan+LTX download aborted.",
+    "mp4Exists": false
+  },
+  "ltxI2v": {
+    "status": "BLOCKED_MISSING_WEIGHTS",
+    "reason": "External Hugging Face throughput measured at ~0.54 MiB/s single / <1 MiB/s parallel; 15.06 GiB Wan+LTX download aborted.",
+    "mp4Exists": false
+  },
+  "training": {
+    "datasetId": "ds_e847dd6e69cc",
+    "imageCount": 6,
+    "prefixedCount": 6,
+    "preflight": {
+      "ready": true,
+      "torchVersion": "2.1.2+cu121",
+      "advisories": [],
+      "blockers": []
+    },
+    "reclaimAfterStart": "pre_training_unload",
+    "jobId": "train_1798150157245_ce96b",
+    "status": "COMPLETED",
+    "elapsedMs": 189793,
+    "progressStep": 36,
+    "progressMax": 36,
+    "finalLoss": 0.169,
+    "error": null,
+    "outputAdapterPath": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\models\\loras\\characters\\m09_commercial_study\\m09_commercial_study_illustrious_lora.safetensors",
+    "checkpoints": [
+      {
+        "fileName": "m09_commercial_study_illustrious_lora.safetensors",
+        "path": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\models\\loras\\characters\\m09_commercial_study\\m09_commercial_study_illustrious_lora.safetensors",
+        "sizeBytes": 85427172,
+        "epochNumber": null
+      },
+      {
+        "fileName": "m09_commercial_study_illustrious_lora-000002.safetensors",
+        "path": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\models\\loras\\characters\\m09_commercial_study\\m09_commercial_study_illustrious_lora-000002.safetensors",
+        "sizeBytes": 85427172,
+        "epochNumber": 2
+      },
+      {
+        "fileName": "m09_commercial_study_illustrious_lora-000001.safetensors",
+        "path": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\models\\loras\\characters\\m09_commercial_study\\m09_commercial_study_illustrious_lora-000001.safetensors",
+        "sizeBytes": 85427172,
+        "epochNumber": 1
+      }
+    ],
+    "installed": {
+      "installedPath": "C:\\Users\\Harris\\Documents\\ComfyUI\\TES\\ComfyUI\\models\\loras\\kirea_trained\\m09_atelier_commercial_test.safetensors",
+      "relativePath": "kirea_trained\\m09_atelier_commercial_test.safetensors",
+      "modelCount": 221
+    }
+  },
+  "trainedAdapterInference": {
+    "jobId": "job_18cb2ede0625",
+    "status": "COMPLETED",
+    "elapsedMs": 9214,
+    "loraUsed": "kirea_trained\\m09_atelier_commercial_test.safetensors",
+    "outputPaths": [
+      "C:\\Users\\Harris\\Pictures\\Kirea Studio\\2026-12-24\\kirea_2026-12-24T22-12-38_s904_1.png"
+    ],
+    "imageIds": [
+      "img_da84603dfa86"
+    ],
+    "error": null,
+    "outputExists": true
+  },
+  "memoryRecovery": {
+    "before": {
+      "pressure": "elevated",
+      "vramFreeMB": 13958,
+      "ramFreeMB": 5795,
+      "activeModel": "illustrious\\NovaCartoonILV6.safetensors"
+    },
+    "unload": {
+      "reclaimed": true,
+      "stoppedComfy": false,
+      "reason": "manual",
+      "vramFreedMb": 3,
+      "ramFreedMb": 4,
+      "beforeVramFreeMb": 13958,
+      "afterVramFreeMb": 13961,
+      "beforeRamFreeMb": 5788,
+      "afterRamFreeMb": 5792
+    },
+    "stop": {
+      "reclaimed": true,
+      "stoppedComfy": true,
+      "reason": "manual",
+      "vramFreedMb": 280,
+      "ramFreedMb": 2031,
+      "beforeVramFreeMb": 13961,
+      "afterVramFreeMb": 14241,
+      "beforeRamFreeMb": 5804,
+      "afterRamFreeMb": 7835
+    },
+    "after": {
+      "pressure": "elevated",
+      "vramFreeMB": 14241,
+      "ramFreeMB": 7836,
+      "comfyWsMB": 0
+    }
+  },
+  "cleanup": {
+    "deletedImages": 2,
+    "deletedVideos": 0,
+    "deletedJobs": 2,
+    "deletedDatasetId": "ds_e847dd6e69cc",
+    "removedInstalledLora": true
+  },
+  "errors": []
+}

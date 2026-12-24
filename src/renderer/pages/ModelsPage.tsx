@@ -655,7 +655,7 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
           }
         />
 
-        <div className="inline-flex flex-wrap gap-0.5 rounded-md border border-border bg-surface p-0.5">
+        <div className="atelier-segmented" role="tablist" aria-label="Model Hub sections">
           {(
             [
               ["vault", "Local Vault"],
@@ -666,13 +666,12 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
             <button
               key={id}
               type="button"
+              role="tab"
+              aria-selected={mode === id}
               aria-pressed={mode === id}
+              data-active={mode === id}
               onClick={() => setMode(id)}
-              className={`inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-sm px-2.5 text-xs transition-colors ${
-                mode === id
-                  ? "bg-surface-subtle font-semibold text-fg"
-                  : "font-medium text-fg-muted hover:text-fg hover:bg-surface-subtle/60"
-              }`}
+              className="atelier-seg-item"
             >
               {label}
               {id === "downloads" && activeDownloads.length > 0 && (

@@ -74,6 +74,8 @@ interface VideoStudioPageProps {
   hardware: GpuStats | null;
   jobs: GenerationJob[];
   initialVideoId?: string;
+  initialStartFramePath?: string | null;
+  onConsumeStartFrame?: () => void;
   onFocusApplied?: () => void;
   onOpenModels?: (filter?: ModelHubFilterRequest) => void;
   onToast: (message: string, tone?: "info" | "error") => void;
@@ -111,6 +113,8 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   hardware,
   jobs,
   initialVideoId,
+  initialStartFramePath = null,
+  onConsumeStartFrame,
   onFocusApplied,
   onOpenModels,
   onToast,
@@ -178,6 +182,13 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   );
 
   useEffect(() => {
+    if (!initialStartFramePath) return;
+    setMode("i2v");
+    setInputImagePath(initialStartFramePath);
+    onConsumeStartFrame?.();
+  }, [initialStartFramePath, onConsumeStartFrame]);
+
+  useEffect(() => {
     if (!wf) return;
     setWorkflowId(wf.id);
     setAspect(wf.video?.presets[0]?.id ?? "16:9");
@@ -198,6 +209,13 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     setIssues([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wf?.id]);
+
+  useEffect(() => {
+    if (!initialStartFramePath) return;
+    setMode("i2v");
+    setInputImagePath(initialStartFramePath);
+    onConsumeStartFrame?.();
+  }, [initialStartFramePath, onConsumeStartFrame]);
 
   useEffect(() => {
     if (!wf) return;
@@ -321,9 +339,12 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const nativeModelMissing = compatibleModels.length === 0;
   const missingCompanions = readiness?.missingCompanions ?? [];
 
+  const runtimeReadyOrAutoStart =
+    runtime.status === "connected" || runtime.isConfiguredPathValid;
+
   const canSubmit =
     Boolean(wf) &&
-    runtime.status === "connected" &&
+    runtimeReadyOrAutoStart &&
     prompt.trim().length > 0 &&
     !nativeModelMissing &&
     (mode === "t2v" || Boolean(inputImagePath)) &&
@@ -511,7 +532,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-border bg-surface p-0.5" role="tablist">
+        <div className="atelier-segmented" role="tablist" aria-label="Motion mode">
           {(
             [
               { id: "t2v" as const, label: "Text to Video" },
@@ -523,12 +544,9 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
               type="button"
               role="tab"
               aria-selected={mode === tab.id}
+              data-active={mode === tab.id}
               onClick={() => setMode(tab.id)}
-              className={`h-7 px-3.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                mode === tab.id
-                  ? "bg-sand text-sand-fg"
-                  : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
-              }`}
+              className="atelier-seg-item"
             >
               {tab.label}
             </button>
@@ -726,14 +744,19 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                 </Select>
                 <Button
                   size="sm"
-                  variant="secondary"
+                  variant="ghost"
                   disabled={cameraPreset === "none"}
                   onClick={applyCameraHint}
-                  title="Append camera phrasing into prompt"
+                  title="Bake camera direction permanently into prompt text"
                 >
-                  Apply
+                  Bake
                 </Button>
               </div>
+              {cameraPreset !== "none" && (
+                <p className="text-[11px] text-fg-subtle leading-snug">
+                  Auto-applied on generate ({motionIntensity}) — click Bake to edit wording directly.
+                </p>
+              )}
               {cameraPreset !== "none" && (
                 <div className="flex items-center gap-1.5">
                   {(["subtle", "balanced", "strong"] as MotionIntensity[]).map((lvl) => (
@@ -1033,11 +1056,11 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
             onClick={() => void handleGenerate()}
           >
             <Clapperboard className="w-4 h-4" />
-            Generate video
+            {runtime.status === "connected" ? "Generate video" : "Start & Generate video"}
           </Button>
-          {runtime.status !== "connected" && (
+          {!runtimeReadyOrAutoStart && (
             <p className="text-[11px] text-fg-subtle text-center">
-              Connect or start ComfyUI to render.
+              Configure a local ComfyUI installation in System to render.
             </p>
           )}
         </div>

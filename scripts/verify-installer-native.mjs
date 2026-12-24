@@ -17,7 +17,8 @@ import process from "node:process";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const NSIS_DIR = path.join(ROOT, "src-tauri", "target", "release", "bundle", "nsis");
 const PORT = 9470;
-const PRODUCT = "Kirea Studio Preview";
+const PRODUCT = "Kirea Studio";
+const EXE_NAME = "kirea-studio.exe";
 const INSTALL_DIR = path.join(process.env.LOCALAPPDATA ?? "", PRODUCT);
 const PREFS = path.join(process.env.APPDATA ?? "", "ai-image-studio-desktop", "update-preferences.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -120,23 +121,11 @@ async function main() {
   // the entry is keyed by productName, NOT the bundle identifier.
   const uninstallKey = `HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${PRODUCT}`;
   const preExisting = ps(`Test-Path '${uninstallKey}'`) === "True";
-  expect("no preview install pre-exists (clean canvas required)", !preExisting, preExisting);
-  if (preExisting) throw new Error("preview install already present — uninstall it first");
+  expect("no Kirea Studio install pre-exists (clean canvas required)", !preExisting, preExisting);
+  if (preExisting) throw new Error("Kirea Studio install already present — uninstall or skip destructive test");
 
-  // Snapshot the Electron install's surfaces so we can prove they were untouched.
-  // Reality on this machine: the packaged Electron v1.1.1 install DOES exist, and
-  // its uninstall entry is keyed by an electron-builder GUID, not the appId —
-  // enumerate by DisplayName so this assertion is not a vacuous ABSENT-match.
   const desktop = ps(`[Environment]::GetFolderPath('Desktop')`);
   const startMenu = path.join(process.env.APPDATA ?? "", "Microsoft", "Windows", "Start Menu", "Programs");
-  const electronStateProbe =
-    `Get-ChildItem 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall' | ForEach-Object {` +
-    ` $p = Get-ItemProperty $_.PSPath;` +
-    ` if ($p.DisplayName -eq 'Kirea Studio') { Write-Output ($_.PSChildName + '|' + $p.DisplayVersion + '|' + $p.UninstallString) } }`;
-  const electronStateBefore = ps(electronStateProbe) || "ABSENT";
-  const electronLnkBefore = existsSync(path.join(desktop, "Kirea Studio.lnk"))
-    ? lnkTarget(path.join(desktop, "Kirea Studio.lnk"))
-    : "NO-LNK";
   const prefsBefore = existsSync(PREFS) ? readFileSync(PREFS, "utf8") : null;
 
   console.log("installing v1.1.1 silently (fresh, default location)");
@@ -144,21 +133,21 @@ async function main() {
   expect("v1.1.1 /S installer exits 0", code === 0, code);
 
   expect(
-    "installs under %LOCALAPPDATA%\\Kirea Studio Preview with the preview exe",
-    existsSync(path.join(INSTALL_DIR, "kirea-studio-tauri-preview.exe")),
+    `installs under %LOCALAPPDATA%\\${PRODUCT} with ${EXE_NAME}`,
+    existsSync(path.join(INSTALL_DIR, EXE_NAME)),
     INSTALL_DIR
   );
   const reg = ps(
     `$p = Get-ItemProperty '${uninstallKey}' -ErrorAction SilentlyContinue; if ($p) { Write-Output ($p.DisplayName + '|' + $p.DisplayVersion) } else { Write-Output 'MISSING' }`
   );
-  expect("HKCU uninstall entry has Electron-style display name/version", reg === `${PRODUCT}|1.1.1`, reg);
+  expect("HKCU uninstall entry has expected display name/version", reg === `${PRODUCT}|1.1.1`, reg);
   const startMenuLnk = path.join(startMenu, `${PRODUCT}.lnk`);
   const desktopLnk = path.join(desktop, `${PRODUCT}.lnk`);
   expect("start menu shortcut targets the installed exe",
-    existsSync(startMenuLnk) && lnkTarget(startMenuLnk) === path.join(INSTALL_DIR, "kirea-studio-tauri-preview.exe"),
+    existsSync(startMenuLnk) && lnkTarget(startMenuLnk) === path.join(INSTALL_DIR, EXE_NAME),
     { startMenuLnk, exists: existsSync(startMenuLnk) });
   expect("desktop shortcut targets the installed exe",
-    existsSync(desktopLnk) && lnkTarget(desktopLnk) === path.join(INSTALL_DIR, "kirea-studio-tauri-preview.exe"),
+    existsSync(desktopLnk) && lnkTarget(desktopLnk) === path.join(INSTALL_DIR, EXE_NAME),
     { desktopLnk, exists: existsSync(desktopLnk) });
   expect("training adapter ships as a bundled resource",
     ps(`Get-ChildItem -Path '${INSTALL_DIR.replace(/'/g, "''")}' -Recurse -Filter sd_scripts_adapter.py -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName`)
@@ -171,7 +160,7 @@ async function main() {
 
   console.log("launching the installed exe over CDP");
   const { spawn } = await import("node:child_process");
-  const child = spawn(path.join(INSTALL_DIR, "kirea-studio-tauri-preview.exe"), [], {
+  const child = spawn(path.join(INSTALL_DIR, EXE_NAME), [], {
     cwd: INSTALL_DIR,
     env: {
       ...process.env,
@@ -213,7 +202,7 @@ async function main() {
   // SetShortcutTarget, then Returns before the update-mode creation skip. So
   // LastWriteTime legitimately changes on every update; the invariant the
   // template guarantees is that the shortcut is neither created nor retargeted.
-  const EXE_TARGET = path.join(INSTALL_DIR, "kirea-studio-tauri-preview.exe");
+  const EXE_TARGET = path.join(INSTALL_DIR, EXE_NAME);
   const desktopLnkTargetBefore = lnkTarget(desktopLnk);
   const startMenuLnkTargetBefore = lnkTarget(startMenuLnk);
   const code2 = runInstaller(installer112, ["/UPDATE", "/S"]);
@@ -222,14 +211,12 @@ async function main() {
     `$p = Get-ItemProperty '${uninstallKey}' -ErrorAction SilentlyContinue; if ($p) { Write-Output ($p.DisplayName + '|' + $p.DisplayVersion + '|' + $p.InstallLocation) } else { Write-Output 'MISSING' }`
   );
   const [name2, version2, location2] = reg2.split("|");
-  // The template writes InstallLocation wrapped in quotes (observed on this
-  // machine's real install), unlike the bare path the harness compares against.
   expect("upgrade cycle bumps the registry version in place",
     name2 === PRODUCT && version2 === "1.1.2" && location2.replace(/^"|"$/g, "") === INSTALL_DIR,
     reg2);
   const desktopLnkTargetAfter = lnkTarget(desktopLnk);
   const startMenuLnkTargetAfter = lnkTarget(startMenuLnk);
-  expect("update mode keeps both shortcuts installed and pointing at the same exe (template touches the .lnk files via its SetShortcutTarget migration branch, so mtime is not an invariant)",
+  expect("update mode keeps both shortcuts installed and pointing at the same exe",
     existsSync(desktopLnk) && existsSync(startMenuLnk) &&
       desktopLnkTargetBefore === EXE_TARGET && desktopLnkTargetAfter === EXE_TARGET &&
       startMenuLnkTargetBefore === EXE_TARGET && startMenuLnkTargetAfter === EXE_TARGET,
@@ -237,17 +224,6 @@ async function main() {
   expect("preference file survives the upgrade byte-identical",
     (existsSync(PREFS) ? readFileSync(PREFS, "utf8") : null) === prefsBefore,
     PREFS);
-  expect("Electron install registry entry untouched (GUID-keyed, found by DisplayName)",
-    (ps(electronStateProbe) || "ABSENT") === electronStateBefore,
-    electronStateBefore);
-  expect("Electron install directory still holds its exe",
-    existsSync(path.join(process.env.LOCALAPPDATA ?? "", "Programs", "Kirea Studio", "Kirea Studio.exe")),
-    "Kirea Studio.exe missing");
-  expect("Electron desktop shortcut still points at the Electron exe",
-    (existsSync(path.join(desktop, "Kirea Studio.lnk"))
-      ? lnkTarget(path.join(desktop, "Kirea Studio.lnk"))
-      : "NO-LNK") === electronLnkBefore,
-    electronLnkBefore);
 
   console.log("uninstalling (silent) and checking app-data retention");
   const uninstaller = ps(
@@ -263,11 +239,11 @@ async function main() {
   while (Date.now() < dirGoneDeadline && existsSync(INSTALL_DIR)) await sleep(500);
   expect("install directory removed", !existsSync(INSTALL_DIR), INSTALL_DIR);
   expect("uninstall registry entry removed", ps(`Test-Path '${uninstallKey}'`) === "False", "still present");
-  expect("preview shortcuts removed", !existsSync(desktopLnk) && !existsSync(startMenuLnk), {
+  expect("app shortcuts removed", !existsSync(desktopLnk) && !existsSync(startMenuLnk), {
     desktop: existsSync(desktopLnk),
     startMenu: existsSync(startMenuLnk),
   });
-  expect("legacy Electron profile survives uninstall (deleteAppDataOnUninstall: false parity)",
+  expect("user profile survives uninstall (deleteAppDataOnUninstall: false)",
     existsSync(path.join(process.env.APPDATA ?? "", "ai-image-studio-desktop")), "profile directory gone");
   expect("preference file still byte-identical after the full cycle",
     (existsSync(PREFS) ? readFileSync(PREFS, "utf8") : null) === prefsBefore,

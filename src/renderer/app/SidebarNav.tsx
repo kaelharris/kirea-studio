@@ -14,6 +14,16 @@ interface SidebarNavProps {
   onToggleTheme: () => void;
 }
 
+const SHORTCUT_NUMBERS: Partial<Record<NavSection, number>> = {
+  create: 1,
+  stories: 2,
+  video: 3,
+  library: 4,
+  models: 5,
+  training: 6,
+  settings: 7,
+};
+
 export const SidebarNav: React.FC<SidebarNavProps> = ({
   activePage,
   activeWorkCount,
@@ -55,8 +65,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                             ? `${item.label}, ${badge} active`
                             : item.label
                         }
-                        title={item.label}
-                        className={`relative w-full flex items-center justify-center min-[1280px]:justify-start gap-2.5 h-8 min-[1280px]:px-2.5 rounded-md text-small font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer ${
+                        title={SHORTCUT_NUMBERS[item.id] ? `${item.label} (Ctrl+${SHORTCUT_NUMBERS[item.id]})` : item.label}
+                        className={`relative w-full flex items-center justify-center min-[1280px]:justify-start gap-2.5 h-8 min-[1280px]:px-2.5 rounded-md text-small font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer ${
                           isActive
                             ? "bg-surface-subtle text-fg font-semibold before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded-full before:bg-accent"
                             : "text-fg-muted hover:text-fg hover:bg-surface-subtle/60"
@@ -107,8 +117,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   onClick={() => onSelectPage(item.id)}
                   aria-current={isActive ? "page" : undefined}
                   aria-label={item.label}
-                  title={item.label}
-                  className={`relative w-full flex items-center justify-center min-[1280px]:justify-start gap-2.5 h-8 min-[1280px]:px-2.5 rounded-md text-small font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer ${
+                  title={SHORTCUT_NUMBERS[item.id] ? `${item.label} (Ctrl+${SHORTCUT_NUMBERS[item.id]})` : item.label}
+                  className={`relative w-full flex items-center justify-center min-[1280px]:justify-start gap-2.5 h-8 min-[1280px]:px-2.5 rounded-md text-small font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer ${
                     isActive
                       ? "bg-surface-subtle text-fg font-semibold before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded-full before:bg-accent"
                       : "text-fg-muted hover:text-fg hover:bg-surface-subtle/60"

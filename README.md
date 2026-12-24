@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-d9c9a8?style=flat-square&labelColor=17171a" /></a>
   <img alt="Tauri 2 + Rust" src="https://img.shields.io/badge/Tauri%202-Rust-d9c9a8?style=flat-square&labelColor=17171a" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-4f7bfc?style=flat-square&labelColor=17171a" />
-  <img alt="269 JS + 181 Rust tests" src="https://img.shields.io/badge/tests-269%20JS%20%2B%20181%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
+  <img alt="274 JS + 181 Rust tests" src="https://img.shields.io/badge/tests-274%20JS%20%2B%20181%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
   <img alt="Local first, no telemetry" src="https://img.shields.io/badge/local--first-no%20telemetry-8b877e?style=flat-square&labelColor=17171a" />
 </p>
 
@@ -25,13 +25,13 @@ Kirea Studio turns a local ComfyUI installation into a focused creative desktop 
 
 ## Seven focused workspaces
 
-- **Create** — Write in plain language or tune every parameter: text-to-image, image-to-image, inpainting, outpainting, upscaling, high-res fix, multi-LoRA stacking, general reference-image workflows, and live WebSocket step previews.
-- **Canvas** — Non-destructive layered **Layer Studio** (image, reference, mask, and annotation layers; brush/eraser inpaint masks; outpaint frame; 40-step undo/redo history; Create handoffs), **Storyboard** layouts, **Projects & Scenes**, and native PNG/PDF export via offscreen WebView2 capture.
-- **Motion** — Model-aware Wan 2.1 and LTX-Video workflows with quality presets, camera & motion controls (`motionShift`, single-frame `conditioningStrength`), Library + Disk start-frame picker, manual FPS/sampler/scheduler overrides, readiness diagnostics, and speed/frame-step playback.
-- **Model Hub** — Non-destructive local model vault (safetensors header inspection, duplicate flagging, previews), curated catalog, Civitai Hub, and Hugging Face Hub with verified resumable downloads.
-- **Library** — SQLite-indexed image and video library with Smart Collections (incl. Favorites, Recent 7d, Versioned, High-Res ≥2K, Missing & Recovery + custom saved views), project filtering, advanced search (prompt/negative/seed/model/sampler/workflow/tags), version lineage history, tombstone-archived deletions, asset relinking/recovery, and batch export/delete actions.
-- **Training** — Complete local SDXL / Illustrious / Pony LoRA production studio via kohya `sd-scripts`: dataset/caption CRUD (Library multi-picker + bulk edits), hardware-aware presets (`8 / 12 / 16 / 24 GB`, `bf16` default), automatic Resource Engine VRAM unload, live loss/EMA telemetry & UTF-8 logs, checkpoint management, `--network_weights` resume/recovery, and 1-click install to Model Hub & Create.
-- **System** — External and managed ComfyUI runtime controls, GPU/VRAM status, storage roots, performance profiles, DPAPI-protected provider credentials, updates, and diagnostics.
+- **Create** — Write in plain language or tune every parameter: 1-click generate from Standby (auto-starts your configured local ComfyUI install), text-to-image, image-to-image, inpainting, outpainting, upscaling, high-res fix, multi-LoRA stacking, general reference-image workflows, and live WebSocket step previews.
+- **Canvas** — Non-destructive layered **Layer Studio** (image, reference, mask, and annotation layers; brush/eraser inpaint masks; outpaint frame; `V/B/E/O` tool hotkeys & `Ctrl+S`; 40-step undo/redo history; Create handoffs), **Storyboard** layouts, **Projects & Scenes**, and native PNG/PDF export via offscreen WebView2 capture.
+- **Motion** — Model-aware Wan 2.1 and LTX-Video workflows with 1-click `Start & Generate video` from Standby, quality presets, camera & motion controls (`motionShift`, single-frame `conditioningStrength`), Library + Disk start-frame picker (plus 1-click `Animate in Motion` from Library), manual FPS/sampler/scheduler overrides, readiness diagnostics, and speed/frame-step playback.
+- **Model Hub** — Non-destructive local model vault (safetensors header inspection, duplicate flagging, previews, above-the-fold `Use Model` cards), curated catalog, Civitai Hub, and Hugging Face Hub with verified resumable downloads.
+- **Library** — SQLite-indexed image and video library with compact 2-row horizontal filters, Smart Collections (incl. Favorites, Recent 7d, Versioned, High-Res ≥2K, Missing & Recovery + custom saved views), hover `Open in Canvas` & `Animate in Motion` handoffs, project filtering, advanced search, version lineage history, tombstone-archived deletions, asset relinking/recovery, and batch actions.
+- **Training** — Complete local SDXL / Illustrious / Pony LoRA production studio via kohya `sd-scripts`: dataset/caption CRUD (Library multi-picker + bulk edits), hardware-aware presets (`8 / 12 / 16 / 24 GB`, `bf16` default), auto-preflight on enter, automatic Resource Engine VRAM unload, live loss/EMA telemetry & UTF-8 logs, checkpoint management, `--network_weights` resume/recovery, and 1-click `Install & Use in Create`.
+- **System** — Consolidated 5-section settings (`Runtime & Engine`, `Resource & Defaults`, `Storage & Paths`, `Providers & Keys`, `Updates & Diagnostics`) for ComfyUI runtime controls, GPU/VRAM status, storage roots, performance profiles, DPAPI-protected provider credentials, updates, and diagnostics. Switch any workspace instantly with `Ctrl+1`–`Ctrl+7`.
 
 > Pixel Studio, Pixelbolt, sprite production, and Character Studio were retired in Milestone 00 — Foundation Reset. Existing SQLite tables, datasets, models, and user files on disk are preserved.
 
@@ -101,6 +101,7 @@ No accounts, no analytics, and no telemetry. Outbound traffic occurs only when y
 | [Electron Retirement Plan](docs/migration/ELECTRON_RETIREMENT_PLAN.md) | Cutover gates and removal checklist for `src/main/` |
 | [Baseline Benchmarks](docs/migration/BASELINE_BENCHMARKS.md) | Electron vs Tauri startup, RAM, CPU, and Library measurements |
 | [Migration Progress](docs/migration/MIGRATION_PROGRESS.md) | Milestone checkpoints and verification limitations |
+| [M09 Commercial Qualification](docs/migration/M09_COMMERCIAL_QUALIFICATION.md) | Flagship UX audit, before/after screenshots, GPU qualification, installer/updater verification |
 | [UI System Design](docs/UI_SYSTEM_DESIGN.md) | KIREA Atelier tokens, typography, theme model, performance & layout rules |
 | [Third-Party Notices](THIRD_PARTY_NOTICES.md) | Dependencies, licenses, and integration boundaries |
 

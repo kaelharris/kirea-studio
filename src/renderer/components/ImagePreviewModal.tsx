@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   Expand,
+  Film,
   FolderOpen,
   FolderPlus,
   Heart,
@@ -67,6 +68,7 @@ interface ImagePreviewModalProps {
     targetWorkflow: "edit" | "inpaint" | "outpaint" | "variations" | "upscale"
   ) => void;
   onSendToCanvas?: (image: GeneratedImageRecord) => void;
+  onSendToMotion?: (image: GeneratedImageRecord) => void;
   onToggleFavorite: (id: string) => Promise<void>;
   onUpdateMeta: (
     id: string,
@@ -93,6 +95,7 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
   onUpscaleImage,
   onSendToWorkflow,
   onSendToCanvas,
+  onSendToMotion,
   onToggleFavorite,
   onUpdateMeta,
   onAddToCharacter,
@@ -637,6 +640,23 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
             >
               <Layers className="w-3.5 h-3.5 mr-1 text-[#e07a5f]" />
               Canvas
+            </Button>
+          )}
+
+          {/* 5c. Animate in Motion I2V */}
+          {onSendToMotion && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                onSendToMotion(image);
+                onClose();
+              }}
+              title="Use image as start frame in Motion I2V"
+              className="bg-white/10 hover:bg-white/20 text-white border-white/15 text-xs font-mono uppercase"
+            >
+              <Film className="w-3.5 h-3.5 mr-1 text-[#79a5ff]" />
+              Animate
             </Button>
           )}
 

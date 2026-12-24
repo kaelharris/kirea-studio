@@ -68,12 +68,10 @@ interface SettingsPageProps {
 
 type SettingsTab =
   | "runtime"
-  | "storage"
   | "performance"
-  | "civitai"
-  | "huggingface"
-  | "about"
-  | "diagnostics";
+  | "storage"
+  | "providers"
+  | "system";
 
 const UPDATE_STATUS_LABELS: Record<UpdatePhase, string> = {
   disabled: "Unavailable in development",
@@ -151,7 +149,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   useEffect(() => {
-    if (tab === "diagnostics") {
+    if (tab === "system") {
       void window.kirea.getDiagnostics().then(setDiagnostics);
     } else if (tab === "runtime") {
       void window.kirea.getRuntimeLogs().then(setRuntimeLogs);
@@ -339,13 +337,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="flex flex-wrap gap-0.5 lg:flex-col">
             {(
               [
-                ["runtime", "Runtime & ComfyUI"],
-                ["storage", "Storage & Paths"],
+                ["runtime", "Runtime & Engine"],
                 ["performance", "Resource & Defaults"],
-                ["civitai", "Civitai Hub"],
-                ["huggingface", "Hugging Face Hub"],
-                ["about", "About & Updates"],
-                ["diagnostics", "Interface & Diagnostics"],
+                ["storage", "Storage & Paths"],
+                ["providers", "Providers & Keys"],
+                ["system", "Updates & Diagnostics"],
               ] as Array<[SettingsTab, string]>
             ).map(([id, label]) => (
               <button
@@ -391,9 +387,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           {/* Runtime Mode Cards */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card
-              className={`p-4 space-y-4 border-2 ${
+              className={`p-4 space-y-4 border ${
                 settings.runtimeMode === "external"
-                  ? "border-accent"
+                  ? "border-accent/60 bg-accent-soft/5"
                   : "border-border"
               }`}
             >
@@ -483,9 +479,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </Card>
 
             <Card
-              className={`p-4 space-y-4 border-2 ${
+              className={`p-4 space-y-4 border ${
                 settings.runtimeMode === "managed"
-                  ? "border-accent"
+                  ? "border-accent/60 bg-accent-soft/5"
                   : "border-border"
               }`}
             >
@@ -512,9 +508,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </p>
 
               <div className="p-3 rounded-xl bg-bg border border-border text-xs space-y-1">
-                <div className="flex justify-between gap-2">
-                  <span className="text-fg-subtle">Managed Location</span>
-                  <span className="font-mono text-[11px] text-fg truncate">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-fg-subtle shrink-0 whitespace-nowrap">Managed Location</span>
+                  <span
+                    className="font-mono text-[11px] text-fg truncate text-right"
+                    title={settings.managedComfyPath}
+                  >
                     {settings.managedComfyPath}
                   </span>
                 </div>
@@ -537,7 +536,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </div>
               )}
 
-              {managedDownload && (
+              {managedDownload &&
+                managedDownload.status !== "cancelled" &&
+                managedDownload.status !== "completed" && (
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-xs">
                     <span className="text-fg font-medium capitalize">
@@ -885,8 +886,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             ).map(([id, title, desc]) => (
               <Card
                 key={id}
-                className={`p-4 flex flex-col justify-between gap-3 border-2 ${
-                  activeResourceProfile === id ? "border-accent" : "border-border"
+                className={`p-4 flex flex-col justify-between gap-3 border ${
+                  activeResourceProfile === id ? "border-accent/60 bg-accent-soft/5" : "border-border"
                 }`}
               >
                 <div className="space-y-1">
@@ -1143,7 +1144,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       })()}
 
       {/* TAB: CIVITAI HUB */}
-      {tab === "civitai" && (
+      {tab === "providers" && (
         <div className="space-y-4">
           <Card className="p-4 space-y-4">
             <div className="flex items-start gap-2.5">
@@ -1293,7 +1294,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {/* TAB: HUGGING FACE HUB */}
-      {tab === "huggingface" && (
+      {tab === "providers" && (
         <div className="space-y-4">
           <Card className="p-4 space-y-4">
             <div className="flex items-start gap-2.5">
@@ -1402,7 +1403,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {/* TAB: ABOUT & UPDATES */}
-      {tab === "about" && (
+      {tab === "system" && (
         <div className="space-y-4">
           <Card className="p-4 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1653,7 +1654,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {/* TAB 4: INTERFACE, DIAGNOSTICS & NOTICES */}
-      {tab === "diagnostics" && (
+      {tab === "system" && (
         <div className="space-y-4">
           <Card className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1">

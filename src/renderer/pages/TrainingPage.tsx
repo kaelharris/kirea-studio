@@ -497,6 +497,14 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (tab !== "configure" || !selectedDatasetId || approvedCount < 2 || preflight || checkingPreflight) {
+      return;
+    }
+    void handleRunPreflight();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, selectedDatasetId, approvedCount]);
+
   const handleStartTraining = async (resumePath?: string): Promise<void> => {
     if (!selectedDatasetId) return;
     setStartingTraining(true);
@@ -611,13 +619,13 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-border bg-surface p-0.5" role="tablist">
+        <div className="atelier-segmented" role="tablist" aria-label="Training workspace sections">
           {(
             [
-              { id: "datasets" as TrainingTab, label: `Datasets & Captions (${datasets.length})` },
+              { id: "datasets" as TrainingTab, label: `Datasets (${datasets.length})` },
               { id: "configure" as TrainingTab, label: "Configure & Train" },
               { id: "monitor" as TrainingTab, label: isRunning ? "Monitor (Live)" : "Monitor & Logs" },
-              { id: "checkpoints" as TrainingTab, label: `Checkpoints & Adapters (${checkpoints.length})` },
+              { id: "checkpoints" as TrainingTab, label: `Checkpoints (${checkpoints.length})` },
             ]
           ).map((item) => (
             <button
@@ -625,12 +633,9 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
               type="button"
               role="tab"
               aria-selected={tab === item.id}
+              data-active={tab === item.id}
               onClick={() => setTab(item.id)}
-              className={`h-7 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                tab === item.id
-                  ? "bg-sand text-sand-fg"
-                  : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
-              }`}
+              className="atelier-seg-item"
             >
               {item.label}
             </button>
@@ -670,6 +675,15 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
             <Badge tone="neutral">
               trigger: {selectedDataset.triggerToken || selectedDataset.triggerWords[0] || "auto"}
             </Badge>
+            {tab === "datasets" && approvedCount >= 2 && (
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={() => setTab("configure")}
+              >
+                Configure &amp; Train →
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -1239,6 +1253,37 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                     <Button size="sm" variant="danger" onClick={() => void handleCancelTraining()}>
                       <StopCircle className="w-3.5 h-3.5" />
                       Cancel
+                    </Button>
+                  )}
+                  {activeJob.status === "COMPLETED" && activeJob.outputAdapterPath && onUseLoraInCreate && (
+                    <Button
+                      size="sm"
+                      variant="accent"
+                      loading={installingPath === activeJob.outputAdapterPath}
+                      onClick={async () => {
+                        const src = activeJob.outputAdapterPath!;
+                        setInstallingPath(src);
+                        try {
+                          const name = (src.split(/[\\/]/).pop() ?? "trained_lora").replace(/\.safetensors$/i, "");
+                          const res = await window.kirea.installTrainedAdapterToVault({
+                            sourcePath: src,
+                            displayName: name,
+                            characterId: activeJob.characterId,
+                            triggerToken: activeJob.config?.triggerToken,
+                            baseModelFamily: activeJob.baseModelFamily,
+                          });
+                          const freshModels = await window.kirea.listModels();
+                          onModelsChanged?.(freshModels);
+                          onUseLoraInCreate(res.relativePath, activeJob.config?.triggerToken);
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : String(err), "error");
+                        } finally {
+                          setInstallingPath(null);
+                        }
+                      }}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Install &amp; Use in Create
                     </Button>
                   )}
                 </div>

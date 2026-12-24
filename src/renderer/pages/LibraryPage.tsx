@@ -94,6 +94,7 @@ interface LibraryPageProps {
     workflow: "edit" | "inpaint" | "outpaint" | "variations" | "upscale"
   ) => void;
   onSendToCanvas?: (images: GeneratedImageRecord | GeneratedImageRecord[]) => void;
+  onSendToMotion?: (image: GeneratedImageRecord) => void;
   onToggleFavorite: (id: string) => Promise<void>;
   onDeleteImage: (id: string) => Promise<void>;
   /** Removes library entries whose files can no longer be loaded. */
@@ -133,6 +134,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onReuseSettings,
   onSendToWorkflow,
   onSendToCanvas,
+  onSendToMotion,
   onToggleFavorite,
   onDeleteImage,
   onRemoveMissing,
@@ -1426,9 +1428,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-2">
-          <div className="flex min-w-[260px] flex-1 flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] max-w-sm flex-1">
+        <div className="space-y-2 rounded-lg border border-border bg-surface px-2.5 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-fg-subtle" />
               <Input
                 value={search}
@@ -1447,19 +1449,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <Heart className={`h-3.5 w-3.5 ${favoriteOnly ? "fill-current" : ""}`} />
               Favorites
             </Button>
-            <Select
-              value={collectionFilter}
-              onChange={(event) => setCollectionFilter(event.target.value)}
-              className="h-8 w-48 text-xs"
-              aria-label="Filter by image collection"
-            >
-              <option value="all">All Collections</option>
-              {collections.map((collection) => (
-                <option key={collection.id} value={collection.id}>
-                  {collection.name} ({collection.imageCount})
-                </option>
-              ))}
-            </Select>
             {collectionFilter !== "all" && (
               <Button
                 size="sm"
@@ -1475,12 +1464,28 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 <Trash2 className="h-3.5 w-3.5 text-fg-muted hover:text-danger" />
               </Button>
             )}
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2">
+            <Select
+              value={collectionFilter}
+              onChange={(event) => setCollectionFilter(event.target.value)}
+              className="h-8 w-full text-xs"
+              aria-label="Filter by image collection"
+            >
+              <option value="all">All Collections</option>
+              {collections.map((collection) => (
+                <option key={collection.id} value={collection.id}>
+                  {collection.name} ({collection.imageCount})
+                </option>
+              ))}
+            </Select>
 
             {stories.length > 0 && (
               <Select
                 value={projectFilter}
                 onChange={(event) => setProjectFilter(event.target.value)}
-                className="h-8 w-40 text-xs"
+                className="h-8 w-full text-xs"
                 aria-label="Filter by project"
               >
                 <option value="all">All Projects</option>
@@ -1492,12 +1497,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               </Select>
             )}
 
-            {/* Model Filter */}
             {result.models && result.models.length > 0 && (
               <Select
                 value={modelFilter}
                 onChange={(event) => setModelFilter(event.target.value)}
-                className="h-8 w-44 text-xs"
+                className="h-8 w-full text-xs"
                 aria-label="Filter by model"
               >
                 <option value="all">All Models</option>
@@ -1509,11 +1513,10 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               </Select>
             )}
 
-            {/* Aspect Ratio Filter */}
             <Select
               value={aspectRatioFilter}
               onChange={(event) => setAspectRatioFilter(event.target.value as LibraryAspectRatioFilter)}
-              className="h-8 w-36 text-xs"
+              className="h-8 w-full text-xs"
               aria-label="Filter by orientation"
             >
               <option value="all">All Orientations</option>
@@ -1521,20 +1524,20 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <option value="portrait">Portrait</option>
               <option value="square">Square (1:1)</option>
             </Select>
-          </div>
 
-          <Select
-            value={sortBy}
-            onChange={(event) =>
-              setSortBy(event.target.value as "newest" | "oldest" | "name")
-            }
-            className="h-8 w-36 text-xs"
-            aria-label="Sort media"
-          >
-            <option value="newest">Newest First</option>
-            <option value="oldest">Oldest First</option>
-            <option value="name">Title A–Z</option>
-          </Select>
+            <Select
+              value={sortBy}
+              onChange={(event) =>
+                setSortBy(event.target.value as "newest" | "oldest" | "name")
+              }
+              className="h-8 w-full text-xs"
+              aria-label="Sort media"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="name">Title A–Z</option>
+            </Select>
+          </div>
         </div>
       </div>
 
@@ -1687,6 +1690,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               }}
               onFavorite={() => void toggleFavorite(item)}
               onOpenWorkspace={() => openWorkspace(item)}
+              onOpenCanvas={
+                item.mediaType === "image" && item.image && onSendToCanvas
+                  ? () => onSendToCanvas(item.image)
+                  : undefined
+              }
               onReveal={() => {
                 if (item.available && item.mediaPath) {
                   void window.kirea.openPath(item.mediaPath);
@@ -1892,6 +1900,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         onInspectImage={(img) => onInspectImage(img, visibleImages)}
         onReuseSettings={onReuseSettings}
         onSendToCanvas={onSendToCanvas}
+        onSendToMotion={onSendToMotion}
         onRelinkMissing={() => {
           if (selected) void handleRelinkMissingItem(selected);
         }}
@@ -2189,6 +2198,7 @@ const MediaCard: React.FC<{
   onInspect?: (item: LibraryMediaItem) => void;
   onFavorite: () => void;
   onOpenWorkspace: () => void;
+  onOpenCanvas?: () => void;
   onReveal: () => void;
   onDelete: () => void;
   onLoadFailure: () => void;
@@ -2205,6 +2215,7 @@ const MediaCard: React.FC<{
   onInspect,
   onFavorite,
   onOpenWorkspace,
+  onOpenCanvas,
   onReveal,
   onDelete,
   onLoadFailure,
@@ -2366,6 +2377,20 @@ const MediaCard: React.FC<{
                     item.favorite ? "fill-danger text-danger" : "text-fg-muted"
                   }`}
                 />
+              </button>
+            )}
+            {onOpenCanvas && available && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenCanvas();
+                }}
+                title="Open in Canvas Studio"
+                aria-label="Open in Canvas Studio"
+                className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-subtle hover:text-accent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+              >
+                <Layers className="h-3.5 w-3.5" />
               </button>
             )}
             <button
@@ -2605,6 +2630,7 @@ const MediaInspector: React.FC<{
   onInspectImage?: (img: GeneratedImageRecord) => void;
   onReuseSettings?: (img: GeneratedImageRecord) => void;
   onSendToCanvas?: (img: GeneratedImageRecord) => void;
+  onSendToMotion?: (img: GeneratedImageRecord) => void;
   onRelinkMissing?: () => void;
   onReveal: () => void;
   onToast: (msg: string, tone?: "info" | "error") => void;
@@ -2623,6 +2649,7 @@ const MediaInspector: React.FC<{
   onInspectImage,
   onReuseSettings,
   onSendToCanvas,
+  onSendToMotion,
   onRelinkMissing,
   onReveal,
   onToast,
@@ -2750,6 +2777,18 @@ const MediaInspector: React.FC<{
             >
               <Layers className="h-3.5 w-3.5" />
               Open in Canvas
+            </Button>
+          )}
+          {item.mediaType === "image" && available && onSendToMotion && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                onSendToMotion(item.image);
+                onClose();
+              }}
+            >
+              <Film className="h-3.5 w-3.5" />
+              Animate in Motion
             </Button>
           )}
           {item.mediaType === "image" && !available && onRelinkMissing && (

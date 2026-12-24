@@ -101,18 +101,15 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
             <div
               role="tablist"
               aria-label="Create workspace mode"
-              className="inline-flex rounded-md border border-border bg-surface p-0.5"
+              className="atelier-segmented"
             >
             <button
               type="button"
               role="tab"
               aria-selected={uiMode === "creative"}
+              data-active={uiMode === "creative"}
               onClick={() => setUiMode("creative")}
-              className={`h-6 rounded-sm px-2.5 text-xs font-medium transition-colors ${
-                uiMode === "creative"
-                  ? "bg-surface-subtle text-fg font-semibold"
-                  : "text-fg-muted hover:text-fg"
-              }`}
+              className="atelier-seg-item"
             >
               Creative
             </button>
@@ -120,12 +117,9 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
               type="button"
               role="tab"
               aria-selected={uiMode === "advanced"}
+              data-active={uiMode === "advanced"}
               onClick={() => setUiMode("advanced")}
-              className={`h-6 rounded-sm px-2.5 text-xs font-medium transition-colors ${
-                uiMode === "advanced"
-                  ? "bg-surface-subtle text-fg font-semibold"
-                  : "text-fg-muted hover:text-fg"
-              }`}
+              className="atelier-seg-item"
             >
               Advanced
             </button>

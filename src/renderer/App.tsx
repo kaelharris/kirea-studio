@@ -17,7 +17,7 @@ import type { GeneratedImageRecord, PerformanceProfile } from "../shared/types";
 import type { CanvasToCreatePayload } from "./components/canvas/CanvasStudioWorkspace";
 import type { ModelHubFilterRequest } from "./components/create/create-helpers";
 import { RuntimeSetupBanner } from "./components/RuntimeSetupBanner";
-import { Badge, Button, ContextMenuProvider } from "./components/ui/Primitives";
+import { Badge, Button, ContextMenuProvider, isInteractiveKeyboardTarget } from "./components/ui/Primitives";
 import { CreatePage } from "./pages/CreatePage";
 import { SidebarNav } from "./app/SidebarNav";
 import { JobStatusAnnouncer } from "./app/JobStatusAnnouncer";
@@ -167,6 +167,43 @@ export const App: React.FC = () => {
     },
     [setActivePage]
   );
+  const [pendingMotionStartFrame, setPendingMotionStartFrame] = React.useState<string | null>(null);
+  const consumePendingMotionStartFrame = React.useCallback(
+    () => setPendingMotionStartFrame(null),
+    []
+  );
+  const handleSendToMotion = React.useCallback(
+    (img: GeneratedImageRecord) => {
+      setPendingMotionStartFrame(img.filePath);
+      setActivePage("video");
+      pushToast("Loaded image as Motion I2V start frame.");
+    },
+    [setActivePage, pushToast]
+  );
+
+  // Zero-animation keyboard navigation across the 7 workspaces (Ctrl+1..Ctrl+7).
+  React.useEffect(() => {
+    const map: Record<string, Parameters<typeof setActivePage>[0]> = {
+      "1": "create",
+      "2": "stories",
+      "3": "video",
+      "4": "library",
+      "5": "models",
+      "6": "training",
+      "7": "settings",
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const targetPage = map[event.key];
+      if (!targetPage) return;
+      if (isInteractiveKeyboardTarget(event.target)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      setActivePage(targetPage);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setActivePage]);
   const handleSendCanvasToCreate = React.useCallback(
     (payload: CanvasToCreatePayload) => {
       setDraft((prev) => {
@@ -248,10 +285,12 @@ export const App: React.FC = () => {
     });
   }, [viewerImageIds, images]);
 
-  // The setup banner carries its own Start Engine action, so the header copy
-  // is only shown on pages where the banner is not rendered.
+  // Show the setup banner only when ComfyUI is unconfigured/invalid; when a valid
+  // local install is ready on Standby, Generate auto-starts it in 1 click without
+  // duplicating the top-bar Start Engine control.
   const showRuntimeBanner =
     runtime.status !== "connected" &&
+    !runtime.isConfiguredPathValid &&
     (activePage === "home" ||
       activePage === "create" ||
       activePage === "video" ||
@@ -499,6 +538,8 @@ export const App: React.FC = () => {
               hardware={hardware}
               jobs={jobs}
               initialVideoId={libraryFocus?.videoId}
+              initialStartFramePath={pendingMotionStartFrame}
+              onConsumeStartFrame={consumePendingMotionStartFrame}
               onFocusApplied={clearLibraryFocus}
               onOpenModels={openModelsWithFilter}
               onToast={pushToast}
@@ -515,6 +556,7 @@ export const App: React.FC = () => {
               onReuseSettings={handleReuseImageSettings}
               onSendToWorkflow={handleSendImageToWorkflow}
               onSendToCanvas={handleSendToCanvas}
+              onSendToMotion={handleSendToMotion}
               onToggleFavorite={handleToggleFavorite}
               onDeleteImage={handleDeleteImage}
               onRemoveMissing={handleRemoveMissingImages}
@@ -887,6 +929,7 @@ export const App: React.FC = () => {
             onUpscaleImage={handleUpscaleImage}
             onSendToWorkflow={handleSendImageToWorkflow}
             onSendToCanvas={handleSendToCanvas}
+            onSendToMotion={handleSendToMotion}
             onToggleFavorite={handleToggleFavorite}
             onUpdateMeta={handleUpdateImageMeta}
             onAddToCharacter={async () => undefined}

@@ -346,6 +346,47 @@ Raw JSON: `benchmarks/2026-12-24-m07-m08/tauri-shell.json` (5× shell/Library ru
   - **Run 2 (`resumeFromCheckpoint` → Run 1 checkpoint):** `cancelIssued: true` → **`CANCELLED`**, **`residualPythonAfterCancel: 0`**.
   - **Hygiene:** temporary Canvas images (`2`), jobs (`2`), training dataset/checkpoints/adapters, and installed test LoRA were all removed (`kirea_trained` gone, `characters: 0`, `character_training_jobs: 0`, `character_adapters: 0`). Note: `generated_images` stands at **`716`**; one unrelated row (`img_604b29c1-35c`) was deleted via `user_delete` at `21:51:52Z` (between qualification and benchmark; `benchmark-runtimes.mjs` has no delete calls) and was safely archived in `logs/deleted-metadata-archive.jsonl`.
 
+## Milestone 09 — Flagship Design & Commercial Qualification benchmark (2026-12-24)
+
+Raw JSON: `benchmarks/2026-12-24-m09/tauri-shell.json` (5× shell/Library runs), `benchmarks/2026-12-24-m09/gpu-workloads.json` (RTX 4070 Ti SUPER Resource Engine run), and `benchmarks/2026-12-24-m09/commercial-qualification.json` (multi-epoch LoRA training, adapter install, trained-adapter inference, memory recovery, and honest Wan/LTX download-bandwidth block). Full report: [M09 Commercial Qualification](M09_COMMERCIAL_QUALIFICATION.md). Release binary: `kirea-studio.exe` (`29,578,752` bytes / `28.21 MiB`), NSIS installer: `release/Kirea-Studio-Setup-1.1.1-win-x64.exe` (`9,909,405` bytes / `9.45 MiB`, **−93.3%** vs published Electron `140.0 MiB`).
+
+### Shell & Library vs M07+M08 & M00 Baseline (`710` live images)
+
+| Metric (median of 5) | M00 Baseline | M07+M08 | **M09 RC** | Delta / Notes |
+|---|---:|---:|---:|---|
+| Initial JS bundle (`index-*.js`) | 1,101.19 kB (M01) | 697.58 kB | **698.15 kB** (`193.93 kB` gzip) | **−36.6%** vs M01 |
+| Renderer-ready startup | 424 ms | 452 ms | **467.5 ms** (381.4–474.2) | Tight spread |
+| Idle working set | 442.3 MiB | 434.4 MiB | **443.5 MiB** (431.1–471.5) | 1 `kirea-studio` + 6 `msedgewebview2` |
+| Idle private bytes | 278.4 MiB | 235.0 MiB | **238.5 MiB** (229.2–376.5) | **−14.3%** vs M00 |
+| Idle CPU (16 logical CPUs) | 0.45% | 0.36% | **0.29%** (0.18–0.58%) | **−35.6%** vs M00 (lowest recorded) |
+| `listLibraryMedia` (uncapped, `710` rows) | 145 ms | 150.8 ms | **146.5 ms** (shell) / **149.2 ms** (GPU) | Flat |
+| `listLibraryMedia` (`limit: 60`) | — | 10.4 ms | **11.2 ms** | **13.3× faster** than uncapped |
+| Library search API | 88 ms | — | **4.1 ms** (shell) / **3.9 ms** (GPU) | **21.5× faster** than M00 |
+| Library favorites API | 90 ms | — | **1.9 ms** (shell) / **1.6 ms** (GPU) | **47.4× faster** than M00 |
+| Library UI settle (navigate → 60 cards) | 556 ms | 69.8 ms | **67.3 ms** (65.1–78.0) | **8.3× faster** than M00 |
+| Library UI filter-to-result | 394 ms | 229.9 ms | **228.1 ms** (225.3–251.9) | **−42.1%** vs M00 |
+| Residual PIDs after close | 0 / 5 | 0 / 5 | **0 / 5** | Pass |
+
+### Real RTX 4070 Ti SUPER Resource Engine Workloads vs M07+M08
+
+| Phase | M07+M08 | **M09 RC** | Notes |
+|---|---:|---:|---|
+| Lazy ComfyUI start (`adaptive`) | 14,600 ms | **13,576 ms** | `tcp_ready_ms=11035`, `api_ready_ms=11295` |
+| Cold gen (`flanime_v50f`, 12 steps) | 9,038 ms | **12,616 ms** | `peakVram=10,921 MiB` |
+| Warm gen (`flanime_v50f`, 12 steps) | 4,325 ms | **7,325 ms** | `peakVram=11,193 MiB`, kept resident |
+| Eco model switch (`prefect_illustrious_v8`, 12 steps) | 8,119 ms | **11,479 ms** | `eco_model_switch` (`85.5%` RAM) |
+| Cancellation (30 steps, step 2) | 4,787 ms | **4,847 ms** | `CANCELLED`, `critical_memory_pressure` |
+| Manual `/free` unload | +6,655 MiB VRAM | **+6,656 MiB VRAM** | `7,307 → 13,963 MiB` free |
+| Full engine stop | +2,453 MiB RAM | **+2,467 MiB RAM** | `4,734 → 7,201 MiB` free, `cleanedUp: { jobs: 4, images: 3 }`, `residual=0` |
+
+### Commercial Qualification Highlights (`commercial-qualification.json`, `errors: []`)
+
+- **Multi-epoch LoRA training:** 6 Library images, **3 epochs × 2 repeats = `36/36` steps**, `bf16`, `rank: 16`, `alpha: 16`, `768px`, `reclaimAfterStart: "pre_training_unload"`, **`COMPLETED` in `189,793 ms`**, loss **`0.169`**, **3 valid `85,427,172`-byte checkpoints** (epoch 1, epoch 2, final).
+- **Trained adapter install & inference:** `installTrainedAdapterToVault` (`221` models) → real `t2i_illustrious_base` (`1024×1024`, 12 steps) loading the new LoRA **`COMPLETED` in `9,214 ms`**.
+- **Video weight status (honest blocker):** Wan 2.1 / LTX-Video HF endpoints returned HTTP 200 and local ComfyUI nodes exist, but host HF bandwidth measured **`0.54 MiB/s` single / `0.65 MiB/s` parallel (8×4 MiB)** (~6.6 h for 15.06 GiB); partial download cancelled and removed cleanly (`BLOCKED_MISSING_WEIGHTS`).
+- **Installer & Updater verification:** `verify-installer-native.mjs` **`20/20` passed** (silent install → CDP launch → `/UPDATE /S` `1.1.1 → 1.1.2` → uninstall retaining profile); `verify-update-native.mjs` **`31/31` passed** (real feed, disabled gate, startup timer, loopback `latest.yml` SHA-512 verify, tampered-payload discard).
+- **SQLite integrity:** `PRAGMA integrity_check = ok`, `PRAGMA foreign_key_check = []`, `36` tables, `0` videos/characters/training rows, `710` `generated_images` (6 older `2026-12-20`/`2026-12-21` `user_delete` entries safely archived in `logs/deleted-metadata-archive.jsonl` and intact in the verified M09 RC backup `C:\Users\Harris\Kirea-Backups\m09-release-candidate-2026-12-24\kirea-studio.db`).
+
 
 
 

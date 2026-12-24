@@ -959,6 +959,47 @@ export const CanvasStudioWorkspace: React.FC<CanvasStudioWorkspaceProps> = ({
       .slice(0, 60);
   }, [images, pickerSearch]);
 
+  // Single-key tool shortcuts (V/B/E/O) + Ctrl+S save for Canvas Studio.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void persistDocument(doc, false)
+          .then(() => onToast("Canvas saved."))
+          .catch(() => undefined);
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      switch (event.key.toLowerCase()) {
+        case "v":
+          setTool("select");
+          break;
+        case "b":
+          setTool("brush");
+          break;
+        case "e":
+          setTool("eraser");
+          break;
+        case "o":
+          setTool("outpaint");
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [doc, onToast, persistDocument]);
+
   const orderedLayersForDisplay = useMemo(
     () => [...doc.layers].reverse(),
     [doc.layers]

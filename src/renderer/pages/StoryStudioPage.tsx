@@ -561,18 +561,15 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
       <div
         role="tablist"
         aria-label="Canvas workspace mode"
-        className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface border border-border"
+        className="atelier-segmented"
       >
         <button
           type="button"
           role="tab"
           aria-selected={studioMode === "studio"}
+          data-active={studioMode === "studio"}
           onClick={() => setStudioMode("studio")}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-small font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-            studioMode === "studio"
-              ? "bg-accent-solid text-accent-fg"
-              : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
-          }`}
+          className="atelier-seg-item"
         >
           <Layers className="w-3.5 h-3.5" />
           Layer Studio
@@ -581,12 +578,9 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
           type="button"
           role="tab"
           aria-selected={studioMode === "canvas"}
+          data-active={studioMode === "canvas"}
           onClick={() => setStudioMode("canvas")}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-small font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-            studioMode === "canvas"
-              ? "bg-accent-solid text-accent-fg"
-              : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
-          }`}
+          className="atelier-seg-item"
         >
           <LayoutGrid className="w-3.5 h-3.5" />
           Storyboard
@@ -595,12 +589,9 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
           type="button"
           role="tab"
           aria-selected={studioMode === "scenes"}
+          data-active={studioMode === "scenes"}
           onClick={() => setStudioMode("scenes")}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-small font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-            studioMode === "scenes"
-              ? "bg-accent-solid text-accent-fg"
-              : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
-          }`}
+          className="atelier-seg-item"
         >
           <ListOrdered className="w-3.5 h-3.5" />
           Projects &amp; Scenes

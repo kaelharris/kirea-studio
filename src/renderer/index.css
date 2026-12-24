@@ -82,6 +82,10 @@ html[data-theme="dark"] {
   --accent-disabled-border: #2f3a5c;
   --accent-disabled-fg: #9aa6cc;
 
+  /* Atelier motion curves (Emil / Apple-inspired crisp ease-out). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
   --terracotta: #d9846f;
   --terracotta-hover: #e6a08e;
   --terracotta-soft: rgba(217, 132, 111, 0.14);
@@ -417,12 +421,59 @@ input[type="range"]:disabled::-webkit-slider-thumb {
 @keyframes kirea-panel-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.99);
+    transform: translateY(4px) scale(0.97);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+/* Unified Apple-inspired Atelier segmented control used across all 7 workspaces. */
+.atelier-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--well);
+}
+
+.atelier-seg-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.atelier-seg-item:hover:not([data-active="true"]) {
+  color: var(--fg);
+  background: var(--surface-subtle);
+}
+
+.atelier-seg-item:active {
+  transform: scale(0.97);
+}
+
+.atelier-seg-item[data-active="true"] {
+  background: var(--surface-elevated);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 0 0 1px var(--border-strong);
+}
+
+html[data-theme="light"] .atelier-seg-item[data-active="true"] {
+  box-shadow: 0 1px 2px rgba(40, 39, 37, 0.08), inset 0 0 0 1px var(--border);
 }
 
 @media (prefers-reduced-motion: reduce) {

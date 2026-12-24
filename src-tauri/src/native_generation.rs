@@ -1085,31 +1085,22 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
     };
 
     if client.get_system_stats().await.is_err() {
-        if settings.auto_start_runtime {
-            let configured_root = if !settings.external_comfy_path.trim().is_empty() {
-                settings.external_comfy_path.clone()
-            } else {
-                discover_existing_comfy_paths()
-                    .into_iter()
-                    .next()
-                    .unwrap_or_default()
-            };
-            if resolve_comfy_install_layout(&configured_root).is_some() {
-                if let Err(err) =
-                    start_runtime_on_startup(ctx.app.clone(), ctx.process.clone()).await
-                {
-                    fail_job(
-                        &mut job,
-                        "RUNTIME_CRASH",
-                        &format!("Could not auto-start ComfyUI runtime: {err}"),
-                    );
-                    return;
-                }
-            } else {
+        let configured_root = if !settings.external_comfy_path.trim().is_empty() {
+            settings.external_comfy_path.clone()
+        } else if !settings.managed_comfy_path.trim().is_empty() {
+            settings.managed_comfy_path.clone()
+        } else {
+            discover_existing_comfy_paths()
+                .into_iter()
+                .next()
+                .unwrap_or_default()
+        };
+        if resolve_comfy_install_layout(&configured_root).is_some() {
+            if let Err(err) = start_runtime_on_startup(ctx.app.clone(), ctx.process.clone()).await {
                 fail_job(
                     &mut job,
                     "RUNTIME_CRASH",
-                    "ComfyUI runtime is not running and no valid ComfyUI path is configured.",
+                    &format!("Could not auto-start ComfyUI runtime: {err}"),
                 );
                 return;
             }
@@ -1117,7 +1108,7 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
             fail_job(
                 &mut job,
                 "RUNTIME_CRASH",
-                "ComfyUI runtime is not running. Start or connect ComfyUI from the top status bar or Settings.",
+                "ComfyUI runtime is not running and no valid ComfyUI path is configured.",
             );
             return;
         }

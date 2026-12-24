@@ -649,12 +649,12 @@ const VaultModelCard: React.FC<{
   return (
     <Card
       variant="raised"
-      className="atelier-card-vis p-3 flex flex-col gap-2.5"
+      className="atelier-card-vis p-2.5 flex flex-col gap-2"
       onContextMenu={onContextMenu}
     >
-      <ModelPreview model={m} className="aspect-[2/3]" />
+      <ModelPreview model={m} className="aspect-[4/5]" />
 
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-1">
           <Badge tone="neutral" className="capitalize">
             {categoryLabel(m.category)}
@@ -683,10 +683,10 @@ const VaultModelCard: React.FC<{
         </div>
 
         <div>
-          <h3 className="text-xs font-semibold text-fg break-all leading-snug">
+          <h3 className="text-xs font-semibold text-fg truncate leading-snug" title={info.name}>
             {info.name}
           </h3>
-          <p className="text-[11px] text-fg-subtle truncate mt-0.5" title={m.filePath}>
+          <p className="text-[11px] text-fg-subtle truncate" title={m.filePath}>
             {m.relativePath}
           </p>
         </div>
@@ -724,22 +724,22 @@ const VaultModelCard: React.FC<{
         )}
 
         {deps && !deps.ready && (
-          <p className="text-[10px] text-warning leading-snug">{deps.summary}</p>
+          <p className="text-[10px] text-warning leading-snug line-clamp-2">{deps.summary}</p>
         )}
 
         {info.triggerWords.length > 0 && (
           <div className="flex flex-wrap gap-1">
-            {info.triggerWords.slice(0, 3).map((word) => (
+            {info.triggerWords.slice(0, 2).map((word) => (
               <span
                 key={word}
-                className="px-1.5 py-0.5 rounded bg-well border border-border text-[10px] text-fg-muted"
+                className="px-1.5 py-0.5 rounded bg-well border border-border text-[10px] text-fg-muted truncate max-w-[140px]"
               >
                 {word}
               </span>
             ))}
-            {info.triggerWords.length > 3 && (
+            {info.triggerWords.length > 2 && (
               <span className="text-[10px] text-fg-subtle">
-                +{info.triggerWords.length - 3}
+                +{info.triggerWords.length - 2}
               </span>
             )}
           </div>
@@ -747,7 +747,7 @@ const VaultModelCard: React.FC<{
 
         {compatNames.length > 0 && (
           <div className="flex flex-wrap gap-1">
-            {compatNames.map((name) => (
+            {compatNames.slice(0, 1).map((name) => (
               <Badge key={name} tone="neutral">
                 <CheckCircle2 className="w-2.5 h-2.5 text-success" />
                 {name}
