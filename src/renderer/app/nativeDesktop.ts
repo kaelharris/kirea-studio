@@ -22,6 +22,7 @@ import type {
   ModelRecord,
   OutputFormat,
   PromptRecord,
+  RecoverableJobRecord,
   RuntimeMode,
   RuntimeState,
   Story,
@@ -45,6 +46,11 @@ import type {
   LibraryMediaQuery,
   LibraryMediaResult,
 } from "../../shared/library";
+import type {
+  CanvasHandoffResult,
+  CanvasStudioDocument,
+} from "../../shared/canvas-studio";
+import type { SavedSmartCollection } from "../../shared/smart-collections";
 import type {
   CivitaiConnectionTest,
   CivitaiDownloadTask,
@@ -293,7 +299,7 @@ export function installNativeImageStudioBridge(): void {
       invoke<GeneratedImageRecord | null>("toggle_image_favorite", { id }),
     updateImageMeta: (
       id: string,
-      updates: { tags?: string[]; collectionId?: string | null; favorite?: boolean }
+      updates: { tags?: string[]; collectionId?: string | null; storyId?: string | null; favorite?: boolean }
     ) => invoke<void>("update_image_meta", { id, updates }),
     deleteImage: (id: string) => invoke<void>("delete_image", { id }),
     exportImage: (id: string, format: OutputFormat, stripMetadata: boolean) =>
@@ -315,6 +321,28 @@ export function installNativeImageStudioBridge(): void {
         ids,
         favorite,
       }),
+    batchSetLibraryProject: (ids: string[], storyId: string | null) =>
+      invoke<LibraryBatchCollectionResult>("batch_set_library_project", {
+        ids,
+        storyId: storyId ?? null,
+      }),
+    listImageVersions: (id: string) =>
+      invoke<GeneratedImageRecord[]>("list_image_versions", { id }),
+    relinkImageFile: (id: string, newPath: string) =>
+      invoke<GeneratedImageRecord>("relink_image_file", { id, newPath }),
+    listRecoverableJobs: (limit?: number) =>
+      invoke<RecoverableJobRecord[]>("list_recoverable_jobs", { limit: limit ?? null }),
+    restoreImageFromJob: (jobId: string, filePathOverride?: string | null) =>
+      invoke<GeneratedImageRecord>("restore_image_from_job", {
+        jobId,
+        filePathOverride: filePathOverride ?? null,
+      }),
+    listSmartCollections: () =>
+      invoke<SavedSmartCollection[]>("list_smart_collections"),
+    saveSmartCollection: (collection: SavedSmartCollection) =>
+      invoke<SavedSmartCollection[]>("save_smart_collection", { collection }),
+    deleteSmartCollection: (id: string) =>
+      invoke<SavedSmartCollection[]>("delete_smart_collection", { id }),
     listCollections: () => invoke<CollectionRecord[]>("list_collections"),
     createCollection: (name: string, description?: string) =>
       invoke<CollectionRecord>("create_collection", {
@@ -396,6 +424,50 @@ export function installNativeImageStudioBridge(): void {
       invoke<StoryExportResult | null>("export_canvas_png", { canvasId }),
     exportCanvasPdf: (canvasId: string) =>
       invoke<StoryExportResult | null>("export_canvas_pdf", { canvasId }),
+
+    // Canvas 2.0 layered studio
+    listCanvasDocuments: () =>
+      invoke<CanvasStudioDocument[]>("list_canvas_documents"),
+    saveCanvasDocument: (document: CanvasStudioDocument) =>
+      invoke<CanvasStudioDocument>("save_canvas_document", { document }),
+    deleteCanvasDocument: (id: string) =>
+      invoke<boolean>("delete_canvas_document", { id }),
+    exportCanvasStudioPng: (
+      pngDataUrl: string,
+      defaultName: string,
+      targetPath?: string | null
+    ) =>
+      invoke<string | null>("export_canvas_studio_png", {
+        pngDataUrl,
+        defaultName,
+        targetPath: targetPath ?? null,
+      }),
+    exportCanvasStudioPdf: (
+      pngDataUrl: string,
+      title: string,
+      width: number,
+      height: number,
+      defaultName: string,
+      targetPath?: string | null
+    ) =>
+      invoke<string | null>("export_canvas_studio_pdf", {
+        pngDataUrl,
+        title,
+        width,
+        height,
+        defaultName,
+        targetPath: targetPath ?? null,
+      }),
+    prepareCanvasHandoff: (
+      pngDataUrl: string,
+      maskDataUrl: string | null,
+      docId: string
+    ) =>
+      invoke<CanvasHandoffResult>("prepare_canvas_handoff", {
+        pngDataUrl,
+        maskDataUrl: maskDataUrl ?? null,
+        docId,
+      }),
 
     // Workflow import (the file dialogs need a real click, so analyzeWorkflowFile /
     // analyzeWorkflowArchiveFile are live-verified only by contract, not CDP flow).

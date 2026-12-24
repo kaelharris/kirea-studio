@@ -50,13 +50,15 @@ Retired in Milestone 00: **Pixel Studio**, **Pixelbolt**, sprite production, and
 | Layer | Enforcement |
 |---|---|
 | Production CSP | `src-tauri/tauri.conf.json` `csp` and built `dist/index.html` prohibit `localhost:5173`/`ws://localhost:5173`; dev origins live exclusively in `devCsp` and Vite's dev-only `kirea-dev-csp` plugin. |
-| Command ACL | Every Tauri command must be registered identically in `src-tauri/src/lib.rs`, `src-tauri/build.rs`, and `src-tauri/capabilities/default.json` (133 commands). |
+| Command ACL | Every Tauri command must be registered identically in `src-tauri/src/lib.rs`, `src-tauri/build.rs`, and `src-tauri/capabilities/default.json` (**147** commands). |
 | Path containment | Approved roots, canonicalization, and Windows reparse-point/junction ancestor checks guard file reads, writes, opens, and deletions. |
 | `kirea-media` streaming | `MediaAccessCache` caches approved roots (10s TTL, invalidated on `update_settings`) and holds a persistent lazy read-only SQLite connection for `generated_images` fallback. Full reads are capped at 64 MiB (`413` above); HTTP `Range` requests return `206 Partial Content` capped at 4 MiB chunks (`416` on invalid ranges). |
 | Credentials | Windows DPAPI + Chromium `os_crypt` AES-256-GCM decryption opens legacy Electron `safeStorage` envelopes (`secrets/civitai.json`, `secrets/huggingface.json`) read-only without exposing secrets to the renderer. |
 | External URLs | Credential-free `https:` only (bounded length, SSRF checks on workflow URLs blocking loopback/RFC1918/link-local/ULA). |
 | Training subprocess | `training_manager.rs` and `external/training/sd_scripts_adapter.py` enforce `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` with `encoding="utf-8", errors="replace"` so non-ASCII sd-scripts output cannot terminate the reader thread. |
-| Canvas export | Offscreen WebView2 window locked to `about:blank` via `on_navigation` guard, HTML-escaped template rendering, and sanitized colors before PNG/PDF capture. |
+| Canvas export & studio | Offscreen WebView2 window locked to `about:blank` via `on_navigation` guard, HTML-escaped template rendering, and sanitized colors before PNG/PDF capture. Canvas 2.0 (`src-tauri/src/canvas_studio.rs`) persists layered docs atomically under `%APPDATA%\ai-image-studio-desktop\canvas-studio\` (`docs/*.json`, external `masks/*.png`, auto-pruned `handoffs/*.png`) with zero SQLite schema migrations. |
+| Metadata safety | `library_store.rs` appends a JSONL tombstone record to `%APPDATA%\ai-image-studio-desktop\logs\deleted-metadata-archive.jsonl` before every `DELETE FROM generated_images` and provides non-destructive relinking (`relink_image_file`) and orphaned completed-job restoration (`list_recoverable_jobs` / `restore_image_from_job`). |
+| Heavy-model Resource Engine | `resource_engine.rs` detects heavy offload models (e.g. Krea 2 ~17.1 GB on 16 GB VRAM) and proactively runs `FullUnload("heavy_model_switch")` before switching even under `Adaptive`, emits friendly graph-node phase heartbeats and `/queue` presence checks in `native_generation.rs`, unloads on heavy-model cancel, and runs `post_workload_trim_if_needed` after completion. |
 
 ## Persistence
 

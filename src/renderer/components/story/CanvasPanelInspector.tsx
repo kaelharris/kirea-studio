@@ -53,6 +53,7 @@ interface CanvasPanelInspectorProps {
   onRemovePanel: () => void;
   onSaveOverlay: () => void;
   onRemoveOverlay: (id: string) => void;
+  onOpenInLayerStudio?: (image: GeneratedImageRecord) => void;
 }
 
 export const CanvasPanelInspector: React.FC<CanvasPanelInspectorProps> = ({
@@ -73,6 +74,7 @@ export const CanvasPanelInspector: React.FC<CanvasPanelInspectorProps> = ({
   onRemovePanel,
   onSaveOverlay,
   onRemoveOverlay,
+  onOpenInLayerStudio,
 }) => (
           <div className="space-y-3 min-w-0">
             {selectedItem ? (
@@ -214,7 +216,7 @@ export const CanvasPanelInspector: React.FC<CanvasPanelInspectorProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
                       variant="primary"
@@ -224,6 +226,18 @@ export const CanvasPanelInspector: React.FC<CanvasPanelInspectorProps> = ({
                       <CheckIcon />
                       Apply panel
                     </Button>
+                    {onOpenInLayerStudio && panelForm.imageId && (() => {
+                      const img = images.find((c) => c.id === panelForm.imageId);
+                      return img ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => onOpenInLayerStudio(img)}
+                        >
+                          Edit in Layer Studio
+                        </Button>
+                      ) : null;
+                    })()}
                     <Button
                       size="sm"
                       variant="ghost"

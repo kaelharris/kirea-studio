@@ -10,6 +10,7 @@ import {
   FolderPlus,
   Heart,
   Info,
+  Layers,
   Maximize2,
   Minimize2,
   Paintbrush,
@@ -65,6 +66,7 @@ interface ImagePreviewModalProps {
     image: GeneratedImageRecord,
     targetWorkflow: "edit" | "inpaint" | "outpaint" | "variations" | "upscale"
   ) => void;
+  onSendToCanvas?: (image: GeneratedImageRecord) => void;
   onToggleFavorite: (id: string) => Promise<void>;
   onUpdateMeta: (
     id: string,
@@ -90,6 +92,7 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
   onReuseSettings,
   onUpscaleImage,
   onSendToWorkflow,
+  onSendToCanvas,
   onToggleFavorite,
   onUpdateMeta,
   onAddToCharacter,
@@ -109,6 +112,7 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
   const [compareMode, setCompareMode] = useState(false);
   const [customCompareSrc, setCustomCompareSrc] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [versionChain, setVersionChain] = useState<GeneratedImageRecord[]>([]);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const copiedPromptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useDialogFocus(Boolean(image) && !confirmDeleteOpen, onClose, panelRef);
@@ -201,12 +205,24 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
     setIsPromoting(false);
     setCompareMode(false);
     setCustomCompareSrc(null);
+    let cancelled = false;
+    void window.kirea
+      .listImageVersions(image.id)
+      .then((list) => {
+        if (!cancelled) setVersionChain(list);
+      })
+      .catch(() => {
+        if (!cancelled) setVersionChain([]);
+      });
     const defaultCharacter =
       characters.find((c) => c.id === image.characterId) ?? characters[0] ?? null;
     setPromoteCharacterId(defaultCharacter?.id ?? "");
     const hasPrimary =
       defaultCharacter?.references.some((ref) => ref.role === "primary") ?? false;
     setPromoteRole(hasPrimary ? "secondary" : "primary");
+    return () => {
+      cancelled = true;
+    };
   }, [image, characters]);
 
   // Fullscreen event listener
@@ -607,6 +623,23 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
             </Button>
           )}
 
+          {/* 5b. Open in Canvas 2.0 */}
+          {onSendToCanvas && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                onSendToCanvas(image);
+                onClose();
+              }}
+              title="Open image as a layer in Canvas Studio"
+              className="bg-white/10 hover:bg-white/20 text-white border-white/15 text-xs font-mono uppercase"
+            >
+              <Layers className="w-3.5 h-3.5 mr-1 text-[#e07a5f]" />
+              Canvas
+            </Button>
+          )}
+
           {/* 6. Save to Collection */}
           <div className="relative flex items-center">
             <select
@@ -819,6 +852,60 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
               )}
             </div>
 
+            {/* Version History & Lineage */}
+            {versionChain.length > 1 && (
+              <div className="space-y-2 p-3.5 rounded-xl bg-bg border border-border">
+                <div className="flex items-center justify-between">
+                  <span className="label-mono text-fg-subtle">
+                    Version Lineage ({versionChain.length})
+                  </span>
+                  {image.parentImageId && (() => {
+                    const parentVer = versionChain.find((v) => v.id === image.parentImageId);
+                    return parentVer ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomCompareSrc(parentVer.filePath);
+                          setCompareMode(true);
+                        }}
+                        className="text-[11px] font-medium text-accent hover:underline cursor-pointer"
+                      >
+                        Compare vs Parent
+                      </button>
+                    ) : null;
+                  })()}
+                </div>
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {versionChain.map((ver, idx) => {
+                    const isCurrent = ver.id === image.id;
+                    return (
+                      <button
+                        key={ver.id}
+                        type="button"
+                        onClick={() => onSelectImage?.(ver)}
+                        className={`shrink-0 w-16 rounded-md overflow-hidden border text-left cursor-pointer transition-colors ${
+                          isCurrent
+                            ? "border-terracotta ring-1 ring-terracotta/50"
+                            : "border-border hover:border-border-strong opacity-80 hover:opacity-100"
+                        }`}
+                      >
+                        <div className="aspect-square bg-well">
+                          <img
+                            src={toMediaUrl(ver.filePath)}
+                            alt={`v${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="px-1 py-0.5 text-[9px] font-mono text-center text-fg-muted bg-surface">
+                          v{idx + 1} · {ver.mode === "txt2img" ? "base" : ver.mode}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Add to Character */}
             {characters.length > 0 && (
               <div className="space-y-2 p-3.5 rounded-xl bg-bg border border-border">
@@ -976,7 +1063,7 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
           void onDelete(image.id).then(onClose);
         }}
         title="Delete Generated Image"
-        description={`Permanently remove '${image.fileName}' (${image.width}×${image.height} · ${getModelRefDisplayName(models, image.checkpoint)}) from your disk and library? This action cannot be undone.`}
+        description={`Remove '${image.fileName}' (${image.width}×${image.height} · ${getModelRefDisplayName(models, image.checkpoint)}) from your disk and library? Generation metadata is archived locally to deleted-metadata-archive.jsonl before removal.`}
         confirmLabel="Delete Permanently"
         defaultFocusConfirm
         danger

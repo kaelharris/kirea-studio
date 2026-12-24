@@ -53,6 +53,11 @@ export interface LibraryMediaQuery {
   search?: string;
   favoriteOnly?: boolean;
   collectionId?: string | null;
+  storyId?: string | null;
+  versionedOnly?: boolean;
+  minDimension?: number;
+  createdAfter?: string;
+  missingOnly?: boolean;
   sortBy?: "newest" | "oldest" | "name";
   model?: string;
   aspectRatio?: LibraryAspectRatioFilter;

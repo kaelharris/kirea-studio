@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-d9c9a8?style=flat-square&labelColor=17171a" /></a>
   <img alt="Tauri 2 + Rust" src="https://img.shields.io/badge/Tauri%202-Rust-d9c9a8?style=flat-square&labelColor=17171a" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-4f7bfc?style=flat-square&labelColor=17171a" />
-  <img alt="254 JS + 168 Rust tests" src="https://img.shields.io/badge/tests-254%20JS%20%2B%20168%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
+  <img alt="262 JS + 178 Rust tests" src="https://img.shields.io/badge/tests-262%20JS%20%2B%20178%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
   <img alt="Local first, no telemetry" src="https://img.shields.io/badge/local--first-no%20telemetry-8b877e?style=flat-square&labelColor=17171a" />
 </p>
 
@@ -26,10 +26,10 @@ Kirea Studio turns a local ComfyUI installation into a focused creative desktop 
 ## Seven focused workspaces
 
 - **Create** — Write in plain language or tune every parameter: text-to-image, image-to-image, inpainting, outpainting, upscaling, high-res fix, multi-LoRA stacking, general reference-image workflows, and live WebSocket step previews.
-- **Canvas** — Sequence stories and scenes, lay out visual boards with overlays, and export directly to PNG or PDF via native offscreen WebView2 capture.
+- **Canvas** — Non-destructive layered **Layer Studio** (image, reference, mask, and annotation layers; brush/eraser inpaint masks; outpaint frame; 40-step undo/redo history; Create handoffs), **Storyboard** layouts, **Projects & Scenes**, and native PNG/PDF export via offscreen WebView2 capture.
 - **Motion** — Local Wan 2.1 and LTX-Video workflows with frame-grid snapping, sidecar outputs, and streaming video playback.
 - **Model Hub** — Non-destructive local model vault (safetensors header inspection, duplicate flagging, previews), curated catalog, Civitai Hub, and Hugging Face Hub with verified resumable downloads.
-- **Library** — SQLite-indexed image and video library with search, filters, favorites, collections, metadata inspection, PNG `kirea_meta` provenance, and batch export/delete actions.
+- **Library** — SQLite-indexed image and video library with Smart Collections (incl. Favorites, Recent 7d, Versioned, High-Res ≥2K, Missing & Recovery + custom saved views), project filtering, advanced search (prompt/negative/seed/model/sampler/workflow/tags), version lineage history, tombstone-archived deletions, asset relinking/recovery, and batch export/delete actions.
 - **Training** — Local SDXL / Illustrious / Pony LoRA training via kohya `sd-scripts` using preserved datasets and adapters, with live loss telemetry and UTF-8-safe subprocess logging.
 - **System** — External and managed ComfyUI runtime controls, GPU/VRAM status, storage roots, performance profiles, DPAPI-protected provider credentials, updates, and diagnostics.
 
@@ -55,7 +55,7 @@ flowchart LR
     Bridge["window.kirea<br/>141 bridged methods"]
   end
   subgraph Native["Tauri 2 + Rust (src-tauri)"]
-    ACL["133 ACL-gated commands"]
+    ACL["147 ACL-gated commands"]
     Media["kirea-media protocol<br/>Range streaming · 4 MiB chunks"]
     DB[("SQLite · WAL<br/>kirea-studio.db")]
   end

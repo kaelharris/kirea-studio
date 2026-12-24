@@ -1750,7 +1750,7 @@ async fn start_flow(
         });
         if let Ok(settings) = crate::native_runtime::settings_for_app(&app) {
             let _ = engine
-                .prepare_for_workload(&app, process.inner(), &settings, None, None, true)
+                .prepare_for_workload(&app, process.inner(), &settings, None, None, 0, true)
                 .await;
         }
     }

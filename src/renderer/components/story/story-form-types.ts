@@ -9,7 +9,7 @@ import type {
   StorySceneStatus,
 } from "../../../shared/types";
 
-export type StoryStudioMode = "scenes" | "canvas";
+export type StoryStudioMode = "studio" | "scenes" | "canvas";
 
 export const CAST_ROLES: StoryCastRole[] = ["lead", "supporting", "cameo"];
 export const REFERENCE_MODES: Array<{ value: "" | CharacterReferenceMode; label: string }> = [

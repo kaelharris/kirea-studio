@@ -499,7 +499,7 @@ export function useAppController() {
         })
         .catch(() => loaded.delete("downloads"));
     }
-    if (activePage === "stories" && !loaded.has("stories")) {
+    if ((activePage === "stories" || activePage === "library") && !loaded.has("stories")) {
       loaded.add("stories");
       void Promise.all([window.kirea.listStories(), window.kirea.listCanvases()])
         .then(([st, cv]) => {

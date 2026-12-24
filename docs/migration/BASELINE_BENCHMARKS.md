@@ -247,5 +247,53 @@ Raw JSON: `benchmarks/2026-12-24-m03-m04/tauri-shell.json` (5× shell/Library ru
 - **Download stack health:** curated catalog (`13`), generic downloads (`2`), Civitai downloads (`16`), Civitai connection **`ok: true, authenticated: true`**, Hugging Face connection **`ok: true`** (anonymous browsing verified).
 - **Cleanup & reclamation:** `reclaimStop` freed **`+10,353 MiB` VRAM** (`4,561 → 14,914 MiB`) and **`+4,080 MiB` RAM** (`5,104 → 9,184 MiB`), `errors: []`, `residual=0`.
 
+## Milestone 05 + 06 — Creative Workspace benchmark & qualification (2026-12-24)
+
+Raw JSON: `benchmarks/2026-12-24-m05-m06/tauri-shell.json` (5× shell/Library runs), `benchmarks/2026-12-24-m05-m06/gpu-workloads.json` (RTX 4070 Ti SUPER Resource Engine run), and `benchmarks/2026-12-24-m05-m06/creative-workspace-qualification.json` (Canvas 2.0, Library 2.0, Asset Recovery, tombstone archive, and live Krea 2 Turbo qualification). Release binary: `kirea-studio.exe` (`27.75 MiB`), NSIS installer: `release/Kirea-Studio-Setup-1.1.1-win-x64.exe` (`9.39 MiB`).
+
+### Bundle Split (Vite Production Build)
+
+| Metric | M01 Monolith | M02 Atelier | M03+M04 | M05+M06 Creative Workspace |
+|---|---:|---:|---:|---:|
+| Initial JS chunk (`dist/assets/index-*.js`) | 1,101.19 kB | 682.57 kB | 693.42 kB | **695.80 kB** (+2.38 kB vs M03+M04, **−36.8%** vs M01) |
+| `StoryStudioPage` lazy chunk (Canvas 2.0) | — | — | — | **96.14 kB** (24.76 kB gzip) |
+| `LibraryPage` lazy chunk (Library 2.0) | — | — | — | **61.64 kB** (15.25 kB gzip) |
+
+### Shell & Library vs M03+M04 Baseline (717 real images)
+
+| Metric (median of 5) | M03+M04 | M05+M06 | Delta |
+|---|---:|---:|---|
+| Renderer-ready startup | 402 ms (367–960) | **435 ms** (381–466; zero outlier) | Stable, tighter spread |
+| Idle working set | 423.0 MiB | **425.3 MiB** (423.9–426.2) | Flat (+2.3 MiB) |
+| Idle private bytes | 263.7 MiB | **264.7 MiB** (264.2–267.1) | Flat (+1.0 MiB) |
+| Idle CPU (16 logical CPUs) | 0.39% | **0.33%** (0.21–0.49%) | **−15.4%** |
+| `listLibraryMedia` (uncapped, 717 rows) | — | **139 ms** (shell) / **131.1 ms** (GPU) | — |
+| `listLibraryMedia` (`limit: 60`) | 6.9 ms | **10.5 ms** (expanded search + `childCount`) | Flat interactive feel |
+| Library UI settle (navigate → 60 cards) | 59 ms | **59 ms** (44–72 ms) | **Identical** |
+| Library UI filter-to-result | 225 ms | **228 ms** (221–230 ms) | Flat |
+| Residual PIDs after close | 0 / 5 | **0 / 5** | Pass |
+
+### Real RTX 4070 Ti SUPER Resource Engine Workloads vs M03+M04
+
+| Phase | M03+M04 | M05+M06 | Delta / Notes |
+|---|---:|---:|---|
+| Lazy ComfyUI start (`adaptive`) | 15,929 ms | **11,912 ms** | **−25.2%** (`tcp_ready_ms=9374`, `api_ready_ms=9619`) |
+| Cold gen (`flanime_v50f`, 12 steps) | 8,622 ms | **8,603 ms** | Flat (`peakVram=9,351 MiB`) |
+| Warm gen (`flanime_v50f`, 12 steps) | 8,556 ms | **7,286 ms** | **−14.8%** (`elevated_cache_trim` kept model resident at 87.3% RAM) |
+| Eco model switch (`prefect_illustrious_v8`, 12 steps) | 8,563 ms | **7,673 ms** | **−10.4%** (`eco_model_switch`, `peakVram=10,409 MiB`) |
+| Cancellation (30 steps, step 3) | 5,225 ms | **4,876 ms** | **−6.7%** (`CANCELLED`, `critical_memory_pressure`) |
+| Manual `/free` unload | +6,624 MiB VRAM | **+6,624 MiB VRAM** | `6,966 → 13,590 MiB` free |
+| Full engine stop | +2,707 MiB RAM | **+2,491 MiB RAM** | `4,262 → 6,753 MiB` free, `cleanedUp: { jobs: 4, images: 3 }`, `residual=0` |
+
+### Creative Workspace & Krea 2 Live Qualification (`creative-workspace-qualification.json`, `errors: []`)
+
+- **Canvas 2.0:** layered document save + external mask PNG extraction (`maskFileExists: true`), flattened PNG export (`pngValidSignature: true`, clean path), WebView2 single-page PDF export (`pdfValidHeader: true`, `21,623` bytes, clean path), Create handoff (`handoffCompExists: true`, `handoffMaskExists: true`), and full restart persistence (`survivedRestart: true`, `layerCount: 4`, `hasMaskFilePath: true`, `deletedCleanly: true`).
+- **Library 2.0 & Asset Recovery:** live counts on 717-image DB (`favorites: 3`, `recent7d: 86`, `versioned: 172`, `highRes2K: 344`, `missing: 265`), custom Smart Collection SQLite round-trip (`smartCollectionRoundTripOk: true`), `listRecoverableJobs` (`recoverableTotal: 100`, **`foundAll4AnimaJobs: true`** — all 4 orphaned `2026-12-24` `t2i_anima_base` jobs surfaced cleanly!), 3-version lineage walk (`sampleVersionsCount: 3`), and tombstone archive append (`tombstoneArchiveAppended: true`).
+- **Krea 2 Turbo (17.1 GB > 16 GB RTX 4070 Ti SUPER VRAM, `832×1216`, 6 steps):**
+  - Pass 1 (cold offload after Illustrious): **`COMPLETED` in `75,190 ms`** (down from >180 s timeout in M03+M04!) with live phase heartbeats (`Encoding prompt` → `Sampling` → `Sampling (8s/14s/20s)` → `Decoding image`) and `heavy_post_cache_trim`.
+  - Pass 2 (warm OS page cache after Illustrious): **`COMPLETED` in `23,198 ms`** (`heavy_post_cache_trim`, full stop freed **`+2,867 MiB RAM`**, `+284 MiB VRAM`).
+- **Live DB hygiene:** `generated_images` verified at exact **`717`** rows, `library_smart_collections: []`, `canvas-studio/docs: []`.
+
+
 
 

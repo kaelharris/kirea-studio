@@ -71,6 +71,7 @@ interface StoryCanvasWorkspaceProps {
   onExportCanvasPng: (canvasId: string) => Promise<StoryExportResult | null>;
   onExportCanvasPdf: (canvasId: string) => Promise<StoryExportResult | null>;
   onOpenExportFolder: (storyId: string) => Promise<void>;
+  onOpenInLayerStudio?: (image: GeneratedImageRecord) => void;
   onToast: (message: string, tone?: "info" | "error") => void;
 }
 
@@ -87,6 +88,7 @@ export const StoryCanvasWorkspace: React.FC<StoryCanvasWorkspaceProps> = ({
   onExportCanvasPng,
   onExportCanvasPdf,
   onOpenExportFolder,
+  onOpenInLayerStudio,
   onToast,
 }) => {
   const storyCanvases = useMemo(
@@ -678,6 +680,7 @@ export const StoryCanvasWorkspace: React.FC<StoryCanvasWorkspaceProps> = ({
             onRemovePanel={() => void removePanel()}
             onSaveOverlay={() => void handleSaveOverlay()}
             onRemoveOverlay={(id) => void handleRemoveOverlay(id)}
+            onOpenInLayerStudio={onOpenInLayerStudio}
           />
         </div>
       )}

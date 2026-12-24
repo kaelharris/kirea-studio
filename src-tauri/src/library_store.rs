@@ -8,8 +8,9 @@ use crate::video_store::{delete_video_inner, get_video_by_id_from_db};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -114,6 +115,11 @@ pub(crate) struct LibraryFilters {
     pub(crate) limit: Option<usize>,
 }
 
+const SMART_COLLECTIONS_KEY: &str = "library_smart_collections";
+const MAX_SMART_COLLECTIONS: usize = 32;
+const MAX_VERSION_CHAIN_NODES: usize = 100;
+const MAX_RELINK_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LibraryMediaQuery {
@@ -121,11 +127,45 @@ pub(crate) struct LibraryMediaQuery {
     pub(crate) search: Option<String>,
     pub(crate) favorite_only: Option<bool>,
     pub(crate) collection_id: Option<String>,
+    pub(crate) story_id: Option<String>,
+    pub(crate) versioned_only: Option<bool>,
+    pub(crate) min_dimension: Option<i64>,
+    pub(crate) created_after: Option<String>,
+    pub(crate) missing_only: Option<bool>,
     pub(crate) sort_by: Option<String>,
     pub(crate) model: Option<String>,
     pub(crate) aspect_ratio: Option<String>,
     pub(crate) limit: Option<usize>,
     pub(crate) offset: Option<usize>,
+}
+
+fn format_archive_line(img: &Value, reason: &str, archived_at: &str) -> String {
+    serde_json::to_string(&json!({
+        "archivedAt": archived_at,
+        "reason": reason,
+        "image": img
+    }))
+    .unwrap_or_default()
+}
+
+fn archive_deleted_image_metadata(img: &Value, reason: &str) {
+    let Ok(profile) = resolve_legacy_user_data_dir() else {
+        return;
+    };
+    let logs_dir = profile.join("logs");
+    let _ = fs::create_dir_all(&logs_dir);
+    let archive_path = logs_dir.join("deleted-metadata-archive.jsonl");
+    let line = format_archive_line(img, reason, &chrono_now());
+    if line.is_empty() {
+        return;
+    }
+    if let Ok(mut file) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(archive_path)
+    {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 fn attach_operation_lineage(connection: &Connection, records: &mut [Value]) -> Result<(), String> {
@@ -280,7 +320,8 @@ fn map_image_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "storyId": row.get::<_, Option<String>>(26)?,
         "storySceneId": row.get::<_, Option<String>>(27)?,
         "parentImageId": row.get::<_, Option<String>>(28)?,
-        "sourceImagePath": row.get::<_, Option<String>>(29)?
+        "sourceImagePath": row.get::<_, Option<String>>(29)?,
+        "childCount": row.get::<_, i64>(30).unwrap_or(0)
     }))
 }
 
@@ -330,7 +371,8 @@ pub(crate) fn query_images(
                 g.workflow_id, g.sampler, g.scheduler, g.steps, g.cfg, g.denoise, g.mode,
                 g.favorite, g.tags_json, g.collection_id, g.created_at, g.character_id,
                 g.lora_recipe_id, g.story_id, g.story_scene_id, g.parent_image_id,
-                json_extract(j.settings_json, '$.inputImagePath') AS source_image_path
+                json_extract(j.settings_json, '$.inputImagePath') AS source_image_path,
+                (SELECT COUNT(*) FROM generated_images c WHERE c.parent_image_id = g.id) AS child_count
          FROM generated_images g
          LEFT JOIN generation_jobs j ON g.job_id = j.id
          {where_clause}
@@ -366,7 +408,8 @@ pub(crate) fn get_image_by_id_from_db(
                     g.workflow_id, g.sampler, g.scheduler, g.steps, g.cfg, g.denoise, g.mode,
                     g.favorite, g.tags_json, g.collection_id, g.created_at, g.character_id,
                     g.lora_recipe_id, g.story_id, g.story_scene_id, g.parent_image_id,
-                    json_extract(j.settings_json, '$.inputImagePath') AS source_image_path
+                    json_extract(j.settings_json, '$.inputImagePath') AS source_image_path,
+                    (SELECT COUNT(*) FROM generated_images c WHERE c.parent_image_id = g.id) AS child_count
              FROM generated_images g
              LEFT JOIN generation_jobs j ON g.job_id = j.id
              WHERE g.id = ?1",
@@ -437,6 +480,45 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
             img_binds.push(cid.to_string());
             video_impossible = true;
         }
+        if let Some(sid) = q
+            .story_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let idx = img_binds.len() + 1;
+            img_clauses.push(format!("g.story_id = ?{idx}"));
+            img_binds.push(sid.to_string());
+            video_impossible = true;
+        }
+        if q.versioned_only == Some(true) {
+            img_clauses.push(
+                "(g.parent_image_id IS NOT NULL OR EXISTS (SELECT 1 FROM generated_images c WHERE c.parent_image_id = g.id))"
+                    .into(),
+            );
+            video_impossible = true;
+        }
+        if let Some(min_dim) = q.min_dimension.filter(|v| *v > 0) {
+            let idx_i = img_binds.len() + 1;
+            img_clauses.push(format!("(g.width >= ?{idx_i} OR g.height >= ?{idx_i})"));
+            img_binds.push(min_dim.to_string());
+            let idx_v = vid_binds.len() + 1;
+            vid_clauses.push(format!("(v.width >= ?{idx_v} OR v.height >= ?{idx_v})"));
+            vid_binds.push(min_dim.to_string());
+        }
+        if let Some(after) = q
+            .created_after
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let idx_i = img_binds.len() + 1;
+            img_clauses.push(format!("g.created_at >= ?{idx_i}"));
+            img_binds.push(after.to_string());
+            let idx_v = vid_binds.len() + 1;
+            vid_clauses.push(format!("v.created_at >= ?{idx_v}"));
+            vid_binds.push(after.to_string());
+        }
         if let Some(m) = q
             .model
             .as_deref()
@@ -470,12 +552,12 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
             let pat = format!("%{}%", s.to_ascii_lowercase());
             let idx_i = img_binds.len() + 1;
             img_clauses.push(format!(
-                "(LOWER(g.prompt) LIKE ?{idx_i} OR LOWER(g.checkpoint) LIKE ?{idx_i} OR LOWER(g.tags_json) LIKE ?{idx_i} OR LOWER(g.file_name) LIKE ?{idx_i})"
+                "(LOWER(g.prompt) LIKE ?{idx_i} OR LOWER(g.negative_prompt) LIKE ?{idx_i} OR LOWER(g.checkpoint) LIKE ?{idx_i} OR LOWER(g.tags_json) LIKE ?{idx_i} OR LOWER(g.file_name) LIKE ?{idx_i} OR LOWER(g.workflow_id) LIKE ?{idx_i} OR LOWER(g.sampler) LIKE ?{idx_i} OR CAST(g.seed AS TEXT) LIKE ?{idx_i})"
             ));
             img_binds.push(pat.clone());
             let idx_v = vid_binds.len() + 1;
             vid_clauses.push(format!(
-                "(LOWER(v.prompt) LIKE ?{idx_v} OR LOWER(v.checkpoint) LIKE ?{idx_v} OR LOWER(v.tags_json) LIKE ?{idx_v} OR LOWER(v.file_name) LIKE ?{idx_v})"
+                "(LOWER(v.prompt) LIKE ?{idx_v} OR LOWER(v.negative_prompt) LIKE ?{idx_v} OR LOWER(v.checkpoint) LIKE ?{idx_v} OR LOWER(v.tags_json) LIKE ?{idx_v} OR LOWER(v.file_name) LIKE ?{idx_v} OR LOWER(v.workflow_id) LIKE ?{idx_v} OR LOWER(v.sampler) LIKE ?{idx_v} OR CAST(v.seed AS TEXT) LIKE ?{idx_v})"
             ));
             vid_binds.push(pat);
         }
@@ -540,6 +622,7 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
 
         let requested_type = q.media_type.as_deref().unwrap_or("all");
         let sort_key = q.sort_by.as_deref().unwrap_or("newest");
+        let missing_only = q.missing_only == Some(true);
         let offset = q.offset.unwrap_or(0);
         let limit = q.limit.map(|l| l.clamp(1, 5000));
         let fetch_cap = limit.map(|l| l.saturating_add(offset)).unwrap_or(5000);
@@ -558,8 +641,14 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
         let mut all_items = Vec::<Value>::new();
 
         if requested_type == "all" || requested_type == "image" {
-            let sql_offset = if requested_type == "image" { offset } else { 0 };
-            let sql_limit = if requested_type == "image" {
+            let sql_offset = if !missing_only && requested_type == "image" {
+                offset
+            } else {
+                0
+            };
+            let sql_limit = if missing_only {
+                5000
+            } else if requested_type == "image" {
                 limit.unwrap_or(5000)
             } else {
                 fetch_cap
@@ -570,7 +659,8 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
                         g.workflow_id, g.sampler, g.scheduler, g.steps, g.cfg, g.denoise, g.mode,
                         g.favorite, g.tags_json, g.collection_id, g.created_at, g.character_id,
                         g.lora_recipe_id, g.story_id, g.story_scene_id, g.parent_image_id,
-                        json_extract(j.settings_json, '$.inputImagePath') AS source_image_path
+                        json_extract(j.settings_json, '$.inputImagePath') AS source_image_path,
+                        (SELECT COUNT(*) FROM generated_images c WHERE c.parent_image_id = g.id) AS child_count
                  FROM generated_images g
                  LEFT JOIN generation_jobs j ON g.job_id = j.id
                  {img_where}
@@ -630,8 +720,14 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
             && video_count > 0
             && (requested_type == "all" || requested_type == "video")
         {
-            let sql_offset = if requested_type == "video" { offset } else { 0 };
-            let sql_limit = if requested_type == "video" {
+            let sql_offset = if !missing_only && requested_type == "video" {
+                offset
+            } else {
+                0
+            };
+            let sql_limit = if missing_only {
+                5000
+            } else if requested_type == "video" {
                 limit.unwrap_or(5000)
             } else {
                 fetch_cap
@@ -728,7 +824,46 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
             }
         }
 
-        let items: Vec<Value> = if requested_type == "all" && video_count > 0 {
+        let (items, final_image_count, final_video_count) = if missing_only {
+            let mut missing: Vec<Value> = all_items
+                .into_iter()
+                .filter(|item| item["available"].as_bool() != Some(true))
+                .collect();
+            let miss_img = missing
+                .iter()
+                .filter(|i| i["mediaType"].as_str() == Some("image"))
+                .count();
+            let miss_vid = missing
+                .iter()
+                .filter(|i| i["mediaType"].as_str() == Some("video"))
+                .count();
+            match sort_key {
+                "name" => missing.sort_by(|a, b| {
+                    a["title"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .cmp(b["title"].as_str().unwrap_or_default())
+                }),
+                "oldest" => missing.sort_by(|a, b| {
+                    a["createdAt"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .cmp(b["createdAt"].as_str().unwrap_or_default())
+                }),
+                _ => missing.sort_by(|a, b| {
+                    b["createdAt"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .cmp(a["createdAt"].as_str().unwrap_or_default())
+                }),
+            }
+            let slice_iter = missing.into_iter().skip(offset);
+            let paged: Vec<Value> = match limit {
+                Some(l) => slice_iter.take(l).collect(),
+                None => slice_iter.collect(),
+            };
+            (paged, miss_img, miss_vid)
+        } else if requested_type == "all" && video_count > 0 {
             match sort_key {
                 "name" => all_items.sort_by(|a, b| {
                     a["title"]
@@ -750,27 +885,28 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
                 }),
             }
             let slice_iter = all_items.into_iter().skip(offset);
-            match limit {
+            let paged: Vec<Value> = match limit {
                 Some(l) => slice_iter.take(l).collect(),
                 None => slice_iter.collect(),
-            }
+            };
+            (paged, image_count, video_count)
         } else {
-            all_items
+            (all_items, image_count, video_count)
         };
 
         let total = match requested_type {
-            "image" => image_count,
-            "video" => video_count,
-            _ => image_count + video_count,
+            "image" => final_image_count,
+            "video" => final_video_count,
+            _ => final_image_count + final_video_count,
         };
         let has_more = offset.saturating_add(items.len()) < total;
 
         Ok(json!({
             "items": items,
             "counts": {
-                "all": image_count + video_count,
-                "image": image_count,
-                "video": video_count
+                "all": final_image_count + final_video_count,
+                "image": final_image_count,
+                "video": final_video_count
             },
             "models": models,
             "total": total,
@@ -835,6 +971,20 @@ pub(crate) fn update_image_meta(id: String, updates: Value) -> Result<(), String
             )
             .map_err(|error| format!("Could not update image collection: {error}"))?;
     }
+    if let Some(story_val) = obj.get("storyId") {
+        let story_id: Option<String> = match story_val {
+            Value::Null => None,
+            Value::String(s) if s.trim().is_empty() => None,
+            Value::String(s) if s.len() <= 100 => Some(s.clone()),
+            _ => return Err("Story project ID is invalid.".into()),
+        };
+        connection
+            .execute(
+                "UPDATE generated_images SET story_id = ?1 WHERE id = ?2",
+                params![story_id, &id],
+            )
+            .map_err(|error| format!("Could not update image project: {error}"))?;
+    }
     Ok(())
 }
 
@@ -846,6 +996,7 @@ fn delete_image_inner(
     let Some(img) = get_image_by_id_from_db(connection, id)? else {
         return Ok(false);
     };
+    archive_deleted_image_metadata(&img, "user_delete");
     if let Some(file_path) = img["filePath"].as_str() {
         invalidate_file_exists_cache(file_path);
         if let Ok(canonical) =
@@ -1483,4 +1634,728 @@ pub(crate) fn delete_lora_recipe(id: String) -> Result<(), String> {
         .execute("DELETE FROM lora_recipes WHERE id = ?1", [&id])
         .map_err(|error| format!("Could not delete LoRA recipe: {error}"))?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// M05 + M06: Projects, Asset Versioning, Asset Recovery & Smart Collections
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub(crate) fn batch_set_library_project(
+    ids: Vec<String>,
+    story_id: Option<String>,
+) -> Result<Value, String> {
+    let normalized = story_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if normalized.as_deref().is_some_and(|s| s.len() > 100) {
+        return Err("Project ID is invalid.".into());
+    }
+    let connection = open_vault_db()?;
+    let mut updated_count = 0_usize;
+    for id in ids {
+        if let Some(source_id) = id.strip_prefix("image:") {
+            if connection
+                .execute(
+                    "UPDATE generated_images SET story_id = ?1 WHERE id = ?2",
+                    params![normalized, source_id],
+                )
+                .is_ok_and(|n| n > 0)
+            {
+                updated_count += 1;
+            }
+        }
+    }
+    Ok(json!({ "updatedCount": updated_count }))
+}
+
+pub(crate) fn list_image_versions_from_db(
+    connection: &Connection,
+    id: &str,
+) -> Result<Vec<Value>, String> {
+    if id.is_empty() || id.len() > 128 {
+        return Err("Image ID is invalid.".into());
+    }
+    // Walk up parent_image_id to locate the root ancestor safely (cycle-guarded).
+    let mut root_id = id.to_string();
+    let mut seen_up = HashSet::<String>::new();
+    seen_up.insert(root_id.clone());
+    for _ in 0..MAX_VERSION_CHAIN_NODES {
+        let parent: Option<String> = connection
+            .query_row(
+                "SELECT parent_image_id FROM generated_images WHERE id = ?1",
+                [&root_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("Could not traverse image lineage: {e}"))?
+            .flatten();
+        match parent {
+            Some(pid) if !pid.is_empty() && seen_up.insert(pid.clone()) => {
+                // Verify parent row actually exists before switching root.
+                let exists: Option<i64> = connection
+                    .query_row(
+                        "SELECT 1 FROM generated_images WHERE id = ?1",
+                        [&pid],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(|e| format!("Could not verify parent image: {e}"))?;
+                if exists.is_some() {
+                    root_id = pid;
+                } else {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+
+    // BFS collect all descendants starting at root_id.
+    let mut collected_ids = Vec::<String>::new();
+    let mut visited = HashSet::<String>::new();
+    let mut queue = VecDeque::<String>::new();
+    queue.push_back(root_id);
+    while let Some(curr) = queue.pop_front() {
+        if collected_ids.len() >= MAX_VERSION_CHAIN_NODES || !visited.insert(curr.clone()) {
+            continue;
+        }
+        collected_ids.push(curr.clone());
+        let mut stmt = connection
+            .prepare("SELECT id FROM generated_images WHERE parent_image_id = ?1 ORDER BY created_at ASC")
+            .map_err(|e| format!("Could not query derived versions: {e}"))?;
+        let children = stmt
+            .query_map([&curr], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("Could not map derived versions: {e}"))?;
+        for child in children.flatten() {
+            if !visited.contains(&child) {
+                queue.push_back(child);
+            }
+        }
+    }
+
+    let mut versions = Vec::<Value>::with_capacity(collected_ids.len());
+    for vid in &collected_ids {
+        if let Some(mut img) = get_image_by_id_from_db(connection, vid)? {
+            let file_path = img["filePath"].as_str().unwrap_or_default().to_string();
+            let available = check_file_exists_cached(&file_path);
+            if let Some(obj) = img.as_object_mut() {
+                obj.insert("available".into(), json!(available));
+            }
+            versions.push(img);
+        }
+    }
+    versions.sort_by(|a, b| {
+        a["createdAt"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(b["createdAt"].as_str().unwrap_or_default())
+    });
+    Ok(versions)
+}
+
+#[tauri::command]
+pub(crate) fn list_image_versions(id: String) -> Result<Vec<Value>, String> {
+    let connection = open_vault_db()?;
+    list_image_versions_from_db(&connection, &id)
+}
+
+fn relink_image_file_in_db(
+    connection: &Connection,
+    id: &str,
+    new_path: &Path,
+) -> Result<Value, String> {
+    let existing = get_image_by_id_from_db(connection, id)?
+        .ok_or_else(|| "Image record was not found.".to_string())?;
+    let meta =
+        fs::metadata(new_path).map_err(|e| format!("Could not inspect replacement file: {e}"))?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_RELINK_IMAGE_BYTES {
+        return Err("Replacement file must be a regular image file under 64 MiB.".into());
+    }
+    let ext = new_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+        return Err("Replacement file must be a PNG, JPEG, or WebP image.".into());
+    }
+    let (width, height) = image::image_dimensions(new_path)
+        .map_err(|e| format!("Could not read replacement image dimensions: {e}"))?;
+    let old_path = existing["filePath"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let plain_path = new_path
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_string();
+    let file_name = new_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("relinked.png")
+        .to_string();
+    let format_norm = if ext == "jpg" { "jpeg" } else { ext.as_str() };
+
+    connection
+        .execute(
+            "UPDATE generated_images
+             SET file_path = ?1, file_name = ?2, format = ?3,
+                 size_bytes = ?4, width = ?5, height = ?6
+             WHERE id = ?7",
+            params![
+                plain_path,
+                file_name,
+                format_norm,
+                meta.len() as i64,
+                i64::from(width),
+                i64::from(height),
+                id
+            ],
+        )
+        .map_err(|e| format!("Could not update image file link: {e}"))?;
+    invalidate_file_exists_cache(&old_path);
+    invalidate_file_exists_cache(&plain_path);
+    get_image_by_id_from_db(connection, id)?
+        .ok_or_else(|| "Relinked image disappeared.".to_string())
+}
+
+#[tauri::command]
+pub(crate) fn relink_image_file(
+    app: tauri::AppHandle,
+    id: String,
+    new_path: String,
+) -> Result<Value, String> {
+    if id.is_empty() || id.len() > 128 {
+        return Err("Image ID is invalid.".into());
+    }
+    let trimmed = new_path.trim();
+    if trimmed.is_empty() {
+        return Err("Replacement file path is required.".into());
+    }
+    let canonical = crate::path_safety::canonicalize_existing_path(Path::new(trimmed))
+        .map_err(|e| format!("Replacement file is invalid: {e}"))?;
+    let connection = open_vault_db()?;
+    let updated = relink_image_file_in_db(&connection, &id, &canonical)?;
+    crate::approve_input_file(&app, &canonical);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub(crate) fn list_recoverable_jobs(limit: Option<usize>) -> Result<Vec<Value>, String> {
+    let cap = limit.unwrap_or(100).clamp(1, 500) as i64;
+    with_library_ro_db(|connection| {
+        let mut stmt = connection
+            .prepare(
+                "SELECT j.id, j.prompt, j.negative_prompt, j.checkpoint, j.workflow_id,
+                        j.mode, j.settings_json, j.output_paths_json, j.submitted_at,
+                        j.completed_at, j.story_id
+                 FROM generation_jobs j
+                 LEFT JOIN generated_images g ON g.job_id = j.id
+                 WHERE j.status = 'COMPLETED'
+                   AND j.mode NOT IN ('t2v', 'i2v')
+                   AND g.id IS NULL
+                 ORDER BY COALESCE(j.completed_at, j.submitted_at) DESC
+                 LIMIT ?1",
+            )
+            .map_err(|e| format!("Could not query recoverable jobs: {e}"))?;
+        let rows = stmt
+            .query_map([cap], |row| {
+                let settings_raw: String = row.get(6)?;
+                let output_paths_raw: String = row.get(7)?;
+                let output_paths = parse_json_or(&output_paths_raw, json!([]));
+                let expected = output_paths
+                    .as_array()
+                    .and_then(|arr| arr.first())
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let file_exists = !expected.is_empty() && check_file_exists_cached(&expected);
+                Ok(json!({
+                    "jobId": row.get::<_, String>(0)?,
+                    "prompt": row.get::<_, String>(1)?,
+                    "negativePrompt": row.get::<_, String>(2)?,
+                    "checkpoint": row.get::<_, String>(3)?,
+                    "workflowId": row.get::<_, String>(4)?,
+                    "mode": row.get::<_, String>(5)?,
+                    "settings": parse_json_or(&settings_raw, json!({})),
+                    "outputPaths": output_paths,
+                    "expectedFilePath": if expected.is_empty() { Value::Null } else { Value::String(expected) },
+                    "fileExistsOnDisk": file_exists,
+                    "submittedAt": row.get::<_, String>(8)?,
+                    "completedAt": row.get::<_, Option<String>>(9)?,
+                    "storyId": row.get::<_, Option<String>>(10)?
+                }))
+            })
+            .map_err(|e| format!("Could not map recoverable jobs: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Could not collect recoverable jobs: {e}"))?;
+        Ok(rows)
+    })
+}
+
+pub(crate) fn restore_image_from_job_in_db(
+    connection: &mut Connection,
+    job_id: &str,
+    file_path_override: Option<&str>,
+) -> Result<Value, String> {
+    if job_id.is_empty() || job_id.len() > 128 {
+        return Err("Job ID is invalid.".into());
+    }
+    // Idempotent: if an image row already exists for this job, return it.
+    let existing_id: Option<String> = connection
+        .query_row(
+            "SELECT id FROM generated_images WHERE job_id = ?1 LIMIT 1",
+            [job_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Could not inspect existing image rows: {e}"))?;
+    if let Some(eid) = existing_id {
+        if let Some(img) = get_image_by_id_from_db(connection, &eid)? {
+            return Ok(img);
+        }
+    }
+
+    let row = connection
+        .query_row(
+            "SELECT prompt, negative_prompt, checkpoint, workflow_id, workflow_version, mode,
+                    settings_json, output_paths_json, submitted_at, completed_at,
+                    character_id, lora_recipe_id, story_id, story_scene_id
+             FROM generation_jobs WHERE id = ?1 AND status = 'COMPLETED'",
+            [job_id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                    r.get::<_, Option<String>>(10)?,
+                    r.get::<_, Option<String>>(11)?,
+                    r.get::<_, Option<String>>(12)?,
+                    r.get::<_, Option<String>>(13)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| format!("Could not read completed job: {e}"))?
+        .ok_or_else(|| "Completed generation job was not found.".to_string())?;
+
+    let (
+        prompt,
+        negative_prompt,
+        checkpoint,
+        workflow_id,
+        workflow_version,
+        mode,
+        settings_raw,
+        output_paths_raw,
+        submitted_at,
+        completed_at,
+        character_id,
+        lora_recipe_id,
+        story_id,
+        story_scene_id,
+    ) = row;
+    let settings = parse_json_or(&settings_raw, json!({}));
+    let output_paths = parse_json_or(&output_paths_raw, json!([]));
+    let resolved_path = file_path_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            output_paths
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+
+    let path_obj = Path::new(&resolved_path);
+    let (width, height, size_bytes) = if !resolved_path.is_empty() && path_obj.is_file() {
+        let size = fs::metadata(path_obj).map(|m| m.len() as i64).unwrap_or(0);
+        let (w, h) = image::image_dimensions(path_obj).unwrap_or((
+            settings.get("width").and_then(Value::as_u64).unwrap_or(0) as u32,
+            settings.get("height").and_then(Value::as_u64).unwrap_or(0) as u32,
+        ));
+        (i64::from(w), i64::from(h), size)
+    } else {
+        (
+            settings.get("width").and_then(Value::as_i64).unwrap_or(0),
+            settings.get("height").and_then(Value::as_i64).unwrap_or(0),
+            0_i64,
+        )
+    };
+    let file_name = if !resolved_path.is_empty() {
+        path_obj
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("recovered.png")
+            .to_string()
+    } else {
+        format!("{job_id}.png")
+    };
+    let format = path_obj
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .map(|e| if e == "jpg" { "jpeg".into() } else { e })
+        .filter(|e| matches!(e.as_str(), "png" | "jpeg" | "webp"))
+        .unwrap_or_else(|| "png".into());
+    let loras_json = serde_json::to_string(settings.get("loras").unwrap_or(&json!([])))
+        .unwrap_or_else(|_| "[]".into());
+    let seed = settings.get("seed").and_then(Value::as_i64).unwrap_or(0);
+    let sampler = settings
+        .get("sampler")
+        .and_then(Value::as_str)
+        .unwrap_or("euler");
+    let scheduler = settings
+        .get("scheduler")
+        .and_then(Value::as_str)
+        .unwrap_or("normal");
+    let steps = settings.get("steps").and_then(Value::as_i64).unwrap_or(0);
+    let cfg = settings.get("cfg").and_then(Value::as_f64).unwrap_or(1.0);
+    let denoise = settings
+        .get("denoise")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0);
+    let created_at = completed_at.unwrap_or(submitted_at);
+    let img_id = short_id("img");
+    let op_id = short_id("op");
+
+    let tx = connection
+        .transaction()
+        .map_err(|e| format!("Could not begin image restore transaction: {e}"))?;
+    tx.execute(
+        "INSERT INTO generated_images (
+            id, job_id, file_path, file_name, format, width, height, size_bytes,
+            prompt, negative_prompt, seed, checkpoint, loras_json, workflow_id,
+            sampler, scheduler, steps, cfg, denoise, mode, favorite, tags_json,
+            collection_id, created_at, character_id, lora_recipe_id, story_id,
+            story_scene_id, parent_image_id
+         ) VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+            ?9, ?10, ?11, ?12, ?13, ?14,
+            ?15, ?16, ?17, ?18, ?19, ?20, 0, '[\"recovered\"]',
+            NULL, ?21, ?22, ?23, ?24, ?25, NULL
+         )",
+        params![
+            &img_id,
+            job_id,
+            &resolved_path,
+            &file_name,
+            &format,
+            width,
+            height,
+            size_bytes,
+            &prompt,
+            &negative_prompt,
+            seed,
+            &checkpoint,
+            &loras_json,
+            &workflow_id,
+            sampler,
+            scheduler,
+            steps,
+            cfg,
+            denoise,
+            &mode,
+            &created_at,
+            character_id,
+            lora_recipe_id,
+            story_id,
+            story_scene_id
+        ],
+    )
+    .map_err(|e| format!("Could not restore generated image row: {e}"))?;
+    tx.execute(
+        "INSERT INTO image_operations (
+            id, image_id, sequence, operation, workflow_id, workflow_version,
+            checkpoint, prompt, seed, parameters_json, parent_image_id, created_at
+         ) VALUES (?1, ?2, 0, 'recovered', ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
+        params![
+            &op_id,
+            &img_id,
+            &workflow_id,
+            &workflow_version,
+            &checkpoint,
+            &prompt,
+            seed,
+            &settings_raw,
+            &created_at
+        ],
+    )
+    .map_err(|e| format!("Could not record recovery lineage entry: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("Could not commit restored image: {e}"))?;
+
+    invalidate_file_exists_cache(&resolved_path);
+    get_image_by_id_from_db(connection, &img_id)?
+        .ok_or_else(|| "Restored image disappeared.".to_string())
+}
+
+#[tauri::command]
+pub(crate) fn restore_image_from_job(
+    app: tauri::AppHandle,
+    job_id: String,
+    file_path_override: Option<String>,
+) -> Result<Value, String> {
+    let mut connection = open_vault_db()?;
+    let override_owned = file_path_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if let Some(ref p) = override_owned {
+        if let Ok(canonical) = crate::path_safety::canonicalize_existing_path(Path::new(p)) {
+            crate::approve_input_file(&app, &canonical);
+        }
+    }
+    restore_image_from_job_in_db(&mut connection, &job_id, override_owned.as_deref())
+}
+
+fn read_smart_collections_from_db(connection: &Connection) -> Result<Vec<Value>, String> {
+    let raw: Option<String> = connection
+        .query_row(
+            "SELECT value_json FROM settings WHERE key = ?1",
+            [SMART_COLLECTIONS_KEY],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Could not read smart collections: {e}"))?;
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!([]));
+    Ok(parsed.as_array().cloned().unwrap_or_default())
+}
+
+fn write_smart_collections_to_db(connection: &Connection, list: &[Value]) -> Result<(), String> {
+    let json_text = serde_json::to_string(list).unwrap_or_else(|_| "[]".into());
+    let now = chrono_now();
+    connection
+        .execute(
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+            params![SMART_COLLECTIONS_KEY, json_text, now],
+        )
+        .map_err(|e| format!("Could not save smart collections: {e}"))?;
+    Ok(())
+}
+
+fn upsert_smart_collection_in_db(
+    connection: &Connection,
+    collection: Value,
+) -> Result<Vec<Value>, String> {
+    let name = collection
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && n.chars().count() <= 64)
+        .ok_or_else(|| "Smart collection name must be 1 to 64 characters.".to_string())?;
+    let query = collection
+        .get("query")
+        .filter(|q| q.is_object())
+        .cloned()
+        .ok_or_else(|| "Smart collection query must be an object.".to_string())?;
+    let id = collection
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 80)
+        .map(str::to_owned)
+        .unwrap_or_else(|| short_id("sc"));
+    let description = collection
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| s.chars().count() <= 200)
+        .map(str::to_owned);
+    let created_at = collection
+        .get("createdAt")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(chrono_now);
+
+    let entry = json!({
+        "id": id,
+        "name": name,
+        "description": description,
+        "query": query,
+        "createdAt": created_at
+    });
+
+    let mut list = read_smart_collections_from_db(connection)?;
+    if let Some(pos) = list.iter().position(|item| item["id"] == id) {
+        list[pos] = entry;
+    } else {
+        if list.len() >= MAX_SMART_COLLECTIONS {
+            return Err(format!(
+                "At most {MAX_SMART_COLLECTIONS} saved smart collections are allowed."
+            ));
+        }
+        list.push(entry);
+    }
+    write_smart_collections_to_db(connection, &list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+pub(crate) fn list_smart_collections() -> Result<Vec<Value>, String> {
+    let connection = open_vault_db()?;
+    read_smart_collections_from_db(&connection)
+}
+
+#[tauri::command]
+pub(crate) fn save_smart_collection(collection: Value) -> Result<Vec<Value>, String> {
+    let connection = open_vault_db()?;
+    upsert_smart_collection_in_db(&connection, collection)
+}
+
+#[tauri::command]
+pub(crate) fn delete_smart_collection(id: String) -> Result<Vec<Value>, String> {
+    if id.is_empty() || id.len() > 80 {
+        return Err("Smart collection ID is invalid.".into());
+    }
+    let connection = open_vault_db()?;
+    let mut list = read_smart_collections_from_db(&connection)?;
+    list.retain(|item| item["id"].as_str() != Some(id.as_str()));
+    write_smart_collections_to_db(&connection, &list)?;
+    Ok(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_db() -> Connection {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL);
+             CREATE TABLE generation_jobs (
+                id TEXT PRIMARY KEY, prompt_id TEXT, status TEXT NOT NULL, error_kind TEXT NOT NULL DEFAULT 'NONE',
+                error_message TEXT, prompt TEXT NOT NULL, negative_prompt TEXT NOT NULL DEFAULT '',
+                checkpoint TEXT NOT NULL DEFAULT '', workflow_id TEXT NOT NULL, workflow_version TEXT NOT NULL DEFAULT '1',
+                mode TEXT NOT NULL, settings_json TEXT NOT NULL DEFAULT '{}', progress_step INTEGER DEFAULT 0,
+                progress_max INTEGER DEFAULT 1, current_node TEXT, output_paths_json TEXT NOT NULL DEFAULT '[]',
+                submitted_at TEXT NOT NULL, started_at TEXT, completed_at TEXT, batch_index INTEGER DEFAULT 1,
+                batch_total INTEGER DEFAULT 1, character_id TEXT, lora_recipe_id TEXT, story_id TEXT,
+                story_scene_id TEXT, startup_interrupted INTEGER DEFAULT 0
+             );
+             CREATE TABLE generated_images (
+                id TEXT PRIMARY KEY, job_id TEXT NOT NULL, file_path TEXT NOT NULL, file_name TEXT NOT NULL,
+                format TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size_bytes INTEGER NOT NULL,
+                prompt TEXT NOT NULL, negative_prompt TEXT NOT NULL DEFAULT '', seed INTEGER NOT NULL,
+                checkpoint TEXT NOT NULL, loras_json TEXT NOT NULL DEFAULT '[]', workflow_id TEXT NOT NULL,
+                sampler TEXT NOT NULL, scheduler TEXT NOT NULL, steps INTEGER NOT NULL, cfg REAL NOT NULL,
+                denoise REAL NOT NULL, mode TEXT NOT NULL, favorite INTEGER NOT NULL DEFAULT 0,
+                tags_json TEXT NOT NULL DEFAULT '[]', collection_id TEXT, created_at TEXT NOT NULL,
+                character_id TEXT, lora_recipe_id TEXT, story_id TEXT, story_scene_id TEXT, parent_image_id TEXT
+             );
+             CREATE TABLE image_operations (
+                id TEXT PRIMARY KEY, image_id TEXT NOT NULL, sequence INTEGER NOT NULL, operation TEXT NOT NULL,
+                workflow_id TEXT NOT NULL, workflow_version TEXT, checkpoint TEXT NOT NULL, prompt TEXT NOT NULL,
+                seed INTEGER NOT NULL, parameters_json TEXT NOT NULL, parent_image_id TEXT, created_at TEXT NOT NULL
+             );",
+        )
+        .expect("create schema");
+        conn
+    }
+
+    #[test]
+    fn formats_deleted_metadata_tombstone_jsonl() {
+        let img = json!({ "id": "img_1", "prompt": "studio portrait", "seed": 42 });
+        let line = format_archive_line(&img, "user_delete", "2026-12-24T20:00:00Z");
+        let parsed: Value = serde_json::from_str(&line).expect("valid json line");
+        assert_eq!(parsed["reason"], "user_delete");
+        assert_eq!(parsed["image"]["id"], "img_1");
+        assert_eq!(parsed["image"]["seed"], 42);
+    }
+
+    #[test]
+    fn restores_missing_image_metadata_from_completed_job_idempotently() {
+        let mut conn = test_db();
+        conn.execute(
+            "INSERT INTO generation_jobs (id, status, prompt, negative_prompt, checkpoint, workflow_id, workflow_version, mode, settings_json, output_paths_json, submitted_at, completed_at)
+             VALUES ('job_rec1', 'COMPLETED', 'anime sunset', 'blur', 'anima.safetensors', 't2i_anima_base', '1', 'txt2img', '{\"width\":832,\"height\":1216,\"seed\":99,\"steps\":20,\"cfg\":4.5,\"sampler\":\"euler\",\"scheduler\":\"simple\"}', '[\"C:\\\\missing\\\\out.png\"]', '2026-12-24T14:00:00Z', '2026-12-24T14:01:00Z')",
+            [],
+        )
+        .expect("insert job");
+        let first = restore_image_from_job_in_db(&mut conn, "job_rec1", None).expect("restore");
+        assert_eq!(first["jobId"], "job_rec1");
+        assert_eq!(first["width"], 832);
+        assert_eq!(first["height"], 1216);
+        assert_eq!(first["seed"], 99);
+        assert_eq!(first["sizeBytes"], 0);
+        let second = restore_image_from_job_in_db(&mut conn, "job_rec1", None).expect("idempotent");
+        assert_eq!(first["id"], second["id"]);
+    }
+
+    #[test]
+    fn traverses_version_chain_from_child_to_full_family() {
+        let conn = test_db();
+        for (id, parent, ts) in [
+            ("img_root", None, "2026-12-24T10:00:00Z"),
+            ("img_v2", Some("img_root"), "2026-12-24T10:05:00Z"),
+            ("img_v3", Some("img_v2"), "2026-12-24T10:10:00Z"),
+        ] {
+            conn.execute(
+                "INSERT INTO generated_images (id, job_id, file_path, file_name, format, width, height, size_bytes, prompt, seed, checkpoint, workflow_id, sampler, scheduler, steps, cfg, denoise, mode, created_at, parent_image_id)
+                 VALUES (?1, ?1, 'x.png', 'x.png', 'png', 512, 512, 100, 'p', 1, 'm', 'w', 'euler', 'normal', 10, 5.0, 1.0, 'txt2img', ?2, ?3)",
+                params![id, ts, parent],
+            )
+            .expect("insert image");
+        }
+        let versions = list_image_versions_from_db(&conn, "img_v3").expect("versions");
+        let ids: Vec<&str> = versions.iter().filter_map(|v| v["id"].as_str()).collect();
+        assert_eq!(ids, vec!["img_root", "img_v2", "img_v3"]);
+    }
+
+    #[test]
+    fn relinks_image_file_and_updates_dimensions() {
+        let conn = test_db();
+        let tmp = std::env::temp_dir().join(format!("kirea-relink-{}.png", std::process::id()));
+        let img_buf = image::RgbaImage::new(64, 32);
+        img_buf.save(&tmp).expect("write png");
+        conn.execute(
+            "INSERT INTO generated_images (id, job_id, file_path, file_name, format, width, height, size_bytes, prompt, seed, checkpoint, workflow_id, sampler, scheduler, steps, cfg, denoise, mode, created_at)
+             VALUES ('img_rel', 'job_rel', 'old.png', 'old.png', 'png', 512, 512, 0, 'p', 1, 'm', 'w', 'euler', 'normal', 10, 5.0, 1.0, 'txt2img', '2026-12-24T10:00:00Z')",
+            [],
+        )
+        .expect("insert image");
+        let updated = relink_image_file_in_db(&conn, "img_rel", &tmp).expect("relink");
+        assert_eq!(updated["width"], 64);
+        assert_eq!(updated["height"], 32);
+        assert!(updated["sizeBytes"].as_i64().unwrap_or(0) > 0);
+        let _ = fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn saves_lists_and_updates_smart_collections() {
+        let conn = test_db();
+        let saved = upsert_smart_collection_in_db(
+            &conn,
+            json!({ "id": "sc_1", "name": "Best Anime", "query": { "favoriteOnly": true, "minDimension": 1024 } }),
+        )
+        .expect("save");
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0]["name"], "Best Anime");
+        let updated = upsert_smart_collection_in_db(
+            &conn,
+            json!({ "id": "sc_1", "name": "Top Anime", "query": { "favoriteOnly": true } }),
+        )
+        .expect("update");
+        assert_eq!(updated.len(), 1);
+        assert_eq!(updated[0]["name"], "Top Anime");
+    }
 }

@@ -366,16 +366,54 @@ pub(crate) enum PreWorkloadReclaimAction {
     FullUnload(&'static str),
 }
 
+pub(crate) fn is_heavy_offload_model(
+    model_path: &str,
+    model_size_bytes: u64,
+    vram_total_mb: u64,
+) -> bool {
+    if vram_total_mb == 0 {
+        return false;
+    }
+    let threshold_bytes = (vram_total_mb.saturating_mul(1024 * 1024) / 100).saturating_mul(55);
+    if model_size_bytes > 0 && model_size_bytes >= threshold_bytes {
+        return true;
+    }
+    if vram_total_mb <= 17_000 {
+        let lower = model_path.to_ascii_lowercase();
+        if [
+            "krea2",
+            "krea-turbo",
+            "krea_turbo",
+            "flux",
+            "qwen-image",
+            "qwen_image",
+            "moss",
+            "wan2",
+            "ltx",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub(crate) fn decide_pre_workload_reclaim(
     profile: ResourceProfile,
     cfg: &ResourceConfig,
     pressure: MemoryPressureLevel,
     model_changed: bool,
+    heavy_model_switch: bool,
     residency: &str,
     is_training: bool,
 ) -> PreWorkloadReclaimAction {
     if is_training && cfg.auto_unload_before_training {
         return PreWorkloadReclaimAction::FullUnload("pre_training_unload");
+    }
+    if model_changed && heavy_model_switch {
+        return PreWorkloadReclaimAction::FullUnload("heavy_model_switch");
     }
     if model_changed && profile == ResourceProfile::Eco {
         return PreWorkloadReclaimAction::FullUnload("eco_model_switch");
@@ -426,6 +464,7 @@ pub(crate) struct ActiveWorkload {
 struct ResourceState {
     active_workload: Option<ActiveWorkload>,
     active_model: Option<String>,
+    active_model_bytes: u64,
     model_residency: &'static str, // "empty" | "resident" | "unloading"
     last_activity_at: Option<Instant>,
     last_model_switch_at: Option<String>,
@@ -442,6 +481,7 @@ impl Default for ResourceState {
         Self {
             active_workload: None,
             active_model: None,
+            active_model_bytes: 0,
             model_residency: "empty",
             last_activity_at: None,
             last_model_switch_at: None,
@@ -576,7 +616,7 @@ impl ResourceEngine {
         guard.last_launch_plan = Some(plan);
     }
 
-    pub(crate) async fn record_model_resident(&self, model: &str) {
+    pub(crate) async fn record_model_resident(&self, model: &str, model_bytes: u64) {
         let trimmed = model.trim();
         let mut guard = self.state.lock().await;
         if !trimmed.is_empty() && guard.active_model.as_deref() != Some(trimmed) {
@@ -584,6 +624,9 @@ impl ResourceEngine {
                 guard.last_model_switch_at = Some(crate::time_util::chrono_now());
             }
             guard.active_model = Some(trimmed.to_string());
+        }
+        if model_bytes > 0 {
+            guard.active_model_bytes = model_bytes;
         }
         guard.model_residency = if trimmed.is_empty() {
             guard.model_residency
@@ -593,11 +636,38 @@ impl ResourceEngine {
         guard.last_activity_at = Some(Instant::now());
     }
 
+    pub(crate) async fn post_workload_trim_if_needed(
+        &self,
+        app: &AppHandle,
+        process: &RuntimeProcess,
+        client: &ComfyApiClient,
+        was_heavy_model: bool,
+    ) {
+        if !was_heavy_model {
+            return;
+        }
+        let hw = detect_hardware_stats_fresh(&[]).await;
+        if (hw.vram_used_pct >= 88.0 || hw.system_ram_used_pct >= 88.0)
+            && client.free_memory(false, true).await.is_ok()
+        {
+            let mut guard = self.state.lock().await;
+            guard.reclaim_count = guard.reclaim_count.saturating_add(1);
+            guard.last_reclaim_at = Some(crate::time_util::chrono_now());
+            guard.last_reclaim_reason = Some("heavy_post_cache_trim".to_string());
+            process.append_log(&format!(
+                "[resource] Post-workload cache trim after heavy model (VRAM {:.1}%, RAM {:.1}%).",
+                hw.vram_used_pct, hw.system_ram_used_pct
+            ));
+            let _ = app.emit("resource-updated", json_event("heavy_post_cache_trim"));
+        }
+    }
+
     pub(crate) async fn record_oom_recovery(&self) {
         let mut guard = self.state.lock().await;
         guard.oom_recovery_count = guard.oom_recovery_count.saturating_add(1);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn prepare_for_workload(
         &self,
         app: &AppHandle,
@@ -605,27 +675,39 @@ impl ResourceEngine {
         settings: &AppSettings,
         client: Option<&ComfyApiClient>,
         incoming_model: Option<&str>,
+        incoming_model_bytes: u64,
         is_training: bool,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<(Option<String>, bool), String> {
         let hw = detect_hardware_stats_fresh(&[]).await;
         let (profile, cfg) = ResourceConfig::from_settings(settings, hw.vram_total_mb);
         let (pressure, reason) =
             evaluate_memory_pressure(hw.system_ram_used_pct, hw.vram_used_pct, &cfg);
 
-        let (prev_model, residency) = {
+        let (prev_model, prev_bytes, residency) = {
             let guard = self.state.lock().await;
-            (guard.active_model.clone(), guard.model_residency)
+            (
+                guard.active_model.clone(),
+                guard.active_model_bytes,
+                guard.model_residency,
+            )
         };
         let model_changed = incoming_model
             .map(str::trim)
             .filter(|m| !m.is_empty())
             .is_some_and(|next| prev_model.as_deref().is_some_and(|prev| prev != next));
+        let prev_heavy = prev_model
+            .as_deref()
+            .is_some_and(|m| is_heavy_offload_model(m, prev_bytes, hw.vram_total_mb));
+        let next_heavy = incoming_model
+            .is_some_and(|m| is_heavy_offload_model(m, incoming_model_bytes, hw.vram_total_mb));
+        let heavy_model_switch = model_changed && (prev_heavy || next_heavy);
 
         let action = decide_pre_workload_reclaim(
             profile,
             &cfg,
             pressure,
             model_changed,
+            heavy_model_switch,
             residency,
             is_training,
         );
@@ -648,6 +730,7 @@ impl ResourceEngine {
                                 let mut guard = self.state.lock().await;
                                 guard.model_residency = "empty";
                                 guard.active_model = None;
+                                guard.active_model_bytes = 0;
                                 guard.unload_count = guard.unload_count.saturating_add(1);
                                 guard.reclaim_count = guard.reclaim_count.saturating_add(1);
                                 guard.last_reclaim_at = Some(crate::time_util::chrono_now());
@@ -660,7 +743,7 @@ impl ResourceEngine {
                                         .unwrap_or_default()
                                 ));
                                 let _ = app.emit("resource-updated", json_event(reclaim_reason));
-                                return Ok(Some(reclaim_reason.to_string()));
+                                return Ok((Some(reclaim_reason.to_string()), next_heavy));
                             }
                         }
                         PreWorkloadReclaimAction::CacheTrim(reclaim_reason) => {
@@ -677,7 +760,7 @@ impl ResourceEngine {
                                         .unwrap_or_default()
                                 ));
                                 let _ = app.emit("resource-updated", json_event(reclaim_reason));
-                                return Ok(Some(reclaim_reason.to_string()));
+                                return Ok((Some(reclaim_reason.to_string()), next_heavy));
                             }
                         }
                         PreWorkloadReclaimAction::None => {}
@@ -685,7 +768,7 @@ impl ResourceEngine {
                 }
             }
         }
-        Ok(None)
+        Ok((None, next_heavy))
     }
 
     pub(crate) async fn reclaim_now(
@@ -735,6 +818,7 @@ impl ResourceEngine {
             guard.model_residency = "empty";
             if reclaimed || stopped_comfy {
                 guard.active_model = None;
+                guard.active_model_bytes = 0;
                 guard.unload_count = guard.unload_count.saturating_add(1);
                 guard.reclaim_count = guard.reclaim_count.saturating_add(1);
                 guard.last_reclaim_at = Some(crate::time_util::chrono_now());
@@ -935,9 +1019,9 @@ pub(crate) async fn get_resource_profile_plan(
 #[cfg(test)]
 mod tests {
     use super::{
-        decide_pre_workload_reclaim, evaluate_memory_pressure, plan_comfy_launch_args,
-        MemoryPressureLevel, PreWorkloadReclaimAction, ResourceConfig, ResourceEngine,
-        ResourceProfile, WorkloadKind,
+        decide_pre_workload_reclaim, evaluate_memory_pressure, is_heavy_offload_model,
+        plan_comfy_launch_args, MemoryPressureLevel, PreWorkloadReclaimAction, ResourceConfig,
+        ResourceEngine, ResourceProfile, WorkloadKind,
     };
     use crate::native_runtime::CliFlagSupport;
 
@@ -1012,6 +1096,7 @@ mod tests {
                 &cfg,
                 MemoryPressureLevel::Nominal,
                 false,
+                false,
                 "resident",
                 true,
             ),
@@ -1027,6 +1112,7 @@ mod tests {
                 ResourceProfile::Adaptive,
                 &cfg,
                 MemoryPressureLevel::Elevated,
+                false,
                 false,
                 "resident",
                 false,
@@ -1044,6 +1130,7 @@ mod tests {
                 &eco_cfg,
                 MemoryPressureLevel::Nominal,
                 true,
+                false,
                 "resident",
                 false,
             ),
@@ -1056,10 +1143,55 @@ mod tests {
                 &adaptive_cfg,
                 MemoryPressureLevel::Elevated,
                 true,
+                false,
                 "resident",
                 false,
             ),
             PreWorkloadReclaimAction::FullUnload("adaptive_model_switch_pressure")
+        );
+    }
+
+    #[test]
+    fn pre_workload_reclaim_unloads_on_heavy_model_switch_even_under_adaptive() {
+        let adaptive_cfg = ResourceConfig::for_profile(ResourceProfile::Adaptive, 16_376);
+        assert!(is_heavy_offload_model(
+            "krea2\\lustify-v10-krea-turbo-fp8.safetensors",
+            12_000_000_000,
+            16_376
+        ));
+        assert!(is_heavy_offload_model(
+            "krea2\\lustify-v10-krea-turbo-fp8.safetensors",
+            0,
+            16_376
+        ));
+        assert!(!is_heavy_offload_model(
+            "illustrious\\Animixy.safetensors",
+            6_500_000_000,
+            16_376
+        ));
+        assert_eq!(
+            decide_pre_workload_reclaim(
+                ResourceProfile::Adaptive,
+                &adaptive_cfg,
+                MemoryPressureLevel::Nominal,
+                true,
+                true,
+                "resident",
+                false,
+            ),
+            PreWorkloadReclaimAction::FullUnload("heavy_model_switch")
+        );
+        assert_eq!(
+            decide_pre_workload_reclaim(
+                ResourceProfile::Adaptive,
+                &adaptive_cfg,
+                MemoryPressureLevel::Nominal,
+                false,
+                true,
+                "resident",
+                false,
+            ),
+            PreWorkloadReclaimAction::None
         );
     }
 
@@ -1072,6 +1204,7 @@ mod tests {
                 &cfg,
                 MemoryPressureLevel::Critical,
                 false,
+                false,
                 "resident",
                 false,
             ),
@@ -1082,6 +1215,7 @@ mod tests {
                 ResourceProfile::Adaptive,
                 &cfg,
                 MemoryPressureLevel::Nominal,
+                false,
                 false,
                 "resident",
                 false,

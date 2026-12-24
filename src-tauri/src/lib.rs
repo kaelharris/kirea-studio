@@ -13,6 +13,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 mod canvas_export;
+mod canvas_studio;
 mod civitai;
 mod civitai_downloads;
 mod comfy_client;
@@ -56,6 +57,17 @@ const MEDIA_ROOTS_CACHE_TTL: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct ApprovedInputFiles(Mutex<HashSet<PathBuf>>);
+
+pub(crate) fn approve_input_file(app: &tauri::AppHandle, path: &Path) {
+    if let Some(approved) = app.try_state::<ApprovedInputFiles>() {
+        if let Ok(mut paths) = approved.0.lock() {
+            if paths.len() >= MAX_APPROVED_INPUT_FILES {
+                paths.clear();
+            }
+            paths.insert(path.to_path_buf());
+        }
+    }
+}
 
 #[derive(Default)]
 struct MediaCacheState {
@@ -1123,6 +1135,14 @@ pub fn run() {
             library_store::batch_export_library_media,
             library_store::batch_set_library_collection,
             library_store::batch_set_library_favorite,
+            library_store::batch_set_library_project,
+            library_store::list_image_versions,
+            library_store::relink_image_file,
+            library_store::list_recoverable_jobs,
+            library_store::restore_image_from_job,
+            library_store::list_smart_collections,
+            library_store::save_smart_collection,
+            library_store::delete_smart_collection,
             library_store::list_collections,
             library_store::create_collection,
             library_store::delete_collection,
@@ -1163,6 +1183,12 @@ pub fn run() {
             story_store::open_canvas_export_folder,
             canvas_export::export_canvas_png,
             canvas_export::export_canvas_pdf,
+            canvas_studio::list_canvas_documents,
+            canvas_studio::save_canvas_document,
+            canvas_studio::delete_canvas_document,
+            canvas_studio::export_canvas_studio_png,
+            canvas_studio::export_canvas_studio_pdf,
+            canvas_studio::prepare_canvas_handoff,
             story_planner::plan_story_scene,
             story_planner::generate_story_scene,
             story_planner::generate_story,

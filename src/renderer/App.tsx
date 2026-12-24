@@ -14,6 +14,7 @@ import {
 import { resolveModelSamplingProfile } from "../shared/model-presets";
 import { detectModelVariant } from "../shared/sampling-profiles";
 import type { GeneratedImageRecord, PerformanceProfile } from "../shared/types";
+import type { CanvasToCreatePayload } from "./components/canvas/CanvasStudioWorkspace";
 import type { ModelHubFilterRequest } from "./components/create/create-helpers";
 import { RuntimeSetupBanner } from "./components/RuntimeSetupBanner";
 import { Badge, Button, ContextMenuProvider } from "./components/ui/Primitives";
@@ -150,6 +151,64 @@ export const App: React.FC = () => {
     videoId?: string;
   } | null>(null);
   const clearLibraryFocus = React.useCallback(() => setLibraryFocus(null), []);
+  const [pendingCanvasImages, setPendingCanvasImages] = React.useState<
+    GeneratedImageRecord[] | null
+  >(null);
+  const consumePendingCanvasImages = React.useCallback(
+    () => setPendingCanvasImages(null),
+    []
+  );
+  const handleSendToCanvas = React.useCallback(
+    (imgs: GeneratedImageRecord | GeneratedImageRecord[]) => {
+      const list = Array.isArray(imgs) ? imgs : [imgs];
+      if (list.length === 0) return;
+      setPendingCanvasImages(list);
+      setActivePage("stories");
+    },
+    [setActivePage]
+  );
+  const handleSendCanvasToCreate = React.useCallback(
+    (payload: CanvasToCreatePayload) => {
+      setDraft((prev) => {
+        const currentCkpt = models.find((m) => m.relativePath === prev.checkpoint);
+        const arch = currentCkpt ? getEffectiveArchitecture(currentCkpt) : "sdxl";
+        const candidatePrefixes =
+          payload.mode === "inpaint"
+            ? [`inpaint_${arch}`, `i2i_${arch}`, "inpaint_sdxl", "i2i_sdxl"]
+            : payload.mode === "outpaint"
+              ? [`outpaint_${arch}`, `inpaint_${arch}`, `i2i_${arch}`, "outpaint_sdxl", "i2i_sdxl"]
+              : [`i2i_${arch}`, "i2i_sdxl"];
+        const matchedWf =
+          workflows.find(
+            (w) =>
+              w.mode === "img2img" &&
+              candidatePrefixes.some((p) => w.id.startsWith(p))
+          ) ??
+          workflows.find((w) => w.mode === "img2img");
+        return {
+          ...prev,
+          mode: "img2img",
+          workflowId: matchedWf?.id ?? (prev.workflowId.startsWith("t2i_") ? prev.workflowId.replace(/^t2i_/, "i2i_") : prev.workflowId),
+          workspaceWorkflow: payload.mode,
+          inputImagePath: payload.imagePath,
+          maskDataUrl: payload.maskDataUrl ?? null,
+          outpaintPadding: payload.outpaintPadding ?? null,
+          denoise: payload.mode === "inpaint" || payload.mode === "outpaint" ? 0.85 : 0.65,
+          prompt: payload.prompt ? payload.prompt : prev.prompt,
+          storyId: payload.projectId ?? prev.storyId,
+        };
+      });
+      setActivePage("create");
+      pushToast(
+        payload.mode === "outpaint"
+          ? "Loaded canvas & outpaint frame into Create Studio."
+          : payload.mode === "inpaint"
+            ? "Loaded canvas & mask into Create Inpaint."
+            : "Loaded canvas composition into Create Studio."
+      );
+    },
+    [models, workflows, setDraft, setActivePage, pushToast]
+  );
   const [modelsFilterRequest, setModelsFilterRequest] =
     React.useState<ModelHubFilterRequest | null>(null);
   const openModelsWithFilter = React.useCallback(
@@ -448,10 +507,12 @@ export const App: React.FC = () => {
             <LibraryPage
               images={images}
               collections={collections}
+              stories={stories}
               density={settings.galleryLayout}
               onInspectImage={openImageInspector}
               onReuseSettings={handleReuseImageSettings}
               onSendToWorkflow={handleSendImageToWorkflow}
+              onSendToCanvas={handleSendToCanvas}
               onToggleFavorite={handleToggleFavorite}
               onDeleteImage={handleDeleteImage}
               onRemoveMissing={handleRemoveMissingImages}
@@ -507,6 +568,9 @@ export const App: React.FC = () => {
               onExportCanvasPdf={handleExportCanvasPdf}
               onOpenCanvasExportFolder={handleOpenCanvasExportFolder}
               onInspectImage={openImageInspector}
+              pendingCanvasImages={pendingCanvasImages}
+              onConsumePendingCanvasImages={consumePendingCanvasImages}
+              onSendCanvasToCreate={handleSendCanvasToCreate}
               onToast={pushToast}
             />
           )}
@@ -794,6 +858,7 @@ export const App: React.FC = () => {
             onReuseSettings={handleReuseImageSettings}
             onUpscaleImage={handleUpscaleImage}
             onSendToWorkflow={handleSendImageToWorkflow}
+            onSendToCanvas={handleSendToCanvas}
             onToggleFavorite={handleToggleFavorite}
             onUpdateMeta={handleUpdateImageMeta}
             onAddToCharacter={async () => undefined}

@@ -5,6 +5,7 @@ import {
   BookOpen,
   Check,
   ImageIcon,
+  Layers,
   LayoutGrid,
   ListOrdered,
   Pencil,
@@ -58,6 +59,10 @@ import {
 } from "../components/ui/Primitives";
 import { StoryCanvasWorkspace } from "../components/story/StoryCanvasWorkspace";
 import {
+  CanvasStudioWorkspace,
+  type CanvasToCreatePayload,
+} from "../components/canvas/CanvasStudioWorkspace";
+import {
   ACTIVE_JOB_STATUSES,
   parseOptionalNumber,
   type SceneFormState,
@@ -108,6 +113,9 @@ interface StoryStudioPageProps {
   onExportCanvasPdf: (canvasId: string) => Promise<StoryExportResult | null>;
   onOpenCanvasExportFolder: (storyId: string) => Promise<void>;
   onInspectImage: (image: GeneratedImageRecord) => void;
+  pendingCanvasImages?: GeneratedImageRecord[] | null;
+  onConsumePendingCanvasImages?: () => void;
+  onSendCanvasToCreate?: (payload: CanvasToCreatePayload) => void;
   onToast: (message: string, tone?: "info" | "error") => void;
 }
 
@@ -138,9 +146,13 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
   onExportCanvasPdf,
   onOpenCanvasExportFolder,
   onInspectImage,
+  pendingCanvasImages = null,
+  onConsumePendingCanvasImages = () => undefined,
+  onSendCanvasToCreate = () => undefined,
   onToast,
 }) => {
-  const [studioMode, setStudioMode] = useState<StoryStudioMode>("scenes");
+  const [studioMode, setStudioMode] = useState<StoryStudioMode>("studio");
+  const [localCanvasImages, setLocalCanvasImages] = useState<GeneratedImageRecord[] | null>(null);
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
 
@@ -524,10 +536,10 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
       <SectionHeader
         compact
         title="Canvas"
-        subtitle="Sequence scenes, arrange compositions, attach LoRA recipes, and export storyboard sheets."
+        subtitle="Non-destructive layered composition, masks, inpainting/outpainting, storyboard sheets, and PNG/PDF exports."
         actions={
           <>
-            {activeStory && (
+            {studioMode !== "studio" && activeStory && (
               <Button
                 variant="primary"
                 loading={generatingStory}
@@ -540,50 +552,75 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
             )}
             <Button variant="secondary" onClick={openNewStory}>
               <Plus className="w-3.5 h-3.5" />
-              New Story
+              New Project
             </Button>
           </>
         }
       />
 
-      {activeStory && (
-        <div
-          role="tablist"
-          aria-label="Story workspace mode"
-          className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface border border-border"
+      <div
+        role="tablist"
+        aria-label="Canvas workspace mode"
+        className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface border border-border"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioMode === "studio"}
+          onClick={() => setStudioMode("studio")}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-small font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+            studioMode === "studio"
+              ? "bg-accent-solid text-accent-fg"
+              : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
+          }`}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={studioMode === "scenes"}
-            onClick={() => setStudioMode("scenes")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-small font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-              studioMode === "scenes"
-                ? "bg-accent-solid text-accent-fg"
-                : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
-            }`}
-          >
-            <ListOrdered className="w-3.5 h-3.5" />
-            Scene Builder
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={studioMode === "canvas"}
-            onClick={() => setStudioMode("canvas")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-small font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-              studioMode === "canvas"
-                ? "bg-accent-solid text-accent-fg"
-                : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            Story Canvas
-          </button>
-        </div>
-      )}
+          <Layers className="w-3.5 h-3.5" />
+          Layer Studio
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioMode === "canvas"}
+          onClick={() => setStudioMode("canvas")}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-small font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+            studioMode === "canvas"
+              ? "bg-accent-solid text-accent-fg"
+              : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          Storyboard
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioMode === "scenes"}
+          onClick={() => setStudioMode("scenes")}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-small font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+            studioMode === "scenes"
+              ? "bg-accent-solid text-accent-fg"
+              : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
+          }`}
+        >
+          <ListOrdered className="w-3.5 h-3.5" />
+          Projects &amp; Scenes
+        </button>
+      </div>
 
-      {stories.length === 0 ? (
+      {studioMode === "studio" ? (
+        <CanvasStudioWorkspace
+          stories={stories}
+          images={images}
+          activeProjectId={activeStory?.id ?? null}
+          pendingImages={localCanvasImages ?? pendingCanvasImages}
+          onConsumePendingImages={() => {
+            setLocalCanvasImages(null);
+            onConsumePendingCanvasImages();
+          }}
+          onSendToCreate={onSendCanvasToCreate}
+          onToast={onToast}
+        />
+      ) : stories.length === 0 ? (
         <EmptyState
           icon={<BookOpen className="w-6 h-6" />}
           title="No stories yet"
@@ -731,6 +768,10 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
                   onExportCanvasPng={onExportCanvasPng}
                   onExportCanvasPdf={onExportCanvasPdf}
                   onOpenExportFolder={onOpenCanvasExportFolder}
+                  onOpenInLayerStudio={(img) => {
+                    setLocalCanvasImages([img]);
+                    setStudioMode("studio");
+                  }}
                   onToast={onToast}
                 />
               ) : (

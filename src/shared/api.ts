@@ -40,6 +40,7 @@ import type {
   OutputFormat,
   PromptRecord,
   ReclaimResult,
+  RecoverableJobRecord,
   ResourceProfile,
   ResourceSnapshot,
   RuntimeMode,
@@ -86,6 +87,11 @@ import type {
   LibraryMediaQuery,
   LibraryMediaResult,
 } from "./library";
+import type {
+  CanvasHandoffResult,
+  CanvasStudioDocument,
+} from "./canvas-studio";
+import type { SavedSmartCollection } from "./smart-collections";
 
 export interface RuntimeReleaseInfo {
   tagName: string;
@@ -221,6 +227,29 @@ export interface KireaDesktopApi {
   openCanvasExportFolder(storyId: string): Promise<string>;
   listStoryExports(storyId?: string): Promise<StoryExportRecord[]>;
 
+  // Canvas 2.0 non-destructive layered studio
+  listCanvasDocuments(): Promise<CanvasStudioDocument[]>;
+  saveCanvasDocument(document: CanvasStudioDocument): Promise<CanvasStudioDocument>;
+  deleteCanvasDocument(id: string): Promise<boolean>;
+  exportCanvasStudioPng(
+    pngDataUrl: string,
+    defaultName: string,
+    targetPath?: string | null
+  ): Promise<string | null>;
+  exportCanvasStudioPdf(
+    pngDataUrl: string,
+    title: string,
+    width: number,
+    height: number,
+    defaultName: string,
+    targetPath?: string | null
+  ): Promise<string | null>;
+  prepareCanvasHandoff(
+    pngDataUrl: string,
+    maskDataUrl: string | null,
+    docId: string
+  ): Promise<CanvasHandoffResult>;
+
   // Downloads
   listDownloads(): Promise<DownloadTask[]>;
   startModelDownload(catalogItemId: string): Promise<DownloadTask>;
@@ -286,7 +315,7 @@ export interface KireaDesktopApi {
   toggleImageFavorite(id: string): Promise<GeneratedImageRecord | null>;
   updateImageMeta(
     id: string,
-    updates: { tags?: string[]; collectionId?: string | null }
+    updates: { tags?: string[]; collectionId?: string | null; storyId?: string | null }
   ): Promise<void>;
   deleteImage(id: string): Promise<void>;
   exportImage(id: string, format: OutputFormat, stripMetadata: boolean): Promise<string | null>;
@@ -294,6 +323,14 @@ export interface KireaDesktopApi {
   batchExportLibraryMedia(ids: string[], destinationDir: string): Promise<LibraryBatchExportResult>;
   batchSetLibraryCollection(ids: string[], collectionId: string | null): Promise<LibraryBatchCollectionResult>;
   batchSetLibraryFavorite(ids: string[], favorite: boolean): Promise<LibraryBatchFavoriteResult>;
+  batchSetLibraryProject(ids: string[], storyId: string | null): Promise<LibraryBatchCollectionResult>;
+  listImageVersions(id: string): Promise<GeneratedImageRecord[]>;
+  relinkImageFile(id: string, newPath: string): Promise<GeneratedImageRecord>;
+  listRecoverableJobs(limit?: number): Promise<RecoverableJobRecord[]>;
+  restoreImageFromJob(jobId: string, filePathOverride?: string | null): Promise<GeneratedImageRecord>;
+  listSmartCollections(): Promise<SavedSmartCollection[]>;
+  saveSmartCollection(collection: SavedSmartCollection): Promise<SavedSmartCollection[]>;
+  deleteSmartCollection(id: string): Promise<SavedSmartCollection[]>;
   listVideos(): Promise<GeneratedVideoRecord[]>;
   toggleVideoFavorite(id: string): Promise<GeneratedVideoRecord | null>;
   deleteVideo(id: string): Promise<void>;

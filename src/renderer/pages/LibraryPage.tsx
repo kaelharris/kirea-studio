@@ -18,10 +18,12 @@ import {
   ImageOff,
   Layers,
   LayoutGrid,
+  Link2,
   List,
   Maximize2,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   Search,
   Sparkles,
@@ -35,7 +37,15 @@ import type {
   CollectionRecord,
   GeneratedImageRecord,
   NavSection,
+  RecoverableJobRecord,
+  Story,
 } from "../../shared/types";
+import {
+  BUILT_IN_SMART_COLLECTIONS,
+  buildQueryForSmartCollection,
+  describeSmartCollectionQuery,
+  type SavedSmartCollection,
+} from "../../shared/smart-collections";
 import {
   LIBRARY_MEDIA_LABELS,
   LIBRARY_MEDIA_TYPES,
@@ -72,6 +82,7 @@ interface LibraryPageProps {
   /** Refresh signal: new image ids while the page is mounted. */
   images: GeneratedImageRecord[];
   collections: CollectionRecord[];
+  stories?: Story[];
   density: "comfortable" | "compact";
   onInspectImage: (
     img: GeneratedImageRecord,
@@ -82,6 +93,7 @@ interface LibraryPageProps {
     img: GeneratedImageRecord,
     workflow: "edit" | "inpaint" | "outpaint" | "variations" | "upscale"
   ) => void;
+  onSendToCanvas?: (images: GeneratedImageRecord | GeneratedImageRecord[]) => void;
   onToggleFavorite: (id: string) => Promise<void>;
   onDeleteImage: (id: string) => Promise<void>;
   /** Removes library entries whose files can no longer be loaded. */
@@ -115,10 +127,12 @@ const TYPE_TONES: Record<
 export const LibraryPage: React.FC<LibraryPageProps> = ({
   images,
   collections,
+  stories = [],
   density,
   onInspectImage,
   onReuseSettings,
   onSendToWorkflow,
+  onSendToCanvas,
   onToggleFavorite,
   onDeleteImage,
   onRemoveMissing,
@@ -133,6 +147,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const [mediaType, setMediaType] = useState<LibraryMediaFilter>("all");
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [collectionFilter, setCollectionFilter] = useState<string>("all");
+  const [projectFilter, setProjectFilter] = useState<string>("all");
+  const [activeSmartId, setActiveSmartId] = useState<string>("all");
+  const [savedSmartCollections, setSavedSmartCollections] = useState<SavedSmartCollection[]>([]);
+  const [saveSmartOpen, setSaveSmartOpen] = useState(false);
+  const [smartName, setSmartName] = useState("");
+  const [recoverableJobs, setRecoverableJobs] = useState<RecoverableJobRecord[]>([]);
+  const [restoringJobId, setRestoringJobId] = useState<string | null>(null);
+  const [batchProjectModalOpen, setBatchProjectModalOpen] = useState(false);
   const [modelFilter, setModelFilter] = useState<string>("all");
   const [aspectRatioFilter, setAspectRatioFilter] = useState<LibraryAspectRatioFilter>("all");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name">("newest");
@@ -188,21 +210,27 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
   useEffect(() => {
     setPageLimit(60);
-  }, [mediaType, debouncedSearch, favoriteOnly, collectionFilter, sortBy, modelFilter, aspectRatioFilter]);
+  }, [mediaType, debouncedSearch, favoriteOnly, collectionFilter, projectFilter, activeSmartId, sortBy, modelFilter, aspectRatioFilter]);
 
-  const query = useMemo<LibraryMediaQuery>(
+  const baseQuery = useMemo<LibraryMediaQuery>(
     () => ({
       mediaType,
       search: debouncedSearch.trim() || undefined,
       favoriteOnly: favoriteOnly || undefined,
       collectionId: collectionFilter === "all" ? null : collectionFilter,
+      storyId: projectFilter === "all" ? null : projectFilter,
       sortBy,
       model: modelFilter === "all" ? undefined : modelFilter,
       aspectRatio: aspectRatioFilter === "all" ? undefined : aspectRatioFilter,
       limit: pageLimit,
       offset: 0,
     }),
-    [mediaType, debouncedSearch, favoriteOnly, collectionFilter, sortBy, modelFilter, aspectRatioFilter, pageLimit]
+    [mediaType, debouncedSearch, favoriteOnly, collectionFilter, projectFilter, sortBy, modelFilter, aspectRatioFilter, pageLimit]
+  );
+
+  const query = useMemo<LibraryMediaQuery>(
+    () => buildQueryForSmartCollection(activeSmartId, baseQuery, savedSmartCollections),
+    [activeSmartId, baseQuery, savedSmartCollections]
   );
 
   useEffect(() => {
@@ -249,6 +277,25 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   useEffect(() => {
     return window.kirea.onVideoCreated(() => setRefreshTick((tick) => tick + 1));
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void window.kirea
+      .listSmartCollections()
+      .then((list) => {
+        if (active) setSavedSmartCollections(list);
+      })
+      .catch(() => undefined);
+    void window.kirea
+      .listRecoverableJobs(100)
+      .then((jobs) => {
+        if (active) setRecoverableJobs(jobs);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [refreshTick]);
 
   useEffect(() => {
     if (!selected) return;
@@ -629,6 +676,110 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     }
   };
 
+  const handleBatchAssignProject = async (storyId: string | null) => {
+    if (selectedIds.size === 0) return;
+    try {
+      const res = await window.kirea.batchSetLibraryProject(Array.from(selectedIds), storyId);
+      onToast(`Updated project for ${res.updatedCount} image${res.updatedCount === 1 ? "" : "s"}.`);
+      setBatchProjectModalOpen(false);
+      refresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed to update project.", "error");
+    }
+  };
+
+  const handleRelinkMissingItem = async (item: LibraryMediaItem) => {
+    if (item.mediaType !== "image") return;
+    try {
+      const picked = await window.kirea.pickImage();
+      if (!picked) return;
+      await window.kirea.relinkImageFile(item.sourceId, picked);
+      onToast(`Relinked '${item.title}' to ${pathBasename(picked)}.`);
+      refresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Could not relink file.", "error");
+    }
+  };
+
+  const handleRestoreRecoverableJob = async (job: RecoverableJobRecord) => {
+    setRestoringJobId(job.jobId);
+    try {
+      await window.kirea.restoreImageFromJob(job.jobId, null);
+      onToast("Restored image metadata record to library.");
+      refresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Could not restore job metadata.", "error");
+    } finally {
+      setRestoringJobId(null);
+    }
+  };
+
+  const handleRegenerateFromJob = (job: RecoverableJobRecord) => {
+    const s = job.settings;
+    const synthetic: GeneratedImageRecord = {
+      id: `recover_${job.jobId}`,
+      jobId: job.jobId,
+      filePath: job.expectedFilePath ?? "",
+      fileName: `${job.jobId}.png`,
+      format: "png",
+      width: Number(s.width) || 832,
+      height: Number(s.height) || 1216,
+      sizeBytes: 0,
+      prompt: job.prompt,
+      negativePrompt: job.negativePrompt,
+      seed: Number(s.seed) || 0,
+      checkpoint: job.checkpoint,
+      loras: Array.isArray(s.loras) ? s.loras : [],
+      workflowId: job.workflowId,
+      sampler: typeof s.sampler === "string" ? s.sampler : "euler",
+      scheduler: typeof s.scheduler === "string" ? s.scheduler : "normal",
+      steps: Number(s.steps) || 20,
+      cfg: Number(s.cfg) || 4.5,
+      denoise: Number(s.denoise) || 1.0,
+      mode: job.mode,
+      favorite: false,
+      tags: ["recovered"],
+      collectionId: null,
+      createdAt: job.completedAt ?? job.submittedAt,
+      storyId: job.storyId,
+    };
+    onReuseSettings(synthetic);
+  };
+
+  const handleSaveSmartCollection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = smartName.trim();
+    if (!trimmed) return;
+    try {
+      const entry: SavedSmartCollection = {
+        id: `sc_${Date.now().toString(36)}`,
+        name: trimmed,
+        description: describeSmartCollectionQuery(query),
+        query: { ...query, offset: 0, limit: 60 },
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await window.kirea.saveSmartCollection(entry);
+      setSavedSmartCollections(updated);
+      setActiveSmartId(entry.id);
+      setSmartName("");
+      setSaveSmartOpen(false);
+      onToast(`Saved smart collection '${entry.name}'.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Could not save smart collection.", "error");
+    }
+  };
+
+  const handleDeleteSmartCollection = async (id: string) => {
+    try {
+      const updated = await window.kirea.deleteSmartCollection(id);
+      setSavedSmartCollections(updated);
+      if (activeSmartId === id) setActiveSmartId("all");
+      onToast("Removed smart collection.");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Could not remove smart collection.", "error");
+    }
+  };
+
   const handleBatchExport = async () => {
     if (selectedIds.size === 0) return;
     const dest = await window.kirea.pickDirectory("Select destination folder for batch export");
@@ -915,18 +1066,27 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               else onReuseSettings(img);
             },
           },
-          {
-            id: "create-upscale",
-            label: "Upscale 4×",
-            icon: <Maximize2 className="w-3.5 h-3.5" />,
-            onClick: () => {
-              if (onSendToWorkflow) onSendToWorkflow(img, "upscale");
-              else onReuseSettings(img);
-            },
-            separator: true,
-          }
-        );
+        {
+          id: "create-upscale",
+          label: "Upscale 4×",
+          icon: <Maximize2 className="w-3.5 h-3.5" />,
+          onClick: () => {
+            if (onSendToWorkflow) onSendToWorkflow(img, "upscale");
+            else onReuseSettings(img);
+          },
+          separator: !onSendToCanvas,
+        }
+      );
+      if (onSendToCanvas) {
+        menuItems.push({
+          id: "open-canvas-studio",
+          label: "Open in Canvas Studio",
+          icon: <Layers className="w-3.5 h-3.5" />,
+          onClick: () => onSendToCanvas(img),
+          separator: true,
+        });
       }
+    }
 
       // Manage group
       if (item.favoriteSupported) {
@@ -1170,26 +1330,100 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           }
         />
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {LIBRARY_MEDIA_TYPES.map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => setMediaType(type)}
-              aria-pressed={mediaType === type}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                mediaType === type
-                  ? "border-accent bg-accent-soft text-accent-hover"
-                  : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg"
-              }`}
-            >
-              {type !== "all" && TYPE_ICONS[type]}
-              {LIBRARY_MEDIA_LABELS[type]}
-              <span className="font-mono text-[10px] tabular-nums opacity-70">
-                {result.counts[type]}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {LIBRARY_MEDIA_TYPES.map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setMediaType(type)}
+                aria-pressed={mediaType === type}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  mediaType === type
+                    ? "border-accent bg-accent-soft text-accent-hover"
+                    : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg"
+                }`}
+              >
+                {type !== "all" && TYPE_ICONS[type]}
+                {LIBRARY_MEDIA_LABELS[type]}
+                <span className="font-mono text-[10px] tabular-nums opacity-70">
+                  {result.counts[type]}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {BUILT_IN_SMART_COLLECTIONS.map((sc) => {
+              const isActive = activeSmartId === sc.id;
+              const isMissing = sc.id === "missing";
+              const alertCount = isMissing ? recoverableJobs.length : 0;
+              return (
+                <button
+                  key={sc.id}
+                  type="button"
+                  title={sc.description}
+                  aria-pressed={isActive}
+                  onClick={() => setActiveSmartId(sc.id)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    isActive
+                      ? "border-terracotta/50 bg-accent-soft text-terracotta"
+                      : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg"
+                  }`}
+                >
+                  {sc.label}
+                  {alertCount > 0 && (
+                    <span className="rounded-full bg-warning/20 px-1.5 font-mono text-[10px] text-warning tabular-nums">
+                      {alertCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            {savedSmartCollections.map((sc) => (
+              <span
+                key={sc.id}
+                className={`group inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-0.5 text-[11px] font-medium transition-colors ${
+                  activeSmartId === sc.id
+                    ? "border-terracotta/50 bg-accent-soft text-terracotta"
+                    : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg"
+                }`}
+              >
+                <button
+                  type="button"
+                  title={sc.description ?? "Custom smart collection"}
+                  onClick={() => setActiveSmartId(sc.id)}
+                  className="cursor-pointer"
+                >
+                  {sc.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove smart collection ${sc.name}`}
+                  onClick={() => void handleDeleteSmartCollection(sc.id)}
+                  className="rounded-full p-0.5 opacity-60 hover:opacity-100 hover:text-danger cursor-pointer"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
               </span>
-            </button>
-          ))}
+            ))}
+            {(debouncedSearch.trim() ||
+              favoriteOnly ||
+              collectionFilter !== "all" ||
+              projectFilter !== "all" ||
+              modelFilter !== "all" ||
+              aspectRatioFilter !== "all" ||
+              activeSmartId !== "all") && (
+              <button
+                type="button"
+                onClick={() => setSaveSmartOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-border-strong px-2 py-1 text-[11px] text-fg-muted hover:border-terracotta hover:text-fg cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                Save View
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-2">
@@ -1200,7 +1434,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 aria-label="Search media library"
-                placeholder="Search prompts, models, tags…"
+                placeholder="Search prompts, negatives, seeds, models, tags…"
                 className="pl-9"
               />
             </div>
@@ -1240,6 +1474,22 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               >
                 <Trash2 className="h-3.5 w-3.5 text-fg-muted hover:text-danger" />
               </Button>
+            )}
+
+            {stories.length > 0 && (
+              <Select
+                value={projectFilter}
+                onChange={(event) => setProjectFilter(event.target.value)}
+                className="h-8 w-40 text-xs"
+                aria-label="Filter by project"
+              >
+                <option value="all">All Projects</option>
+                {stories.map((story) => (
+                  <option key={story.id} value={story.id}>
+                    {story.title}
+                  </option>
+                ))}
+              </Select>
             )}
 
             {/* Model Filter */}
@@ -1288,30 +1538,97 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         </div>
       </div>
 
-      {missingItems.length > 0 && (
+      {(missingItems.length > 0 || recoverableJobs.length > 0) && activeSmartId !== "missing" && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3">
           <div className="flex min-w-0 items-start gap-2.5">
             <ImageOff className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
             <div className="min-w-0">
               <p className="text-small font-semibold text-fg">
-                {missingItems.length === 1
-                  ? "1 media file can't be found on disk"
-                  : `${missingItems.length} media files can't be found on disk`}
+                Asset recovery available
+                {missingItems.length > 0 ? ` · ${missingItems.length} missing file${missingItems.length === 1 ? "" : "s"}` : ""}
+                {recoverableJobs.length > 0 ? ` · ${recoverableJobs.length} recoverable job${recoverableJobs.length === 1 ? "" : "s"}` : ""}
               </p>
               <p className="text-caption font-normal text-fg-muted">
-                The files were moved or deleted outside Kirea. Their database records
-                and metadata are still available.
+                Metadata is never silently purged. Relink moved files, restore orphaned completed job records, or regenerate from preserved recipes.
               </p>
             </div>
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setMissingRemovalOpen(true)}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Remove missing entries
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setActiveSmartId("missing")}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              Open Recovery View
+            </Button>
+            {missingItems.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setMissingRemovalOpen(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Archive &amp; remove missing
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeSmartId === "missing" && recoverableJobs.length > 0 && (
+        <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-fg">
+                Recoverable Completed Jobs ({recoverableJobs.length})
+              </h3>
+              <p className="text-xs text-fg-muted">
+                Completed generation jobs whose library row was previously removed. Restore metadata records or regenerate directly from their saved recipe.
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-border rounded-lg border border-border bg-bg max-h-80 overflow-y-auto">
+            {recoverableJobs.map((job) => (
+              <div
+                key={job.jobId}
+                className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-medium text-fg truncate max-w-lg">
+                      {job.prompt || "(No prompt recorded)"}
+                    </span>
+                    <Badge tone={job.fileExistsOnDisk ? "success" : "warning"}>
+                      {job.fileExistsOnDisk ? "File on disk" : "Metadata only"}
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 font-mono text-[10px] text-fg-subtle truncate">
+                    {shortModelLabel(job.checkpoint)} · {job.workflowId} · seed {String(job.settings.seed ?? "—")} · {formatRelativeTime(job.completedAt ?? job.submittedAt)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={restoringJobId === job.jobId}
+                    onClick={() => void handleRestoreRecoverableJob(job)}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restore Metadata
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => handleRegenerateFromJob(job)}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Regenerate
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1474,6 +1791,35 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               Collection
             </Button>
 
+            {stories.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={selectedIds.size === 0}
+                onClick={() => setBatchProjectModalOpen(true)}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Project
+              </Button>
+            )}
+
+            {onSendToCanvas && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={selectedBreakdown.imageCount === 0}
+                onClick={() => {
+                  const chosen = result.items.flatMap((it) =>
+                    selectedIds.has(it.id) && it.mediaType === "image" ? [it.image] : []
+                  );
+                  if (chosen.length > 0) onSendToCanvas(chosen);
+                }}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                Canvas
+              </Button>
+            )}
+
             <Button
               size="sm"
               variant="secondary"
@@ -1545,6 +1891,10 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         }}
         onInspectImage={(img) => onInspectImage(img, visibleImages)}
         onReuseSettings={onReuseSettings}
+        onSendToCanvas={onSendToCanvas}
+        onRelinkMissing={() => {
+          if (selected) void handleRelinkMissingItem(selected);
+        }}
         onReveal={() => {
           if (selected?.mediaPath) void window.kirea.openPath(selected.mediaPath);
         }}
@@ -1567,7 +1917,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           <p className="text-small text-fg-muted">
             {deleteTarget?.mediaType === "video"
               ? "This removes the video and its metadata sidecar from Motion history and deletes the file. Other media is unaffected."
-              : "This removes the image from the library and deletes its file, along with its metadata history. Other media is unaffected."}
+              : "This removes the image from the library and deletes its file. Generation metadata is archived locally to deleted-metadata-archive.jsonl before removal."}
           </p>
           <p className="truncate rounded-md border border-border bg-surface-subtle px-3 py-2 font-mono text-[11px] text-fg-muted">
             {deleteTarget?.title}
@@ -1686,22 +2036,82 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         </div>
       </Modal>
 
+      {/* BATCH PROJECT MODAL */}
+      <Modal
+        open={batchProjectModalOpen}
+        onClose={() => setBatchProjectModalOpen(false)}
+        title="Assign Selected Images to Project"
+      >
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => void handleBatchAssignProject(null)}
+            className="flex w-full items-center justify-between rounded-lg border border-border p-3 text-left text-xs hover:border-accent hover:bg-surface-subtle cursor-pointer"
+          >
+            <span className="font-medium text-fg">No Project (Unlink)</span>
+          </button>
+          {stories.map((story) => (
+            <button
+              key={story.id}
+              type="button"
+              onClick={() => void handleBatchAssignProject(story.id)}
+              className="flex w-full items-center justify-between rounded-lg border border-border p-3 text-left text-xs hover:border-accent hover:bg-surface-subtle cursor-pointer"
+            >
+              <span className="font-semibold text-fg">{story.title}</span>
+              <Badge tone="neutral">{story.scenes.length} scenes</Badge>
+            </button>
+          ))}
+        </div>
+      </Modal>
+
+      {/* SAVE SMART COLLECTION MODAL */}
+      <Modal
+        open={saveSmartOpen}
+        onClose={() => setSaveSmartOpen(false)}
+        title="Save Smart Collection"
+        maxWidthClass="max-w-sm"
+      >
+        <form onSubmit={(e) => void handleSaveSmartCollection(e)} className="space-y-3">
+          <div>
+            <label className="text-xs font-medium text-fg-muted">View Name</label>
+            <Input
+              value={smartName}
+              onChange={(e) => setSmartName(e.target.value)}
+              placeholder="e.g., Favorite Portraits ≥2K"
+              className="mt-1"
+              required
+            />
+          </div>
+          <p className="text-[11px] text-fg-subtle">
+            Saves filter: <span className="font-mono">{describeSmartCollectionQuery(query)}</span>
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setSaveSmartOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary">
+              Save View
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       {/* REMOVE MISSING MODAL */}
       <Modal
         open={missingRemovalOpen}
         onClose={() => {
           if (!removingMissing) setMissingRemovalOpen(false);
         }}
-        title={`Remove ${missingItems.length} missing ${
+        title={`Archive & remove ${missingItems.length} missing ${
           missingItems.length === 1 ? "entry" : "entries"
         }?`}
       >
         <div className="space-y-4">
           <p className="text-small text-fg-muted">
-            These library entries point to files that can no longer be loaded, usually
-            because they were moved or deleted outside Kirea. Removing them clears the
-            records in their original workspace repositories. Files that still exist are
-            not touched by this clean-up.
+            These library entries point to files that can no longer be loaded on disk.
+            Their full generation metadata is archived locally to{" "}
+            <code className="font-mono text-[11px]">deleted-metadata-archive.jsonl</code>{" "}
+            before the entries are cleared. Files that still exist are untouched.
           </p>
           <div className="flex justify-end gap-2">
             <Button
@@ -1871,7 +2281,15 @@ const MediaCard: React.FC<{
             fitMode="cover"
             onLoadFailure={onLoadFailure}
           />
-          <span className="absolute right-2 top-2">
+          <span className="absolute right-2 top-2 flex items-center gap-1">
+            {item.mediaType === "image" &&
+              (item.image.parentImageId ||
+                (item.image.childCount ?? 0) > 0 ||
+                (item.image.operations?.length ?? 0) > 1) && (
+                <span className="rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-200">
+                  {item.image.parentImageId ? "v2+" : `${(item.image.childCount ?? 0) + 1}v`}
+                </span>
+              )}
             <TypeBadge item={item} />
           </span>
           {item.mediaType === "video" && (
@@ -2186,6 +2604,8 @@ const MediaInspector: React.FC<{
   onExportVideo: () => void;
   onInspectImage?: (img: GeneratedImageRecord) => void;
   onReuseSettings?: (img: GeneratedImageRecord) => void;
+  onSendToCanvas?: (img: GeneratedImageRecord) => void;
+  onRelinkMissing?: () => void;
   onReveal: () => void;
   onToast: (msg: string, tone?: "info" | "error") => void;
 }> = ({
@@ -2202,9 +2622,31 @@ const MediaInspector: React.FC<{
   onExportVideo,
   onInspectImage,
   onReuseSettings,
+  onSendToCanvas,
+  onRelinkMissing,
   onReveal,
   onToast,
 }) => {
+  const [versions, setVersions] = useState<GeneratedImageRecord[]>([]);
+  useEffect(() => {
+    if (!item || item.mediaType !== "image") {
+      setVersions([]);
+      return;
+    }
+    let cancelled = false;
+    void window.kirea
+      .listImageVersions(item.sourceId)
+      .then((list) => {
+        if (!cancelled) setVersions(list);
+      })
+      .catch(() => {
+        if (!cancelled) setVersions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item]);
+
   if (!item) return null;
 
   return (
@@ -2298,6 +2740,24 @@ const MediaInspector: React.FC<{
               Full Lightbox
             </Button>
           )}
+          {item.mediaType === "image" && available && onSendToCanvas && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                onSendToCanvas(item.image);
+                onClose();
+              }}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              Open in Canvas
+            </Button>
+          )}
+          {item.mediaType === "image" && !available && onRelinkMissing && (
+            <Button variant="primary" onClick={onRelinkMissing}>
+              <Link2 className="h-3.5 w-3.5" />
+              Relink File…
+            </Button>
+          )}
           {item.mediaType === "video" && available && (
             <Button variant="secondary" onClick={onExportVideo}>
               <Download className="h-3.5 w-3.5" />
@@ -2361,6 +2821,39 @@ const MediaInspector: React.FC<{
             <p className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface-subtle p-3 text-xs text-fg-muted">
               {item.description}
             </p>
+          </div>
+        )}
+
+        {versions.length > 1 && (
+          <div className="space-y-2 rounded-lg border border-border bg-bg p-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle">
+              Version History ({versions.length})
+            </p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {versions.map((ver, idx) => (
+                <button
+                  key={ver.id}
+                  type="button"
+                  onClick={() => onInspectImage?.(ver)}
+                  className={`shrink-0 w-20 rounded-md overflow-hidden border cursor-pointer ${
+                    ver.id === item.sourceId
+                      ? "border-terracotta ring-1 ring-terracotta/50"
+                      : "border-border hover:border-border-strong"
+                  }`}
+                >
+                  <div className="aspect-square bg-well">
+                    <img
+                      src={toMediaUrl(ver.filePath)}
+                      alt={`Version ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="px-1 py-0.5 text-[9px] font-mono text-center text-fg-muted bg-surface truncate">
+                    v{idx + 1} · {ver.mode === "txt2img" ? "base" : ver.mode}
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

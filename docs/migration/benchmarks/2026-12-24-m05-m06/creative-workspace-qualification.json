@@ -1,0 +1,92 @@
+{
+  "measuredAt": "2026-12-24T21:04:30.250Z",
+  "canvas": {
+    "savedId": "cdoc_m05_verify",
+    "layerCount": 4,
+    "maskFilePath": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\canvas-studio\\masks\\cdoc_m05_verify_lyr_mask.png",
+    "pngOut": "C:\\Users\\Harris\\Pictures\\Kirea Studio\\_m05_verify\\canvas_verify.png",
+    "pdfOut": "C:\\Users\\Harris\\Pictures\\Kirea Studio\\_m05_verify\\canvas_verify.pdf",
+    "handoff": {
+      "imagePath": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\canvas-studio\\handoffs\\cdoc_m05_verify_hf_4c81bbb2f368_2_comp.png",
+      "maskPath": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\canvas-studio\\handoffs\\cdoc_m05_verify_hf_4c81bbb2f368_2_mask.png"
+    },
+    "canvasUiTitle": "Canvas",
+    "pngValidSignature": true,
+    "pngSizeBytes": 70,
+    "pdfValidHeader": true,
+    "pdfSizeBytes": 21623,
+    "maskFileExists": true,
+    "handoffCompExists": true,
+    "handoffMaskExists": true,
+    "persistence": {
+      "survivedRestart": true,
+      "layerCount": 4,
+      "hasMaskFilePath": true,
+      "deletedCleanly": true
+    }
+  },
+  "library": {
+    "counts": {
+      "favorites": 3,
+      "recent7d": 86,
+      "versioned": 172,
+      "highRes2K": 344,
+      "missing": 265
+    },
+    "smartCollectionRoundTripOk": true,
+    "recoverableTotal": 100,
+    "foundAll4AnimaJobs": true,
+    "sampleVersionsCount": 3,
+    "hasRecoveryBanner": false,
+    "tombstoneArchiveAppended": true
+  },
+  "krea2": {
+    "runtimeStatus": "connected",
+    "illustrious": {
+      "status": "COMPLETED",
+      "elapsedMs": 7834,
+      "error": null
+    },
+    "krea2": {
+      "status": "COMPLETED",
+      "elapsedMs": 23198,
+      "error": null,
+      "outputPaths": [
+        "C:\\Users\\Harris\\Pictures\\Kirea Studio\\2026-12-24\\kirea_2026-12-24T21-05-16_s202_1.png"
+      ],
+      "phases": [
+        "Encoding prompt",
+        "Sampling",
+        "Decoding image"
+      ]
+    },
+    "resourceSnapshot": {
+      "lastReclaimReason": "heavy_post_cache_trim",
+      "unloadCount": 2,
+      "reclaimCount": 3,
+      "activeModel": "krea2\\lustify-v10-krea-turbo-fp8.safetensors"
+    },
+    "reclaim": {
+      "reclaimed": true,
+      "stoppedComfy": true,
+      "reason": "manual",
+      "vramFreedMb": 284,
+      "ramFreedMb": 2867,
+      "beforeVramFreeMb": 13367,
+      "afterVramFreeMb": 13651,
+      "beforeRamFreeMb": 3761,
+      "afterRamFreeMb": 6628
+    },
+    "cleanup": {
+      "jobIds": [
+        "job_0e3c36d3453d",
+        "job_53637fccb980"
+      ],
+      "imageIds": [
+        "img_151ff2643501",
+        "img_cff4f75a7ba6"
+      ]
+    }
+  },
+  "errors": []
+}

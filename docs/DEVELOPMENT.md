@@ -115,10 +115,11 @@ Whenever adding or removing a Tauri command, keep all three registration sites i
 2. `src-tauri/build.rs` (`AppManifest::commands(&[...])`)
 3. `src-tauri/capabilities/default.json` (`allow-<kebab-case>`)
 
+- **Creative Workspace qualification (M05+M06):** `node scripts/verify-creative-workspace.mjs docs/migration/benchmarks/2026-12-24-m05-m06/creative-workspace-qualification.json` (Canvas 2.0 layered doc save + mask extraction + PNG/PDF exports + Create handoff + full restart persistence, Library 2.0 Smart Collections CRUD + 4 orphaned `2026-12-24` Anima jobs + version lineage + tombstone archive, and live Krea 2 Turbo RTX 4070 Ti SUPER generation after Illustrious model switch).
 - **Intelligent Creation multi-arch qualification (M03+M04):** `node scripts/verify-intelligent-creation.mjs docs/migration/benchmarks/2026-12-24-m03-m04/multi-arch-qualification.json` (Create 2.0 + Model Hub 2.0 UI, live `validateJob()` compatibility matrix, download stack health, real generations across Illustrious+LoRA, Anima, Krea 2, and MOSS-Image, full cleanup & `residual=0`).
-- **Resource Engine benchmark (RTX 4070 Ti SUPER):** `node scripts/benchmark-resource-engine.mjs docs/migration/benchmarks/2026-12-24-m03-m04/gpu-workloads.json` (lazy start with `tcp_ready_ms`/`api_ready_ms`, cold/warm gen with Adaptive cache-trim verification, Eco switch, cancel, `/free` unload, full stop reclaim, zero DB residue).
-- **Shell & Library benchmark:** `node scripts/benchmark-runtimes.mjs tauri 5 docs/migration/benchmarks/2026-12-24-m03-m04/tauri-shell.json`.
-- **Current automated test suite:** `22` Vitest files (**`254`** tests) and **`168`** Rust unit tests (`3` ignored differential dumps).
+- **Resource Engine benchmark (RTX 4070 Ti SUPER):** `node scripts/benchmark-resource-engine.mjs docs/migration/benchmarks/2026-12-24-m05-m06/gpu-workloads.json` (lazy start with `tcp_ready_ms`/`api_ready_ms`, cold/warm gen with Adaptive cache-trim verification, Eco switch, cancel, `/free` unload, full stop reclaim, zero DB residue).
+- **Shell & Library benchmark:** `node scripts/benchmark-runtimes.mjs tauri 5 docs/migration/benchmarks/2026-12-24-m05-m06/tauri-shell.json`.
+- **Current automated test suite:** **`24`** Vitest files (**`262`** tests), **`178`** Rust unit tests (`3` ignored differential dumps), and **`147/147/147`** triple-registered Tauri commands.
 - **UI design system:** see [UI System Design — KIREA Atelier](UI_SYSTEM_DESIGN.md) for tokens, workspace standards, lazy hydration, and code-splitting rules.
 
 ## Packaging & Release Pipeline

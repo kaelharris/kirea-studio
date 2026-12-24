@@ -1197,8 +1197,26 @@ export interface GeneratedImageRecord {
   storySceneId?: string | null;
   sourceImagePath?: string | null;
   parentImageId?: string | null;
+  childCount?: number;
+  available?: boolean;
   /** Oldest-to-newest operation lineage, including inherited parent operations. */
   operations?: ImageOperationRecord[];
+}
+
+export interface RecoverableJobRecord {
+  jobId: string;
+  prompt: string;
+  negativePrompt: string;
+  checkpoint: string;
+  workflowId: string;
+  mode: GenerationMode;
+  settings: Partial<GenerationRequest> & Record<string, unknown>;
+  outputPaths: string[];
+  expectedFilePath: string | null;
+  fileExistsOnDisk: boolean;
+  submittedAt: string;
+  completedAt: string | null;
+  storyId: string | null;
 }
 
 export interface GeneratedVideoRecord {

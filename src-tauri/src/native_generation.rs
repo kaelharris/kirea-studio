@@ -360,6 +360,43 @@ fn upsert_job_in_db(connection: &Connection, job: &Value) -> Result<(), String> 
     Ok(())
 }
 
+fn describe_graph_node_phase(graph: &Value, node_id: &str) -> String {
+    let class_type = graph
+        .get(node_id)
+        .and_then(|n| n.get("class_type"))
+        .and_then(Value::as_str)
+        .unwrap_or(node_id);
+    match class_type {
+        "UNETLoader" | "CheckpointLoaderSimple" | "DiffusionModelLoader" => {
+            "Loading diffusion model".into()
+        }
+        "CLIPLoader" | "DualCLIPLoader" => "Loading text encoder".into(),
+        "VAELoader" => "Loading VAE".into(),
+        "CLIPTextEncode" => "Encoding prompt".into(),
+        "KSampler" | "KSamplerAdvanced" | "SamplerCustomAdvanced" => "Sampling".into(),
+        "VAEDecode" => "Decoding image".into(),
+        "SaveImage" | "SaveVideo" => "Saving output".into(),
+        other => other.to_string(),
+    }
+}
+
+fn queue_contains_prompt(queue: &Value, prompt_id: &str) -> bool {
+    let check_list = |key: &str| {
+        queue
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items.iter().any(|entry| {
+                    entry
+                        .get(1)
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| id == prompt_id)
+                })
+            })
+    };
+    check_list("queue_running") || check_list("queue_pending")
+}
+
 fn classify_comfy_error(message: &str) -> &'static str {
     let lower = message.to_ascii_lowercase();
     if lower.contains("out of memory") || lower.contains("cuda error") || lower.contains("vram") {
@@ -1256,18 +1293,31 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
+    let incoming_model_bytes: u64 = installed_models
+        .iter()
+        .find(|m| {
+            m.relative_path.eq_ignore_ascii_case(&checkpoint_name)
+                || m.name.eq_ignore_ascii_case(&checkpoint_name)
+        })
+        .map(|m| m.size_bytes)
+        .unwrap_or(0);
     let (_, res_cfg) = crate::resource_engine::ResourceConfig::from_settings(&settings, 0);
+    let mut is_heavy_model = false;
     if let Some(ref engine) = resource_engine {
-        let _ = engine
+        if let Ok((_reason, heavy)) = engine
             .prepare_for_workload(
                 &ctx.app,
                 &ctx.process,
                 &settings,
                 Some(&client),
                 Some(&checkpoint_name),
+                incoming_model_bytes,
                 false,
             )
-            .await;
+            .await
+        {
+            is_heavy_model = heavy;
+        }
     }
 
     let client_id = format!("kirea-tauri-{job_id}");
@@ -1314,7 +1364,9 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
         };
 
         if let Some(ref engine) = resource_engine {
-            engine.record_model_resident(&checkpoint_name).await;
+            engine
+                .record_model_resident(&checkpoint_name, incoming_model_bytes)
+                .await;
         }
 
         ctx.set_active(Some(job_id.to_string()), Some(prompt_id.clone()));
@@ -1326,7 +1378,7 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
         }
         commit_job(&ctx.app, &job, &ctx.deleted_ids);
 
-        // Wait for ComfyUI execution via WS + periodic /history fallback
+        // Wait for ComfyUI execution via WS + periodic /history & /queue fallback
         let mut socket = ws_stream;
         let mut poll_tick = tokio::time::interval(Duration::from_millis(1200));
         let deadline = tokio::time::Instant::now()
@@ -1336,6 +1388,12 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
                 GENERATION_TIMEOUT
             };
         let mut retry_after_oom = false;
+        let mut stage_started_at = tokio::time::Instant::now();
+        let mut last_ws_activity = tokio::time::Instant::now();
+        let mut last_heartbeat_at = tokio::time::Instant::now();
+        let mut last_queue_check_at = tokio::time::Instant::now();
+        let mut missing_from_queue_strikes: u8 = 0;
+        let mut active_phase_label: Option<String> = None;
 
         loop {
             if ctx.is_deleted(job_id) {
@@ -1346,7 +1404,7 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
                 let _ = client
                     .delete_queue_items(std::slice::from_ref(&prompt_id))
                     .await;
-                let _ = client.free_memory(false, true).await;
+                let _ = client.free_memory(is_heavy_model, true).await;
                 fail_job(&mut job, "CANCELLED", "Cancelled by user.");
                 return;
             }
@@ -1388,6 +1446,43 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
                             }
                         }
                     }
+                    // Verify prompt is still present in ComfyUI's queue during silent/offload periods.
+                    if last_ws_activity.elapsed() >= Duration::from_secs(10)
+                        && last_queue_check_at.elapsed() >= Duration::from_secs(10)
+                    {
+                        last_queue_check_at = tokio::time::Instant::now();
+                        if let Ok(queue) = client.get_queue().await {
+                            if queue_contains_prompt(&queue, &prompt_id) {
+                                missing_from_queue_strikes = 0;
+                            } else {
+                                missing_from_queue_strikes = missing_from_queue_strikes.saturating_add(1);
+                                if missing_from_queue_strikes >= 3 {
+                                    fail_job(
+                                        &mut job,
+                                        "RUNTIME_CRASH",
+                                        "ComfyUI dropped the queued prompt unexpectedly.",
+                                    );
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    // Emit friendly elapsed heartbeat during heavy model loads/offload before step 1.
+                    if stage_started_at.elapsed() >= Duration::from_secs(8)
+                        && last_heartbeat_at.elapsed() >= Duration::from_secs(5)
+                    {
+                        last_heartbeat_at = tokio::time::Instant::now();
+                        let label = active_phase_label
+                            .as_deref()
+                            .unwrap_or(if is_heavy_model {
+                                "Loading heavy model / offloading"
+                            } else {
+                                "Processing"
+                            });
+                        let secs = stage_started_at.elapsed().as_secs();
+                        job["currentNode"] = json!(format!("{label} ({secs}s)"));
+                        commit_job(&ctx.app, &job, &ctx.deleted_ids);
+                    }
                     continue;
                 }
                 msg = async {
@@ -1402,6 +1497,8 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
                 socket = None;
                 continue;
             };
+            last_ws_activity = tokio::time::Instant::now();
+            missing_from_queue_strikes = 0;
 
             match message {
                 Ok(Message::Binary(frame)) => {
@@ -1431,6 +1528,7 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
                     }
                     match event_type {
                         "execution_start" => {
+                            stage_started_at = tokio::time::Instant::now();
                             job["status"] = json!("RUNNING");
                             if job["startedAt"].is_null() {
                                 job["startedAt"] = json!(chrono_now());
@@ -1440,15 +1538,22 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
                         "executing" => {
                             let node_val = data.get("node").cloned().unwrap_or(Value::Null);
                             if !node_val.is_null() {
+                                let node_id_str = node_val.as_str().unwrap_or_default();
+                                let phase = describe_graph_node_phase(&graph, node_id_str);
+                                if active_phase_label.as_deref() != Some(phase.as_str()) {
+                                    stage_started_at = tokio::time::Instant::now();
+                                    active_phase_label = Some(phase.clone());
+                                }
                                 job["status"] = json!("RUNNING");
                                 if job["startedAt"].is_null() {
                                     job["startedAt"] = json!(chrono_now());
                                 }
-                                job["currentNode"] = node_val;
+                                job["currentNode"] = json!(phase);
                                 commit_job(&ctx.app, &job, &ctx.deleted_ids);
                             }
                         }
                         "progress" => {
+                            stage_started_at = tokio::time::Instant::now();
                             job["status"] = json!("RUNNING");
                             if job["startedAt"].is_null() {
                                 job["startedAt"] = json!(chrono_now());
@@ -1460,7 +1565,9 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
                                 job["progressMax"] = json!(m);
                             }
                             if let Some(node) = data.get("node").and_then(Value::as_str) {
-                                job["currentNode"] = json!(node);
+                                let phase = describe_graph_node_phase(&graph, node);
+                                active_phase_label = Some(phase.clone());
+                                job["currentNode"] = json!(phase);
                             }
                             commit_job(&ctx.app, &job, &ctx.deleted_ids);
                         }
@@ -1952,6 +2059,11 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
     for img in hydrated_images {
         let _ = ctx.app.emit("image-created", img);
     }
+    if let Some(ref engine) = resource_engine {
+        engine
+            .post_workload_trim_if_needed(&ctx.app, &ctx.process, &client, is_heavy_model)
+            .await;
+    }
 }
 
 #[tauri::command]
@@ -2302,4 +2414,50 @@ pub(crate) async fn delete_jobs(
         }
     }
     Ok(deleted_count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{describe_graph_node_phase, queue_contains_prompt};
+    use serde_json::json;
+
+    #[test]
+    fn describes_graph_node_phases_for_long_running_feedback() {
+        let graph = json!({
+            "28": { "class_type": "UNETLoader" },
+            "30": { "class_type": "CLIPLoader" },
+            "29": { "class_type": "VAELoader" },
+            "6": { "class_type": "CLIPTextEncode" },
+            "3": { "class_type": "KSampler" },
+            "8": { "class_type": "VAEDecode" },
+            "9": { "class_type": "SaveImage" },
+            "99": { "class_type": "CustomNode" }
+        });
+        assert_eq!(
+            describe_graph_node_phase(&graph, "28"),
+            "Loading diffusion model"
+        );
+        assert_eq!(
+            describe_graph_node_phase(&graph, "30"),
+            "Loading text encoder"
+        );
+        assert_eq!(describe_graph_node_phase(&graph, "29"), "Loading VAE");
+        assert_eq!(describe_graph_node_phase(&graph, "6"), "Encoding prompt");
+        assert_eq!(describe_graph_node_phase(&graph, "3"), "Sampling");
+        assert_eq!(describe_graph_node_phase(&graph, "8"), "Decoding image");
+        assert_eq!(describe_graph_node_phase(&graph, "9"), "Saving output");
+        assert_eq!(describe_graph_node_phase(&graph, "99"), "CustomNode");
+        assert_eq!(describe_graph_node_phase(&graph, "404"), "404");
+    }
+
+    #[test]
+    fn detects_prompt_in_comfy_running_or_pending_queue() {
+        let queue = json!({
+            "queue_running": [[1, "prompt-run", {}]],
+            "queue_pending": [[2, "prompt-wait", {}]]
+        });
+        assert!(queue_contains_prompt(&queue, "prompt-run"));
+        assert!(queue_contains_prompt(&queue, "prompt-wait"));
+        assert!(!queue_contains_prompt(&queue, "prompt-gone"));
+    }
 }

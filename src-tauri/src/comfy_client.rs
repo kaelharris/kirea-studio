@@ -472,6 +472,10 @@ impl ComfyApiClient {
         self.get_json(&format!("/history/{prompt_id}")).await
     }
 
+    pub(crate) async fn get_queue(&self) -> Result<Value, String> {
+        self.get_json("/queue").await
+    }
+
     pub(crate) async fn fetch_output(
         &self,
         filename: &str,
