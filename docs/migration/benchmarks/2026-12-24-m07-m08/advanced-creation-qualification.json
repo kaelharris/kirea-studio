@@ -1,0 +1,132 @@
+{
+  "measuredAt": "2026-12-24T21:47:33.527Z",
+  "canvasGeneration": {
+    "checkpointUsed": "illustrious\\NovaCartoonILV6.safetensors",
+    "inpaint": {
+      "jobId": "job_109520766549",
+      "status": "COMPLETED",
+      "elapsedMs": 9975,
+      "outputPaths": [
+        "C:\\Users\\Harris\\Pictures\\Kirea Studio\\2026-12-24\\kirea_2026-12-24T21-47-55_s707_1.png"
+      ],
+      "error": null
+    },
+    "outpaint": {
+      "jobId": "job_55bce8fd7fec",
+      "status": "COMPLETED",
+      "elapsedMs": 8924,
+      "outputPaths": [
+        "C:\\Users\\Harris\\Pictures\\Kirea Studio\\2026-12-24\\kirea_2026-12-24T21-48-04_s708_1.png"
+      ],
+      "error": null
+    },
+    "vramUsedMBWhileResident": null,
+    "activeModelBeforeTraining": "illustrious\\NovaCartoonILV6.safetensors",
+    "jobIds": [
+      "job_109520766549",
+      "job_55bce8fd7fec"
+    ],
+    "imageIds": [
+      "img_1776081077a9",
+      "img_d24e59d52f82"
+    ],
+    "inpaintFileExists": true,
+    "outpaintFileExists": true
+  },
+  "motion": {
+    "ui": {
+      "hasHeading": true,
+      "hasPresetButtons": true,
+      "hasCameraControls": true,
+      "hasStartFrameNote": true,
+      "hasStrengthSlider": true
+    },
+    "installedWeights": {
+      "hasWanBase": false,
+      "hasLtxBase": false,
+      "hasT5xxl": true
+    },
+    "validation": {
+      "t2v_wan21_1_3b": [
+        {
+          "field": "checkpoint",
+          "severity": "error",
+          "message": "Video workflow requires 'umt5_xxl_fp8_e4m3fn_scaled.safetensors' (Wan UMT5-XXL text encoder (fp8), ~6.74 GB) in ComfyUI's text_encoders folder."
+        },
+        {
+          "field": "checkpoint",
+          "severity": "error",
+          "message": "Video workflow requires 'wan_2.1_vae.safetensors' (Wan 2.1 VAE, ~0.25 GB) in ComfyUI's vae folder."
+        }
+      ],
+      "t2v_ltx_2b": [],
+      "i2v_ltx_2b": [
+        {
+          "field": "inputImagePath",
+          "severity": "error",
+          "message": "Image-to-Video mode requires an uploaded or selected input image."
+        }
+      ]
+    },
+    "liveInferenceStatus": "blocked_missing_local_video_models"
+  },
+  "training": {
+    "trainingUiReady": true,
+    "datasetId": "ds_acca5be7950c",
+    "addedCount": 4,
+    "bulkPrefixed": 4,
+    "bulkCleaned": 0,
+    "preflight": {
+      "ready": true,
+      "gpuName": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "torchVersion": "2.1.2+cu121",
+      "diskFreeGB": 245.37,
+      "blockers": [],
+      "advisories": [
+        "Character has 4 references. 6 to 15 diverse images provide the best likeness without overfitting."
+      ]
+    },
+    "reclaimBeforeRun1": "critical_memory_pressure",
+    "reclaimAfterStart": "pre_training_unload",
+    "run1": {
+      "jobId": "train_1798148893690_a3a48",
+      "status": "COMPLETED",
+      "elapsedMs": 96029,
+      "progressStep": 4,
+      "progressMax": 4,
+      "loss": 0.202,
+      "outputAdapterPath": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\models\\loras\\characters\\m08_verify_temp\\m08_verify_temp_illustrious_lora.safetensors",
+      "error": null
+    },
+    "checkpointsFound": [
+      {
+        "fileName": "m08_verify_temp_illustrious_lora.safetensors",
+        "path": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\models\\loras\\characters\\m08_verify_temp\\m08_verify_temp_illustrious_lora.safetensors",
+        "sizeBytes": 42867564,
+        "epochNumber": null
+      }
+    ],
+    "adaptersFound": 1,
+    "installResult": {
+      "installedPath": "C:\\Users\\Harris\\Documents\\ComfyUI\\TES\\ComfyUI\\models\\loras\\kirea_trained\\m08_verify_temp_lora.safetensors",
+      "relativePath": "kirea_trained\\m08_verify_temp_lora.safetensors",
+      "fileName": "m08_verify_temp_lora.safetensors",
+      "modelCount": 219
+    },
+    "run2": {
+      "jobId": "train_1798148992809_f7c34",
+      "resumeCheckpointUsed": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop\\models\\loras\\characters\\m08_verify_temp\\m08_verify_temp_illustrious_lora.safetensors",
+      "cancelIssued": true,
+      "finalStatus": "CANCELLED",
+      "error": "Training cancelled by user."
+    },
+    "residualPythonAfterCancel": 0
+  },
+  "cleanup": {
+    "deletedImages": 2,
+    "deletedJobs": 2,
+    "deletedDatasetId": "ds_acca5be7950c",
+    "removedInstalledLora": true
+  },
+  "errors": []
+}

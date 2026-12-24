@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-d9c9a8?style=flat-square&labelColor=17171a" /></a>
   <img alt="Tauri 2 + Rust" src="https://img.shields.io/badge/Tauri%202-Rust-d9c9a8?style=flat-square&labelColor=17171a" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-4f7bfc?style=flat-square&labelColor=17171a" />
-  <img alt="262 JS + 178 Rust tests" src="https://img.shields.io/badge/tests-262%20JS%20%2B%20178%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
+  <img alt="269 JS + 181 Rust tests" src="https://img.shields.io/badge/tests-269%20JS%20%2B%20181%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
   <img alt="Local first, no telemetry" src="https://img.shields.io/badge/local--first-no%20telemetry-8b877e?style=flat-square&labelColor=17171a" />
 </p>
 
@@ -27,10 +27,10 @@ Kirea Studio turns a local ComfyUI installation into a focused creative desktop 
 
 - **Create** — Write in plain language or tune every parameter: text-to-image, image-to-image, inpainting, outpainting, upscaling, high-res fix, multi-LoRA stacking, general reference-image workflows, and live WebSocket step previews.
 - **Canvas** — Non-destructive layered **Layer Studio** (image, reference, mask, and annotation layers; brush/eraser inpaint masks; outpaint frame; 40-step undo/redo history; Create handoffs), **Storyboard** layouts, **Projects & Scenes**, and native PNG/PDF export via offscreen WebView2 capture.
-- **Motion** — Local Wan 2.1 and LTX-Video workflows with frame-grid snapping, sidecar outputs, and streaming video playback.
+- **Motion** — Model-aware Wan 2.1 and LTX-Video workflows with quality presets, camera & motion controls (`motionShift`, single-frame `conditioningStrength`), Library + Disk start-frame picker, manual FPS/sampler/scheduler overrides, readiness diagnostics, and speed/frame-step playback.
 - **Model Hub** — Non-destructive local model vault (safetensors header inspection, duplicate flagging, previews), curated catalog, Civitai Hub, and Hugging Face Hub with verified resumable downloads.
 - **Library** — SQLite-indexed image and video library with Smart Collections (incl. Favorites, Recent 7d, Versioned, High-Res ≥2K, Missing & Recovery + custom saved views), project filtering, advanced search (prompt/negative/seed/model/sampler/workflow/tags), version lineage history, tombstone-archived deletions, asset relinking/recovery, and batch export/delete actions.
-- **Training** — Local SDXL / Illustrious / Pony LoRA training via kohya `sd-scripts` using preserved datasets and adapters, with live loss telemetry and UTF-8-safe subprocess logging.
+- **Training** — Complete local SDXL / Illustrious / Pony LoRA production studio via kohya `sd-scripts`: dataset/caption CRUD (Library multi-picker + bulk edits), hardware-aware presets (`8 / 12 / 16 / 24 GB`, `bf16` default), automatic Resource Engine VRAM unload, live loss/EMA telemetry & UTF-8 logs, checkpoint management, `--network_weights` resume/recovery, and 1-click install to Model Hub & Create.
 - **System** — External and managed ComfyUI runtime controls, GPU/VRAM status, storage roots, performance profiles, DPAPI-protected provider credentials, updates, and diagnostics.
 
 > Pixel Studio, Pixelbolt, sprite production, and Character Studio were retired in Milestone 00 — Foundation Reset. Existing SQLite tables, datasets, models, and user files on disk are preserved.
@@ -52,10 +52,10 @@ Both modes communicate strictly over loopback HTTP/WebSocket (`127.0.0.1:8188` b
 flowchart LR
   subgraph Renderer["Renderer — React 19 + Tailwind 4"]
     UI["Create · Canvas · Motion · Model Hub<br/>Library · Training · System"]
-    Bridge["window.kirea<br/>141 bridged methods"]
+    Bridge["window.kirea<br/>156 ACL commands"]
   end
   subgraph Native["Tauri 2 + Rust (src-tauri)"]
-    ACL["147 ACL-gated commands"]
+    ACL["156 ACL-gated commands"]
     Media["kirea-media protocol<br/>Range streaming · 4 MiB chunks"]
     DB[("SQLite · WAL<br/>kirea-studio.db")]
   end

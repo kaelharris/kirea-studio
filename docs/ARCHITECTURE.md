@@ -9,7 +9,7 @@ Kirea Studio is a standalone local-first Windows desktop AI creative studio buil
 - **Resource intelligence.** On-demand hidden ComfyUI startup with 2-phase TCP+HTTP probing (`tcp_ready_ms` / `api_ready_ms`) and background `/object_info` warming, 60 s path discovery caching, `--disable-manager-ui` and Performance-only `--fast`, centralized GPU workload lease scheduling (`resource_engine.rs`), Eco/Adaptive/Performance/Custom profiles, dynamic `--reserve-vram` sizing, Adaptive cache-only trim (`free_memory(false, true)`) on same-model elevated host RAM pressure, idle `/free` unloading, safe single-retry OOM recovery, bounded HTTP `Range` media streaming, cached SQLite connections + TTL file-existence cache, and 60-card paginated Library rendering.
 - **Model intelligence (M03+M04).** Single shared intelligence module (`src/shared/model-intelligence.ts`) providing architecture capability profiles, split-pipeline dependency checking (`anima`, `krea2`, `moss_image` incl. community fine-tunes, `z_image`), hardware VRAM fit estimation linked to Resource Engine profiles, strict LoRA/base compatibility counts, preset summaries, and unified `canUseModelInCreate()` handoff rules. Rust `workflow_graph.rs::validate_generation_request()` mirrors these dependency checks with non-blocking warnings so manual overrides and custom paths remain runnable.
 - **Lightweight Atelier renderer.** Route-level `React.lazy` code splitting (`CreatePage` eager; secondary workspaces and `ImagePreviewModal` split), boot-critical hydration (`listImages({ limit: 60 })`), lazy once-per-slice data loading, visibility-aware hardware polling (30 s idle / 5 s active), `React.memo` + `content-visibility: auto` media cards in both Library and Model Hub (`VaultModelCard`), and `decoding="async"`.
-- **One typed boundary.** The renderer has no direct filesystem, database, or network access; every call goes through `window.kirea` (`src/renderer/app/nativeDesktop.ts`), backed by 133 ACL-gated Tauri commands.
+- **One typed boundary.** The renderer has no direct filesystem, database, or network access; every call goes through `window.kirea` (`src/renderer/app/nativeDesktop.ts`), backed by 156 ACL-gated Tauri commands.
 
 ## Process model
 
@@ -20,7 +20,7 @@ flowchart LR
     Bridge["window.kirea (nativeDesktop.ts)"]
   end
   subgraph Rust["Tauri 2 / Rust backend (src-tauri)"]
-    ACL["133 ACL-gated commands<br/>lib.rs · build.rs · capabilities"]
+    ACL["156 ACL-gated commands<br/>lib.rs · build.rs · capabilities"]
     Res["Resource Engine<br/>Eco/Adaptive/Performance/Custom<br/>GPU lease · /free · OOM retry"]
     Media["kirea-media protocol<br/>MediaAccessCache · 4 MiB Range chunks"]
     Services["ComfyUI · Vault · Downloads · Hub<br/>Library · Stories · Canvas Export · Training · Updater"]
@@ -37,10 +37,10 @@ flowchart LR
 
 1. **Create** — model-aware Creative and Advanced modes with Atelier Model Intelligence strip (preset summary, `+ Recipe tags`, dependency readiness, VRAM fit + 1-click `Switch to Eco`), txt2img, img2img, inpaint, outpaint, upscale, hires-fix, multi-LoRA stacking with compatibility enforcement, reference-image workflows with inline denoise, and live WebSocket step previews.
 2. **Canvas** — story sequences, scenes, cast assignments, panel layouts, overlays, and native offscreen WebView2 PNG/PDF export (`src-tauri/src/canvas_export.rs`).
-3. **Motion** — Wan 2.1 / LTX-Video t2v and i2v workflows, frame-grid snapping, sidecar outputs, and playback.
+3. **Motion** — model-aware Wan 2.1 / LTX-Video t2v and i2v workflows (`src/shared/motion-presets.ts`) with parameterized `video.fps`, Wan `motionShift`, and LTX I2V `conditioningStrength` in `workflow_graph.rs`, Library + Disk start-frame picker (single start frame via `LTXVImgToVideo`), camera presets, manual sampler/scheduler/FPS overrides, playback speed & `-1f/+1f` frame step, and readiness checks linking to Model Hub.
 4. **Model Hub** — non-destructive local vault (safetensors header classification, duplicates, previews, 60-card paginated `VaultModelCard`, readiness filter, VRAM fit & compatible LoRA/base counts), curated catalog, Civitai Hub, and Hugging Face Hub with verified resumable downloads and 1-click `Use in Create` handoff from Vault, Civitai Details, and completed Downloads.
-5. **Library** — SQLite-indexed images and videos (`generated_images`, `generated_videos`) with search, filtering, favorites, collections, metadata inspection, and batch export/delete/collection operations.
-6. **Training** — local SDXL / Illustrious / Pony LoRA training via `training_manager.rs` and `external/training/sd_scripts_adapter.py`, backed by `training_store.rs` (read-only access to preserved legacy datasets plus training job/adapter CRUD).
+5. **Library** — SQLite-indexed images and videos (`generated_images`, `generated_videos`) with Smart Collections, custom views, version lineage, asset recovery/relinking, tombstone archival, search, filtering, favorites, collections, metadata inspection, and batch export/delete/collection operations.
+6. **Training** — complete local SDXL / Illustrious / Pony LoRA production workspace (`src/shared/training-presets.ts`, `training_manager.rs`, `training_store.rs`, `external/training/sd_scripts_adapter.py`) with dataset creation/captioning (auto-seeded from Library prompts + bulk edit), hardware-aware presets (`8 / 12 / 16 / 24 GB`, defaulting to `bf16` with `.fp16` warnings), `pre_training_unload` VRAM reclamation, live loss/EMA telemetry & UTF-8 logs, checkpoint management, `--network_weights` resume/recovery, and 1-click atomic install to `<models_root>/loras/kirea_trained/` with Model Hub rescan and Create handoff.
 7. **System** — ComfyUI runtime controls (external/managed), hardware/VRAM telemetry, storage paths, performance profiles, DPAPI-encrypted provider credentials, updater (`latest.yml`), and diagnostics.
 
 Retired in Milestone 00: **Pixel Studio**, **Pixelbolt**, sprite production, and **Character Studio**. Existing SQLite tables (migrations 1–17) and user assets on disk are preserved without schema drops.
@@ -50,7 +50,7 @@ Retired in Milestone 00: **Pixel Studio**, **Pixelbolt**, sprite production, and
 | Layer | Enforcement |
 |---|---|
 | Production CSP | `src-tauri/tauri.conf.json` `csp` and built `dist/index.html` prohibit `localhost:5173`/`ws://localhost:5173`; dev origins live exclusively in `devCsp` and Vite's dev-only `kirea-dev-csp` plugin. |
-| Command ACL | Every Tauri command must be registered identically in `src-tauri/src/lib.rs`, `src-tauri/build.rs`, and `src-tauri/capabilities/default.json` (**147** commands). |
+| Command ACL | Every Tauri command must be registered identically in `src-tauri/src/lib.rs`, `src-tauri/build.rs`, and `src-tauri/capabilities/default.json` (**156** commands). |
 | Path containment | Approved roots, canonicalization, and Windows reparse-point/junction ancestor checks guard file reads, writes, opens, and deletions. |
 | `kirea-media` streaming | `MediaAccessCache` caches approved roots (10s TTL, invalidated on `update_settings`) and holds a persistent lazy read-only SQLite connection for `generated_images` fallback. Full reads are capped at 64 MiB (`413` above); HTTP `Range` requests return `206 Partial Content` capped at 4 MiB chunks (`416` on invalid ranges). |
 | Credentials | Windows DPAPI + Chromium `os_crypt` AES-256-GCM decryption opens legacy Electron `safeStorage` envelopes (`secrets/civitai.json`, `secrets/huggingface.json`) read-only without exposing secrets to the renderer. |

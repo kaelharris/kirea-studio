@@ -352,6 +352,9 @@ export interface VideoGenerationSettings {
   frameCount: number;
   durationSeconds: number;
   format: VideoContainerFormat;
+  motionShift?: number;
+  conditioningStrength?: number;
+  cameraPreset?: string;
 }
 
 export interface WorkflowTemplate {
@@ -562,6 +565,26 @@ export interface CharacterTrainingConfig {
   precision?: "fp16" | "bf16" | "fp32";
   outputDirectory?: string;
   saveEveryNEpochs?: number;
+  repeats?: number;
+  resumeFromCheckpoint?: string;
+}
+
+export interface TrainingCheckpointSummary {
+  path: string;
+  fileName: string;
+  datasetSlug: string;
+  sizeBytes: number;
+  modifiedMs: number;
+  isEpochCheckpoint: boolean;
+  epochNumber: number | null;
+}
+
+export interface InstalledAdapterResult {
+  installedPath: string;
+  relativePath: string;
+  fileName: string;
+  modelCount: number;
+  model?: ModelRecord | null;
 }
 
 export interface CharacterTrainingJob {

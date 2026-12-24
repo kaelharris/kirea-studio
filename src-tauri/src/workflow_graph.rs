@@ -1468,6 +1468,27 @@ pub(crate) fn build_video_prompt_graph(
         .and_then(|v| v.get("durationSeconds"))
         .and_then(Value::as_f64)
         .unwrap_or(video_spec.default_frame_count as f64 / video_spec.fps);
+    let effective_fps = request
+        .get("video")
+        .and_then(|v| v.get("fps"))
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(8.0, 30.0))
+        .unwrap_or(video_spec.fps);
+    let motion_shift = request
+        .get("video")
+        .and_then(|v| v.get("motionShift"))
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(1.0, 14.0))
+        .unwrap_or(8.0);
+    let conditioning_strength = request
+        .get("video")
+        .and_then(|v| v.get("conditioningStrength"))
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(0.1, 1.0))
+        .unwrap_or(1.0);
     let (frame_count, _, _, _) = resolve_video_frame_count(requested_duration, video_spec);
     let format = request
         .get("video")
@@ -1532,7 +1553,7 @@ pub(crate) fn build_video_prompt_graph(
             "4".into(),
             graph_node(
                 "ModelSamplingSD3",
-                json!({ "shift": 8.0, "model": ["1", 0] }),
+                json!({ "shift": motion_shift, "model": ["1", 0] }),
                 "Wan Sampling Shift",
             ),
         );
@@ -1585,7 +1606,7 @@ pub(crate) fn build_video_prompt_graph(
             "10".into(),
             graph_node(
                 "CreateVideo",
-                json!({ "images": ["9", 0], "fps": video_spec.fps }),
+                json!({ "images": ["9", 0], "fps": effective_fps }),
                 "Assemble Video",
             ),
         );
@@ -1671,7 +1692,7 @@ pub(crate) fn build_video_prompt_graph(
                 json!({
                     "positive": ["3", 0], "negative": ["4", 0], "vae": ["1", 2],
                     "image": ["6", 0], "width": width, "height": height,
-                    "length": frame_count, "batch_size": batch_size, "strength": 1.0
+                    "length": frame_count, "batch_size": batch_size, "strength": conditioning_strength
                 }),
                 "LTXV Image Conditioning",
             ),
@@ -1696,7 +1717,7 @@ pub(crate) fn build_video_prompt_graph(
             "10".into(),
             graph_node(
                 "CreateVideo",
-                json!({ "images": ["9", 0], "fps": video_spec.fps }),
+                json!({ "images": ["9", 0], "fps": effective_fps }),
                 "Assemble Video",
             ),
         );
@@ -1723,7 +1744,7 @@ pub(crate) fn build_video_prompt_graph(
         "6".into(),
         graph_node(
             "LTXVConditioning",
-            json!({ "positive": ["3", 0], "negative": ["4", 0], "frame_rate": video_spec.fps }),
+            json!({ "positive": ["3", 0], "negative": ["4", 0], "frame_rate": effective_fps }),
             "LTXV Frame Rate Conditioning",
         ),
     );
@@ -1747,7 +1768,7 @@ pub(crate) fn build_video_prompt_graph(
         "9".into(),
         graph_node(
             "CreateVideo",
-            json!({ "images": ["8", 0], "fps": video_spec.fps }),
+            json!({ "images": ["8", 0], "fps": effective_fps }),
             "Assemble Video",
         ),
     );
@@ -3538,5 +3559,77 @@ mod tests {
             assert_eq!(graph["28"]["class_type"], loader);
             assert_eq!(graph["30"]["inputs"]["type"], "krea2");
         }
+    }
+
+    #[test]
+    fn video_graphs_parameterize_shift_conditioning_strength_and_fps() {
+        let models = vec![
+            sample_model(
+                "wan2.1_t2v_1.3B.safetensors",
+                "diffusion_model",
+                "wan_video",
+            ),
+            sample_model("umt5_xxl_fp8.safetensors", "text_encoder", "wan_video"),
+            sample_model("wan_2.1_vae.safetensors", "vae", "wan_video"),
+            sample_model("ltxv-2b.safetensors", "checkpoint", "ltx_video"),
+            sample_model("t5xxl_fp16.safetensors", "text_encoder", "flux"),
+        ];
+
+        // Wan: custom motionShift and fps within bounds
+        let wan_req = json!({
+            "workflowId": "t2v_wan21_1_3b", "mode": "t2v", "prompt": "drift",
+            "negativePrompt": "", "checkpoint": "wan2.1_t2v_1.3B.safetensors",
+            "width": 832, "height": 480, "steps": 24, "cfg": 6.0,
+            "sampler": "uni_pc", "scheduler": "simple", "batchSize": 1, "loras": [],
+            "video": { "durationSeconds": 2.0, "fps": 24, "motionShift": 11.5, "format": "mp4" }
+        });
+        let (_, wan_graph) =
+            build_comfy_prompt_graph(&wan_req, None, None, &models, "kirea", 1, true)
+                .expect("wan custom graph");
+        assert_eq!(wan_graph["4"]["inputs"]["shift"], 11.5);
+        assert_eq!(wan_graph["10"]["inputs"]["fps"], 24.0);
+
+        // Wan: clamps out-of-range motionShift and fps
+        let wan_clamp = json!({
+            "workflowId": "t2v_wan21_1_3b", "mode": "t2v", "prompt": "drift",
+            "negativePrompt": "", "checkpoint": "wan2.1_t2v_1.3B.safetensors",
+            "width": 832, "height": 480, "steps": 24, "cfg": 6.0,
+            "sampler": "uni_pc", "scheduler": "simple", "batchSize": 1, "loras": [],
+            "video": { "durationSeconds": 2.0, "fps": 60, "motionShift": 99.0, "format": "mp4" }
+        });
+        let (_, wan_clamped) =
+            build_comfy_prompt_graph(&wan_clamp, None, None, &models, "kirea", 1, true)
+                .expect("wan clamped graph");
+        assert_eq!(wan_clamped["4"]["inputs"]["shift"], 14.0);
+        assert_eq!(wan_clamped["10"]["inputs"]["fps"], 30.0);
+
+        // LTX T2V: custom fps propagates to both LTXVConditioning and CreateVideo
+        let ltx_t2v = json!({
+            "workflowId": "t2v_ltx_2b", "mode": "t2v", "prompt": "clouds",
+            "negativePrompt": "", "checkpoint": "ltxv-2b.safetensors",
+            "width": 768, "height": 512, "steps": 20, "cfg": 3.0,
+            "sampler": "euler", "scheduler": "normal", "batchSize": 1, "loras": [],
+            "video": { "durationSeconds": 2.0, "fps": 12, "format": "mp4" }
+        });
+        let (_, ltx_t2v_graph) =
+            build_comfy_prompt_graph(&ltx_t2v, None, None, &models, "kirea", 2, true)
+                .expect("ltx t2v custom graph");
+        assert_eq!(ltx_t2v_graph["6"]["inputs"]["frame_rate"], 12.0);
+        assert_eq!(ltx_t2v_graph["9"]["inputs"]["fps"], 12.0);
+
+        // LTX I2V: custom conditioningStrength and fps (clamped low end too)
+        let ltx_i2v = json!({
+            "workflowId": "i2v_ltx_2b", "mode": "i2v", "prompt": "animate",
+            "negativePrompt": "", "checkpoint": "ltxv-2b.safetensors",
+            "width": 768, "height": 512, "steps": 20, "cfg": 3.0,
+            "sampler": "euler", "scheduler": "normal", "batchSize": 1, "loras": [],
+            "inputImagePath": "in.png",
+            "video": { "durationSeconds": 2.0, "fps": 4, "conditioningStrength": 0.65, "format": "mp4" }
+        });
+        let (_, ltx_i2v_graph) =
+            build_comfy_prompt_graph(&ltx_i2v, Some("in.png"), None, &models, "kirea", 3, true)
+                .expect("ltx i2v custom graph");
+        assert_eq!(ltx_i2v_graph["7"]["inputs"]["strength"], 0.65);
+        assert_eq!(ltx_i2v_graph["10"]["inputs"]["fps"], 8.0);
     }
 }

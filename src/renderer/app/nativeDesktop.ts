@@ -15,6 +15,7 @@ import type {
   GenerationJob,
   GenerationRequest,
   GpuStats,
+  InstalledAdapterResult,
   LoraRecipe,
   LoraRecipeInput,
   ModelArchitecture,
@@ -35,6 +36,7 @@ import type {
   StorySceneCastInput,
   StorySceneInput,
   StoryScenePlan,
+  TrainingCheckpointSummary,
   TrainingPreflightResult,
   ValidationIssue,
 } from "../../shared/types";
@@ -358,6 +360,66 @@ export function installNativeImageStudioBridge(): void {
     // LoRA Training (preserved from retired Character Studio)
     listTrainingDatasets: () =>
       invoke<TrainingDatasetSummary[]>("list_training_datasets"),
+    createTrainingDataset: (input: {
+      name: string;
+      triggerToken: string;
+      architecture?: string;
+      checkpointPath?: string | null;
+      checkpointName?: string | null;
+    }) =>
+      invoke<TrainingDatasetSummary>("create_training_dataset", {
+        name: input.name,
+        triggerToken: input.triggerToken,
+        architecture: input.architecture ?? null,
+        checkpointPath: input.checkpointPath ?? null,
+        checkpointName: input.checkpointName ?? null,
+      }),
+    deleteTrainingDataset: (datasetId: string) =>
+      invoke<boolean>("delete_training_dataset", { datasetId }),
+    addTrainingDatasetImages: (input: {
+      datasetId: string;
+      filePaths: string[];
+      defaultCaption?: string;
+      approved?: boolean;
+    }) =>
+      invoke<import("../../shared/types").CharacterReference[]>("add_training_dataset_images", {
+        datasetId: input.datasetId,
+        filePaths: input.filePaths,
+        defaultCaption: input.defaultCaption ?? null,
+        approved: input.approved ?? null,
+      }),
+    updateTrainingDatasetItem: (input: {
+      datasetId: string;
+      itemId: string;
+      caption?: string;
+      category?: string;
+      approvalStatus?: string;
+      includedInTraining?: boolean;
+    }) =>
+      invoke<import("../../shared/types").CharacterReference>("update_training_dataset_item", {
+        datasetId: input.datasetId,
+        itemId: input.itemId,
+        caption: input.caption ?? null,
+        category: input.category ?? null,
+        approvalStatus: input.approvalStatus ?? null,
+        includedInTraining: input.includedInTraining ?? null,
+      }),
+    bulkUpdateTrainingCaptions: (input: {
+      datasetId: string;
+      mode: "prefix_trigger" | "append_tag" | "replace" | "set_all" | "clean";
+      text: string;
+      replaceWith?: string;
+      onlyIncluded?: boolean;
+    }) =>
+      invoke<number>("bulk_update_training_captions", {
+        datasetId: input.datasetId,
+        mode: input.mode,
+        text: input.text,
+        replaceWith: input.replaceWith ?? null,
+        onlyIncluded: input.onlyIncluded ?? null,
+      }),
+    removeTrainingDatasetItem: (datasetId: string, itemId: string) =>
+      invoke<boolean>("remove_training_dataset_item", { datasetId, itemId }),
     listTrainingJobs: (characterId?: string) =>
       invoke<CharacterTrainingJob[]>("list_training_jobs", {
         characterId: characterId ?? null,
@@ -377,6 +439,26 @@ export function installNativeImageStudioBridge(): void {
       invoke<CharacterTrainingJob>("start_character_training", { characterId, config }),
     cancelCharacterTraining: (jobId: string) =>
       invoke<boolean>("cancel_character_training", { jobId }),
+    listTrainingCheckpoints: (characterId?: string) =>
+      invoke<TrainingCheckpointSummary[]>("list_training_checkpoints", {
+        characterId: characterId ?? null,
+      }),
+    deleteTrainingCheckpoint: (checkpointPath: string) =>
+      invoke<boolean>("delete_training_checkpoint", { checkpointPath }),
+    installTrainedAdapterToVault: (input: {
+      sourcePath: string;
+      displayName?: string;
+      characterId?: string;
+      triggerToken?: string;
+      baseModelFamily?: string;
+    }) =>
+      invoke<InstalledAdapterResult>("install_trained_adapter_to_vault", {
+        sourcePath: input.sourcePath,
+        displayName: input.displayName ?? null,
+        characterId: input.characterId ?? null,
+        triggerToken: input.triggerToken ?? null,
+        baseModelFamily: input.baseModelFamily ?? null,
+      }),
 
     // Canvas (Stories & Storyboard Canvas with native PNG/PDF export)
     listStories: () => invoke<Story[]>("list_stories"),

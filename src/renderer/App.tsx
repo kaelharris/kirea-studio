@@ -493,12 +493,14 @@ export const App: React.FC = () => {
             <VideoStudioPage
               workflows={workflows}
               models={models}
+              images={images}
               settings={settings}
               runtime={runtime}
               hardware={hardware}
               jobs={jobs}
               initialVideoId={libraryFocus?.videoId}
               onFocusApplied={clearLibraryFocus}
+              onOpenModels={openModelsWithFilter}
               onToast={pushToast}
             />
           )}
@@ -537,7 +539,33 @@ export const App: React.FC = () => {
           )}
 
           {activePage === "training" && (
-            <TrainingPage onToast={pushToast} />
+            <TrainingPage
+              models={models}
+              images={images}
+              hardware={hardware}
+              onModelsChanged={setModels}
+              onUseLoraInCreate={(relativePath, triggerToken) => {
+                setDraft((prev) => {
+                  const exists = prev.loras.some((l) => l.name === relativePath);
+                  const nextLoras = exists
+                    ? prev.loras
+                    : [
+                        ...prev.loras,
+                        { name: relativePath, strengthModel: 0.85, strengthClip: 0.85 },
+                      ];
+                  const nextPrompt =
+                    triggerToken && !prev.prompt.toLowerCase().includes(triggerToken.toLowerCase())
+                      ? prev.prompt.trim()
+                        ? `${triggerToken}, ${prev.prompt}`
+                        : triggerToken
+                      : prev.prompt;
+                  return { ...prev, loras: nextLoras, prompt: nextPrompt };
+                });
+                setActivePage("create");
+                pushToast(`Added trained LoRA (${relativePath}) to Create.`);
+              }}
+              onToast={pushToast}
+            />
           )}
 
           {activePage === "stories" && (

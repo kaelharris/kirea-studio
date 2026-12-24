@@ -294,6 +294,58 @@ Raw JSON: `benchmarks/2026-12-24-m05-m06/tauri-shell.json` (5× shell/Library ru
   - Pass 2 (warm OS page cache after Illustrious): **`COMPLETED` in `23,198 ms`** (`heavy_post_cache_trim`, full stop freed **`+2,867 MiB RAM`**, `+284 MiB VRAM`).
 - **Live DB hygiene:** `generated_images` verified at exact **`717`** rows, `library_smart_collections: []`, `canvas-studio/docs: []`.
 
+## Milestone 07 + 08 — Advanced Creation benchmark & qualification (2026-12-24)
+
+Raw JSON: `benchmarks/2026-12-24-m07-m08/tauri-shell.json` (5× shell/Library runs), `benchmarks/2026-12-24-m07-m08/gpu-workloads.json` (RTX 4070 Ti SUPER Resource Engine run), and `benchmarks/2026-12-24-m07-m08/advanced-creation-qualification.json` (Canvas 2.0 Inpaint/Outpaint, Motion 2.0 UI/readiness diagnostics, and live Training 2.0 LoRA qualification). Release binary: `kirea-studio.exe` (`28.20 MiB`), NSIS installer: `release/Kirea-Studio-Setup-1.1.1-win-x64.exe` (`9.46 MiB`).
+
+### Bundle Split (Vite Production Build)
+
+| Metric | M05+M06 | M07+M08 Advanced Creation | Delta |
+|---|---:|---:|---|
+| Initial JS chunk (`dist/assets/index-*.js`) | 695.80 kB | **697.58 kB** (gzip 193.64 kB) | +1.78 kB (−36.7% vs M01) |
+| `TrainingPage` lazy chunk | — | **39.51 kB** (9.95 kB gzip) | Lazy-loaded |
+| `VideoStudioPage` lazy chunk | — | **30.68 kB** (9.25 kB gzip) | Lazy-loaded |
+
+### Shell & Library vs M05+M06 Baseline
+
+| Metric (median of 5) | M05+M06 | M07+M08 | Delta |
+|---|---:|---:|---|
+| Renderer-ready startup | 435 ms (381–466) | **452 ms** (401–513) | +17 ms (warm-cache jitter) |
+| Idle working set | 425.3 MiB | **434.4 MiB** (429.0–469.5) | +9.1 MiB |
+| Idle private bytes | 264.7 MiB | **235.0 MiB** (229.9–323.4) | **−11.2%** |
+| Idle CPU (16 logical CPUs) | 0.33% | **0.36%** (0.25–0.72%) | Flat |
+| `listLibraryMedia` (uncapped) | 139 ms | **150.8 ms** (shell) / **128.3 ms** (GPU) | Flat |
+| `listLibraryMedia` (`limit: 60`) | 10.5 ms | **10.4 ms** | Flat |
+| Library UI settle (navigate → 60 cards) | 59 ms | **69.8 ms** (68.2–212.4) | Flat (run 2 outlier) |
+| Library UI filter-to-result | 228 ms | **229.9 ms** (227.9–244.3) | Flat |
+| Residual PIDs after close | 0 / 5 | **0 / 5** | Pass |
+
+### Real RTX 4070 Ti SUPER Resource Engine Workloads vs M05+M06
+
+| Phase | M05+M06 | M07+M08 | Delta / Notes |
+|---|---:|---:|---|
+| Lazy ComfyUI start (`adaptive`) | 11,912 ms | **14,600 ms** | `tcp_ready_ms=12033`, `api_ready_ms=12289` |
+| Cold gen (`flanime_v50f`, 12 steps) | 8,603 ms | **9,038 ms** | Flat (`peakVram=8,949 MiB`) |
+| Warm gen (`flanime_v50f`, 12 steps) | 7,286 ms | **4,325 ms** | **−40.6%** (`peakVram=9,058 MiB`) |
+| Eco model switch (`prefect_illustrious_v8`, 12 steps) | 7,673 ms | **8,119 ms** | `eco_model_switch` (`peakVram=9,058 MiB`) |
+| Cancellation (30 steps, step 2) | 4,876 ms | **4,787 ms** | **−1.8%** (`CANCELLED`, `peakVram=9,020 MiB`) |
+| Manual `/free` unload | +6,624 MiB VRAM | **+6,655 MiB VRAM** | `7,270 → 13,925 MiB` free |
+| Full engine stop | +2,491 MiB RAM | **+2,453 MiB RAM** | `5,148 → 7,601 MiB` free, `cleanedUp: { jobs: 4, images: 3 }`, `residual=0` |
+
+### Advanced Creation Live Qualification (`advanced-creation-qualification.json`, `errors: []`)
+
+- **Canvas 2.0 generation checks (RTX 4070 Ti SUPER, `NovaCartoonILV6.safetensors`):**
+  - **Inpaint** (`i2i_illustrious_base` + `maskDataUrl` from `prepareCanvasHandoff`): **`COMPLETED` in `9,975 ms`**, PNG verified on disk.
+  - **Outpaint** (`i2i_illustrious_base` + `outpaintPadding` from `prepareCanvasHandoff`): **`COMPLETED` in `8,924 ms`**, PNG verified on disk.
+- **Motion 2.0 UI & diagnostics:** all 5 UI checks passed (`hasHeading`, `hasPresetButtons`, `hasCameraControls`, `hasStartFrameNote`, `hasStrengthSlider`). `validateJob()` confirmed `t2v_wan21_1_3b` flags missing `umt5_xxl` + `wan_2.1_vae`, `t2v_ltx_2b` recognizes installed `t5xxl_fp16.safetensors`, and `i2v_ltx_2b` enforces required input image. **Live video inference was not executed** because zero Wan 2.1 or LTX-Video base checkpoints are installed locally (`liveInferenceStatus: "blocked_missing_local_video_models"`).
+- **Training 2.0 end-to-end LoRA run (`torch 2.1.2+cu121`, `245.37 GB` free disk):**
+  - Dataset CRUD (`createTrainingDataset`), 4 Library images imported with prompt captions (`addTrainingDatasetImages`), caption edit, bulk `prefix_trigger` (`4` updated) + `clean`, and `preflightCharacterTraining` **`ready: true`**.
+  - **Resource Engine offload verified live:** `reclaimAfterStart: "pre_training_unload"` reclaimed resident ComfyUI VRAM before spawning `sd-scripts`.
+  - **Run 1 (`bf16`, `epochs: 1`, `repeats: 1`, `rank: 8`, `alpha: 8`, `512px`, `saveEveryNEpochs: 1`):** **`COMPLETED` in `96,029 ms`**, `4/4` steps, loss **`0.202`**, valid **`42,867,564`-byte** (`40.88 MiB`) `.safetensors` LoRA artifact.
+  - **Model Hub install (`installTrainedAdapterToVault`):** atomically copied to `models/loras/kirea_trained/m08_verify_temp_lora.safetensors` and rescanned Model Hub (**219** models).
+  - **Run 2 (`resumeFromCheckpoint` → Run 1 checkpoint):** `cancelIssued: true` → **`CANCELLED`**, **`residualPythonAfterCancel: 0`**.
+  - **Hygiene:** temporary Canvas images (`2`), jobs (`2`), training dataset/checkpoints/adapters, and installed test LoRA were all removed (`kirea_trained` gone, `characters: 0`, `character_training_jobs: 0`, `character_adapters: 0`). Note: `generated_images` stands at **`716`**; one unrelated row (`img_604b29c1-35c`) was deleted via `user_delete` at `21:51:52Z` (between qualification and benchmark; `benchmark-runtimes.mjs` has no delete calls) and was safely archived in `logs/deleted-metadata-archive.jsonl`.
+
 
 
 

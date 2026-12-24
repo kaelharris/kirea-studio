@@ -1,24 +1,37 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clapperboard,
   Download,
   Film,
+  FolderOpen,
   Heart,
   ImagePlus,
+  Layers,
   Play,
   RefreshCw,
   Square,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import {
   ASPECT_RATIOS,
   CUSTOM_ASPECT_ID,
   resolveVideoDimensions,
 } from "../../shared/aspect-ratios";
+import {
+  MOTION_CAMERA_PRESETS,
+  MOTION_QUALITY_PRESETS,
+  composeMotionPrompt,
+  evaluateVideoReadiness,
+  type MotionIntensity,
+} from "../../shared/motion-presets";
 import type {
   AppSettings,
+  GeneratedImageRecord,
   GeneratedVideoRecord,
   GenerationJob,
   GenerationRequest,
@@ -42,23 +55,27 @@ import {
   ConfirmDialog,
   EmptyState,
   Input,
+  Modal,
   SectionHeader,
   Select,
   SliderField,
   Textarea,
 } from "../components/ui/Primitives";
 import { getModelDisplayName } from "../../shared/model-utils";
+import type { ModelHubFilterRequest } from "../components/create/create-helpers";
 import { toMediaUrl } from "../utils/format";
 
 interface VideoStudioPageProps {
   workflows: WorkflowTemplate[];
   models: ModelRecord[];
+  images?: GeneratedImageRecord[];
   settings: AppSettings;
   runtime: RuntimeState;
   hardware: GpuStats | null;
   jobs: GenerationJob[];
   initialVideoId?: string;
   onFocusApplied?: () => void;
+  onOpenModels?: (filter?: ModelHubFilterRequest) => void;
   onToast: (message: string, tone?: "info" | "error") => void;
 }
 
@@ -70,11 +87,6 @@ const ACTIVE_STATUSES = new Set([
   "RUNNING",
   "PROCESSING_OUTPUT",
 ]);
-
-function basename(filePath: string): string {
-  const normalized = filePath.replace(/\\/g, "/");
-  return (normalized.split("/").pop() ?? normalized).toLowerCase();
-}
 
 const STATUS_LABEL: Record<string, string> = {
   IDLE: "Preparing",
@@ -88,15 +100,19 @@ const STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
+const PLAYBACK_SPEEDS = [0.5, 1, 1.5, 2];
+
 export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   workflows,
   models,
+  images = [],
   settings,
   runtime,
   hardware,
   jobs,
   initialVideoId,
   onFocusApplied,
+  onOpenModels,
   onToast,
 }) => {
   const videoWorkflows = useMemo(() => workflows.filter((wf) => wf.video), [workflows]);
@@ -127,13 +143,31 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const [randomSeed, setRandomSeed] = useState(true);
   const [steps, setSteps] = useState(30);
   const [cfg, setCfg] = useState(6);
+  const [fpsOverride, setFpsOverride] = useState(16);
+  const [sampler, setSampler] = useState("uni_pc");
+  const [scheduler, setScheduler] = useState("simple");
+  const [availableSamplers, setAvailableSamplers] = useState<string[]>([]);
+  const [availableSchedulers, setAvailableSchedulers] = useState<string[]>([]);
+  const [motionShift, setMotionShift] = useState(8.0);
+  const [conditioningStrength, setConditioningStrength] = useState(1.0);
+  const [cameraPreset, setCameraPreset] = useState("none");
+  const [motionIntensity, setMotionIntensity] = useState<MotionIntensity>("balanced");
   const [inputImagePath, setInputImagePath] = useState<string | null>(null);
+  const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   const [videos, setVideos] = useState<GeneratedVideoRecord[]>([]);
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<GeneratedVideoRecord | null>(null);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [loopPlayback, setLoopPlayback] = useState(true);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const readiness = useMemo(
+    () => (wf ? evaluateVideoReadiness(wf, models) : null),
+    [wf, models]
+  );
 
   const compatibleModels = useMemo(
     () =>
@@ -156,6 +190,11 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     setCustomHeight(wf.defaults.height);
     setSteps(wf.defaults.steps);
     setCfg(wf.defaults.cfg);
+    setFpsOverride(specNow?.fps ?? 16);
+    setSampler(wf.defaults.sampler);
+    setScheduler(wf.defaults.scheduler);
+    setMotionShift(8.0);
+    setConditioningStrength(1.0);
     setIssues([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wf?.id]);
@@ -167,6 +206,24 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wf?.id, models]);
+
+  useEffect(() => {
+    if (runtime.status !== "connected") return;
+    let cancelled = false;
+    void window.kirea
+      .getSamplersAndSchedulers()
+      .then((res) => {
+        if (cancelled) return;
+        setAvailableSamplers(res.samplers ?? []);
+        setAvailableSchedulers(res.schedulers ?? []);
+      })
+      .catch(() => {
+        // Leave fallback defaults when runtime does not report lists
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runtime.status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,9 +245,14 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       cancelled = true;
       unsubscribe();
     };
-    // The library focus is applied once when the studio opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, selectedVideoId]);
 
   const resolved = spec ? resolveVideoFrameCount(durationSeconds, spec) : null;
 
@@ -208,6 +270,11 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
 
   const durationOptions = useMemo(() => (spec ? videoDurationOptions(spec) : []), [spec]);
 
+  const qualityPresets = useMemo(
+    () => (spec ? MOTION_QUALITY_PRESETS[spec.family] : []),
+    [spec]
+  );
+
   const aspectOptions = useMemo(() => {
     if (!spec) return [];
     const curated = spec.presets.map((preset) => ({
@@ -223,20 +290,6 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     }));
     return [...curated, ...extra, { id: CUSTOM_ASPECT_ID, label: "Custom", curated: false }];
   }, [spec]);
-
-  const companionStatus = useMemo(
-    () =>
-      (spec?.companionModels ?? []).map((requirement) => ({
-        requirement,
-        installed: models.some(
-          (model) =>
-            model.installed &&
-            model.category === requirement.category &&
-            basename(model.relativePath) === requirement.fileName.toLowerCase()
-        ),
-      })),
-    [spec, models]
-  );
 
   const vramMB = hardware?.vramTotalMB ?? 0;
   const vramTooLow = Boolean(spec && vramMB > 0 && vramMB < spec.minVramMB);
@@ -266,7 +319,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     videos.find((video) => video.id === selectedVideoId) ?? videos[0] ?? null;
 
   const nativeModelMissing = compatibleModels.length === 0;
-  const missingCompanions = companionStatus.filter((c) => !c.installed);
+  const missingCompanions = readiness?.missingCompanions ?? [];
 
   const canSubmit =
     Boolean(wf) &&
@@ -277,12 +330,37 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     !vramTooLow &&
     !submitting;
 
+  const applyQualityPreset = (presetId: string): void => {
+    const preset = qualityPresets.find((p) => p.id === presetId);
+    if (!preset) return;
+    setDurationSeconds(preset.durationSeconds);
+    setSteps(preset.steps);
+    setCfg(preset.cfg);
+    if (preset.fps !== undefined) setFpsOverride(preset.fps);
+    if (preset.motionShift !== undefined) setMotionShift(preset.motionShift);
+    if (preset.conditioningStrength !== undefined) {
+      setConditioningStrength(preset.conditioningStrength);
+    }
+    onToast(`Applied "${preset.label}" motion preset.`);
+  };
+
+  const applyCameraHint = (): void => {
+    if (cameraPreset === "none") return;
+    const next = composeMotionPrompt(prompt, cameraPreset, motionIntensity);
+    setPrompt(next);
+    onToast("Added camera direction to prompt.");
+  };
+
   const buildRequest = useCallback((): GenerationRequest | null => {
     if (!wf || !spec || !dimensions || !resolved) return null;
+    const composedPrompt =
+      cameraPreset === "none"
+        ? prompt
+        : composeMotionPrompt(prompt, cameraPreset, motionIntensity);
     return {
       workflowId: wf.id,
       mode: wf.mode,
-      prompt,
+      prompt: composedPrompt,
       negativePrompt,
       checkpoint,
       vae: null,
@@ -292,8 +370,8 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       height: dimensions.height,
       steps,
       cfg,
-      sampler: wf.defaults.sampler,
-      scheduler: wf.defaults.scheduler,
+      sampler,
+      scheduler,
       seed,
       randomSeed,
       batchCount: 1,
@@ -302,10 +380,13 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       inputImagePath: mode === "i2v" ? inputImagePath : null,
       denoise: 1,
       video: {
-        fps: spec.fps,
+        fps: fpsOverride,
         frameCount: resolved.frameCount,
         durationSeconds: resolved.durationSeconds,
         format,
+        motionShift: spec.family === "wan21_t2v" ? motionShift : undefined,
+        conditioningStrength: mode === "i2v" ? conditioningStrength : undefined,
+        cameraPreset: cameraPreset === "none" ? undefined : cameraPreset,
       },
     };
   }, [
@@ -313,18 +394,25 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     spec,
     dimensions,
     resolved,
+    cameraPreset,
+    motionIntensity,
     prompt,
     negativePrompt,
     checkpoint,
     aspect,
     steps,
     cfg,
+    sampler,
+    scheduler,
     seed,
     randomSeed,
     settings.defaultOutputFormat,
     mode,
     inputImagePath,
+    fpsOverride,
     format,
+    motionShift,
+    conditioningStrength,
   ]);
 
   const handleGenerate = async (): Promise<void> => {
@@ -339,7 +427,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
         return;
       }
       await window.kirea.submitJob(request);
-      onToast("Video job queued.");
+      onToast("Video job queued via Resource Engine.");
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Could not submit video job.", "error");
     } finally {
@@ -375,11 +463,25 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     if (saved) onToast(`Exported to ${saved}`);
   };
 
+  const stepFrame = (delta: -1 | 1): void => {
+    const el = videoRef.current;
+    if (!el || !selectedVideo) return;
+    el.pause();
+    const stepSeconds = 1 / Math.max(1, selectedVideo.fps || 24);
+    el.currentTime = Math.max(
+      0,
+      Math.min(el.duration || Infinity, el.currentTime + delta * stepSeconds)
+    );
+  };
+
   const activePercent = displayJob
     ? displayJob.progressMax > 0
       ? Math.min(100, (displayJob.progressStep / displayJob.progressMax) * 100)
       : 0
     : 0;
+
+  const samplerChoices = availableSamplers.length > 0 ? availableSamplers : [sampler, "euler", "uni_pc", "dpmpp_2m"];
+  const schedulerChoices = availableSchedulers.length > 0 ? availableSchedulers : [scheduler, "normal", "simple", "karras"];
 
   return (
     <div className="space-y-4">
@@ -387,9 +489,12 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
         sticky
         compact
         title="Motion"
-        subtitle="Local text-to-video and image-to-video on validated aspect ratio and frame grids."
+        subtitle="Model-aware text-to-video and image-to-video with camera controls, presets, and Resource Engine scheduling."
         actions={
           <div className="flex items-center gap-2">
+            <Badge tone="neutral">
+              {settings.resourceProfile} profile
+            </Badge>
             <Badge tone={runtime.status === "connected" ? "success" : "neutral"}>
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
@@ -405,31 +510,51 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
         }
       />
 
-      <div className="inline-flex rounded-lg border border-border bg-surface p-0.5" role="tablist">
-        {(
-          [
-            { id: "t2v" as const, label: "Text to Video" },
-            { id: "i2v" as const, label: "Image to Video" },
-          ]
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={mode === tab.id}
-            onClick={() => setMode(tab.id)}
-            className={`h-7 px-3.5 rounded-md text-xs font-semibold transition-colors ${
-              mode === tab.id
-                ? "bg-sand text-sand-fg"
-                : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-lg border border-border bg-surface p-0.5" role="tablist">
+          {(
+            [
+              { id: "t2v" as const, label: "Text to Video" },
+              { id: "i2v" as const, label: "Image to Video" },
+            ]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === tab.id}
+              onClick={() => setMode(tab.id)}
+              className={`h-7 px-3.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                mode === tab.id
+                  ? "bg-sand text-sand-fg"
+                  : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {qualityPresets.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="label-mono text-label mr-1">Preset</span>
+            {qualityPresets.map((preset) => (
+              <Button
+                key={preset.id}
+                size="sm"
+                variant="secondary"
+                onClick={() => applyQualityPreset(preset.id)}
+                title={preset.description}
+              >
+                <Wand2 className="w-3 h-3" />
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,430px)_minmax(0,1fr)] gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,440px)_minmax(0,1fr)] gap-5 items-start">
         {/* CONTROL COLUMN */}
         <div className="space-y-4">
           <Card className="p-4 space-y-4">
@@ -469,23 +594,43 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                   ))}
                 </Select>
               ) : (
-                <div className="rounded-lg border border-warning/30 bg-warning-soft p-3 space-y-1">
+                <div className="rounded-lg border border-warning/30 bg-warning-soft p-3 space-y-2">
                   <div className="flex items-center gap-1.5 text-small font-semibold text-warning">
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    No compatible video model found
+                    No compatible video model installed
                   </div>
                   <p className="text-small text-fg-muted leading-relaxed">
                     {spec?.family === "wan21_t2v"
-                      ? "Place the Wan 2.1 1.3B T2V diffusion model (e.g. wan2.1_t2v_1.3B_fp16.safetensors) in ComfyUI/models/diffusion_models, then rescan Models."
-                      : "Place an LTX-Video 2B checkpoint (e.g. ltx-video-2b-v0.9.5.safetensors) in ComfyUI/models/checkpoints, then rescan Models."}
+                      ? "Install a Wan 2.1 1.3B diffusion model (e.g. wan2.1_t2v_1.3B_fp16.safetensors) in models/diffusion_models, then rescan Model Hub."
+                      : "Install an LTX-Video 2B checkpoint (e.g. ltx-video-2b-v0.9.5.safetensors) in models/checkpoints, then rescan Model Hub."}
                   </p>
+                  {onOpenModels && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        onOpenModels({
+                          category:
+                            spec?.family === "wan21_t2v"
+                              ? "diffusion_model"
+                              : "checkpoint",
+                        })
+                      }
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      Open Model Hub
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
 
             {mode === "i2v" && (
-              <div className="space-y-2">
-                <div className="label-mono text-label">Source image</div>
+              <div className="space-y-2 border-t border-border pt-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-mono text-label">Start frame conditioning</div>
+                  <Badge tone="neutral">Single frame</Badge>
+                </div>
                 {inputImagePath ? (
                   <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-2">
                     <img
@@ -498,26 +643,53 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                         {inputImagePath.split(/[\\/]/).pop()}
                       </div>
                       <div className="text-[11px] text-fg-subtle">
-                        Resized to the output frame with Lanczos
+                        Anchored via LTXVImgToVideo (Lanczos resized)
                       </div>
                     </div>
-                    <Button size="sm" variant="secondary" onClick={() => void handlePickImage()}>
-                      Replace
-                    </Button>
+                    <div className="flex flex-col gap-1">
+                      <Button size="sm" variant="secondary" onClick={() => void handlePickImage()}>
+                        Disk
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setLibraryPickerOpen(true)}>
+                        Library
+                      </Button>
+                    </div>
                   </div>
                 ) : (
-                  <Button variant="secondary" size="md" onClick={() => void handlePickImage()}>
-                    <ImagePlus className="w-3.5 h-3.5" />
-                    Choose image
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" size="sm" onClick={() => void handlePickImage()}>
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      Choose from disk
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={images.length === 0}
+                      onClick={() => setLibraryPickerOpen(true)}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      Pick from Library
+                    </Button>
+                  </div>
                 )}
+                <SliderField
+                  label="Start-frame strength"
+                  value={conditioningStrength}
+                  min={0.1}
+                  max={1.0}
+                  step={0.05}
+                  onChange={setConditioningStrength}
+                />
+                <p className="text-[11px] text-fg-subtle leading-relaxed">
+                  LTX-Video I2V anchors a single start frame. End-frame or multi-keyframe interpolation is not supported by this workflow yet.
+                </p>
               </div>
             )}
 
             <div className="space-y-2">
               <div className="label-mono text-label">Prompt</div>
               <Textarea
-                rows={5}
+                rows={4}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder="Describe subject, motion, camera movement and lighting…"
@@ -529,6 +701,67 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                 placeholder="Negative prompt"
                 className="text-[11px]"
               />
+            </div>
+
+            <div className="space-y-2 border-t border-border pt-3">
+              <div className="flex items-center justify-between">
+                <div className="label-mono text-label">Camera & motion</div>
+                {spec?.family === "wan21_t2v" && (
+                  <span className="font-mono text-[10px] text-fg-subtle">
+                    SD3 shift {motionShift.toFixed(1)}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                <Select
+                  value={cameraPreset}
+                  onChange={(e) => setCameraPreset(e.target.value)}
+                  aria-label="Camera preset"
+                >
+                  {MOTION_CAMERA_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </Select>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={cameraPreset === "none"}
+                  onClick={applyCameraHint}
+                  title="Append camera phrasing into prompt"
+                >
+                  Apply
+                </Button>
+              </div>
+              {cameraPreset !== "none" && (
+                <div className="flex items-center gap-1.5">
+                  {(["subtle", "balanced", "strong"] as MotionIntensity[]).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setMotionIntensity(lvl)}
+                      className={`h-6 px-2.5 rounded text-[11px] font-medium capitalize border transition-colors cursor-pointer ${
+                        motionIntensity === lvl
+                          ? "bg-accent text-accent-fg border-accent"
+                          : "border-border bg-surface-subtle text-fg-muted hover:text-fg"
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {spec?.family === "wan21_t2v" && (
+                <SliderField
+                  label="Motion shift"
+                  value={motionShift}
+                  min={1}
+                  max={14}
+                  step={0.5}
+                  onChange={setMotionShift}
+                />
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
@@ -550,11 +783,18 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <div className="label-mono text-label">Frame rate</div>
-                <div className="h-8 flex items-center gap-2 px-2.5 rounded-md border border-border bg-surface-subtle">
-                  <span className="font-mono text-tech text-fg">{spec?.fps ?? 0} fps</span>
-                  <span className="text-[10px] text-fg-subtle">fixed</span>
-                </div>
+                <div className="label-mono text-label">Frame rate (fps)</div>
+                <Input
+                  type="number"
+                  min={8}
+                  max={30}
+                  step={1}
+                  value={fpsOverride}
+                  onChange={(e) =>
+                    setFpsOverride(Math.max(8, Math.min(30, Number(e.target.value) || spec?.fps || 16)))
+                  }
+                  aria-label="Video frame rate"
+                />
               </div>
               <div className="space-y-1.5">
                 <div className="label-mono text-label">Container</div>
@@ -637,7 +877,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                   <div className="font-mono text-tech text-fg">
                     {dimensions.width}×{dimensions.height} ·{" "}
                     {formatDurationSeconds(resolved?.durationSeconds ?? 0)} ·{" "}
-                    {resolved?.frameCount ?? 0} frames
+                    {resolved?.frameCount ?? 0} frames · {fpsOverride} fps
                   </div>
                   {dimensions.notes.map((note) => (
                     <p key={note} className="text-[11px] text-fg-subtle leading-relaxed">
@@ -646,8 +886,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                   ))}
                   {resolved?.snapped && !dimensions.notes.length && (
                     <p className="text-[11px] text-fg-subtle leading-relaxed">
-                      Duration snapped to the {spec?.frameStep}-frame stride required by this
-                      model.
+                      Duration snapped to the {spec?.frameStep}-frame stride required by this model.
                     </p>
                   )}
                 </div>
@@ -656,7 +895,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
 
             <details className="border-t border-border pt-3">
               <summary className="label-mono text-label cursor-pointer select-none">
-                Advanced sampling
+                Advanced sampling & manual overrides
               </summary>
               <div className="mt-3 space-y-3">
                 <SliderField
@@ -675,10 +914,36 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                   step={0.5}
                   onChange={setCfg}
                 />
-                <p className="text-[11px] text-fg-subtle">
-                  Sampler {wf?.defaults.sampler ?? "—"} · Scheduler{" "}
-                  {wf?.defaults.scheduler ?? "—"} (fixed by the workflow)
-                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-mono uppercase text-fg-subtle">Sampler</div>
+                    <Select
+                      value={sampler}
+                      onChange={(e) => setSampler(e.target.value)}
+                      aria-label="Video sampler"
+                    >
+                      {[...new Set(samplerChoices)].map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-mono uppercase text-fg-subtle">Scheduler</div>
+                    <Select
+                      value={scheduler}
+                      onChange={(e) => setScheduler(e.target.value)}
+                      aria-label="Video scheduler"
+                    >
+                      {[...new Set(schedulerChoices)].map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
               </div>
             </details>
           </Card>
@@ -702,12 +967,14 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                     : "Ready"}
               </Badge>
             </div>
-
+            {readiness && (
+              <p className="text-small text-fg-muted leading-relaxed">{readiness.summary}</p>
+            )}
             <div className="space-y-2">
               {(spec?.companionModels ?? []).map((requirement) => {
-                const installed = companionStatus.find(
-                  (c) => c.requirement.fileName === requirement.fileName
-                )?.installed;
+                const installed = readiness?.presentCompanions.some(
+                  (c) => c.fileName === requirement.fileName
+                );
                 return (
                   <div key={requirement.fileName} className="flex items-start gap-2">
                     {installed ? (
@@ -731,7 +998,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
 
             {spec && (
               <div className="border-t border-border pt-2 text-[11px] text-fg-muted leading-relaxed">
-                VRAM: minimum {Math.round(spec.minVramMB / 1024)} GB, recommended{" "}
+                VRAM: min {Math.round(spec.minVramMB / 1024)} GB, recommended{" "}
                 {Math.round(spec.recommendedVramMB / 1024)} GB
                 {vramMB > 0
                   ? ` (detected ${Math.round(vramMB / 1024)} GB)`
@@ -817,9 +1084,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                     />
                   </div>
                   <div className="flex items-center justify-between font-mono text-[11px] text-fg-subtle">
-                    <span>
-                      {displayJob.currentNode ?? "Waiting for ComfyUI…"}
-                    </span>
+                    <span>{displayJob.currentNode ?? "Waiting for ComfyUI…"}</span>
                     <span className="tabular-nums">
                       {displayJob.progressStep}/{displayJob.progressMax}
                     </span>
@@ -839,13 +1104,63 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
               <div className="space-y-3 p-4">
                 <div className="rounded-lg bg-black overflow-hidden flex items-center justify-center">
                   <video
+                    ref={videoRef}
                     key={selectedVideo.id}
                     src={toMediaUrl(selectedVideo.filePath)}
                     controls
-                    loop
+                    loop={loopPlayback}
                     playsInline
                     className="w-full max-h-[60vh] object-contain"
                   />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => stepFrame(-1)}
+                      title="Step back 1 frame"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      1f
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => stepFrame(1)}
+                      title="Step forward 1 frame"
+                    >
+                      1f
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setLoopPlayback((v) => !v)}
+                      className={`h-7 px-2 rounded text-[11px] font-mono border cursor-pointer ${
+                        loopPlayback
+                          ? "border-accent text-accent bg-accent-soft"
+                          : "border-border text-fg-muted"
+                      }`}
+                    >
+                      Loop
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {PLAYBACK_SPEEDS.map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => setPlaybackRate(spd)}
+                        className={`h-6 px-2 rounded text-[10px] font-mono border cursor-pointer ${
+                          playbackRate === spd
+                            ? "bg-sand text-sand-fg border-sand"
+                            : "border-border text-fg-muted hover:text-fg"
+                        }`}
+                      >
+                        {spd}×
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -899,7 +1214,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                 <EmptyState
                   icon={<Film />}
                   title="No generated videos yet"
-                  description="Video renders appear here with their exact frame, seed and duration metadata. Nothing is cropped to a fixed preview container."
+                  description="Video renders appear here with exact frame, seed, and duration metadata, plus frame-step and speed controls."
                 />
               </div>
             )}
@@ -919,13 +1234,16 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                     key={video.id}
                     type="button"
                     onClick={() => setSelectedVideoId(video.id)}
-                    className={`group relative text-left rounded-lg overflow-hidden border transition-colors ${
+                    className={`group relative text-left rounded-lg overflow-hidden border transition-colors cursor-pointer ${
                       selectedVideo?.id === video.id
                         ? "border-accent"
                         : "border-border hover:border-border-strong"
                     }`}
                   >
-                    <div className="bg-black flex items-center justify-center" style={{ aspectRatio: `${video.width}/${video.height}` }}>
+                    <div
+                      className="bg-black flex items-center justify-center"
+                      style={{ aspectRatio: `${video.width}/${video.height}` }}
+                    >
                       <video
                         src={`${toMediaUrl(video.filePath)}#t=0.1`}
                         preload="metadata"
@@ -958,6 +1276,44 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           </div>
         </div>
       </div>
+
+      <Modal
+        open={libraryPickerOpen}
+        onClose={() => setLibraryPickerOpen(false)}
+        title="Choose start frame from Library"
+        maxWidthClass="max-w-3xl"
+      >
+        {images.length === 0 ? (
+          <p className="text-small text-fg-muted py-6 text-center">
+            No images found in your Library yet.
+          </p>
+        ) : (
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 max-h-[60vh] overflow-y-auto pr-1">
+            {images.slice(0, 60).map((img) => (
+              <button
+                key={img.id}
+                type="button"
+                onClick={() => {
+                  setInputImagePath(img.filePath);
+                  setLibraryPickerOpen(false);
+                  onToast("Loaded start frame from Library.");
+                }}
+                className="group relative rounded-lg overflow-hidden border border-border hover:border-accent bg-surface-subtle aspect-square cursor-pointer"
+              >
+                <img
+                  src={toMediaUrl(img.filePath)}
+                  alt={img.prompt || img.fileName}
+                  className="w-full h-full object-cover"
+                  loading="lazy"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-black/60 px-1.5 py-1 text-[10px] text-white truncate opacity-0 group-hover:opacity-100 transition-opacity">
+                  {img.width}×{img.height}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </Modal>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

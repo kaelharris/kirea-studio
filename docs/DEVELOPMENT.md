@@ -60,7 +60,7 @@ npm install
 ```
 src-tauri/
   src/
-    lib.rs               Tauri app setup, 133 allowlisted commands, MediaAccessCache, kirea-media Range streaming
+    lib.rs               Tauri app setup, 156 allowlisted commands, MediaAccessCache, kirea-media Range streaming
     resource_engine.rs   Eco/Adaptive/Performance/Custom profiles, GPU lease scheduler, cache-trim vs full /free reclaim, OOM recovery
     hardware_stats.rs    Cached single-call nvidia-smi + Win32 CPU/RAM/process-tree telemetry
     native_runtime.rs    60 s path cache, --disable-manager-ui, Performance-only --fast, 2-phase TCP+HTTP startup probing + async node count warm
@@ -73,8 +73,8 @@ src-tauri/
     download_manager.rs  Verified resumable downloader + bundled bin/7za.exe extraction
     story_store.rs       Stories, scenes, cast, and canvas persistence
     story_planner.rs     Scene-to-generation request planner
-    training_store.rs    Read-only legacy dataset access + training job/adapter persistence
-    training_manager.rs  sd-scripts adapter runner with UTF-8 env enforcement
+    training_store.rs    Dataset/caption CRUD (preserved characters tables) + training job/adapter persistence
+    training_manager.rs  sd-scripts adapter runner (UTF-8, repeats, resume --network_weights, checkpoints, Model Hub install)
     update_service.rs    GitHub Releases latest.yml updater with OnceLock regexes
     time_util.rs         Shared UTC timestamp helper
     ordered_map.rs       Insertion-order JSON map for workflow export parity
@@ -82,8 +82,8 @@ src-tauri/
   capabilities/          default.json command permissions (must match lib.rs + build.rs)
 src/
   renderer/              React 19 + Tailwind 4 UI (Create, Canvas, Motion, Model Hub, Library, Training, System)
-    app/nativeDesktop.ts Full window.kirea Tauri bridge (141 methods)
-  shared/                Types, API contract, model-intelligence.ts, workflow/model metadata, layout math
+    app/nativeDesktop.ts Full window.kirea Tauri bridge (156 ACL commands)
+  shared/                Types, API contract, model-intelligence.ts, motion-presets.ts, training-presets.ts, workflow/model metadata, layout math
 external/
   bin/7za.exe            Bundled archive extractor for managed ComfyUI installs
   training/              sd_scripts_adapter.py (UTF-8 enforced)
@@ -115,11 +115,12 @@ Whenever adding or removing a Tauri command, keep all three registration sites i
 2. `src-tauri/build.rs` (`AppManifest::commands(&[...])`)
 3. `src-tauri/capabilities/default.json` (`allow-<kebab-case>`)
 
+- **Advanced Creation qualification (M07+M08):** `node scripts/verify-advanced-creation.mjs docs/migration/benchmarks/2026-12-24-m07-m08/advanced-creation-qualification.json` (Canvas 2.0 `i2i_illustrious_base` Inpaint + Outpaint live jobs on ComfyUI, Motion 2.0 UI & `validateJob()` diagnostics disclosing missing local Wan/LTX base checkpoints, and live Training 2.0 LoRA run on RTX 4070 Ti SUPER with `pre_training_unload`, vault install, resume, cancel, zero residual Python, and full cleanup).
 - **Creative Workspace qualification (M05+M06):** `node scripts/verify-creative-workspace.mjs docs/migration/benchmarks/2026-12-24-m05-m06/creative-workspace-qualification.json` (Canvas 2.0 layered doc save + mask extraction + PNG/PDF exports + Create handoff + full restart persistence, Library 2.0 Smart Collections CRUD + 4 orphaned `2026-12-24` Anima jobs + version lineage + tombstone archive, and live Krea 2 Turbo RTX 4070 Ti SUPER generation after Illustrious model switch).
 - **Intelligent Creation multi-arch qualification (M03+M04):** `node scripts/verify-intelligent-creation.mjs docs/migration/benchmarks/2026-12-24-m03-m04/multi-arch-qualification.json` (Create 2.0 + Model Hub 2.0 UI, live `validateJob()` compatibility matrix, download stack health, real generations across Illustrious+LoRA, Anima, Krea 2, and MOSS-Image, full cleanup & `residual=0`).
-- **Resource Engine benchmark (RTX 4070 Ti SUPER):** `node scripts/benchmark-resource-engine.mjs docs/migration/benchmarks/2026-12-24-m05-m06/gpu-workloads.json` (lazy start with `tcp_ready_ms`/`api_ready_ms`, cold/warm gen with Adaptive cache-trim verification, Eco switch, cancel, `/free` unload, full stop reclaim, zero DB residue).
-- **Shell & Library benchmark:** `node scripts/benchmark-runtimes.mjs tauri 5 docs/migration/benchmarks/2026-12-24-m05-m06/tauri-shell.json`.
-- **Current automated test suite:** **`24`** Vitest files (**`262`** tests), **`178`** Rust unit tests (`3` ignored differential dumps), and **`147/147/147`** triple-registered Tauri commands.
+- **Resource Engine benchmark (RTX 4070 Ti SUPER):** `node scripts/benchmark-resource-engine.mjs docs/migration/benchmarks/2026-12-24-m07-m08/gpu-workloads.json` (lazy start with `tcp_ready_ms`/`api_ready_ms`, cold/warm gen with Adaptive cache-trim verification, Eco switch, cancel, `/free` unload, full stop reclaim, zero DB residue).
+- **Shell & Library benchmark:** `node scripts/benchmark-runtimes.mjs tauri 5 docs/migration/benchmarks/2026-12-24-m07-m08/tauri-shell.json`.
+- **Current automated test suite:** **`26`** Vitest files (**`269`** tests), **`181`** Rust unit tests (`3` ignored differential dumps), and **`156/156/156`** triple-registered Tauri commands.
 - **UI design system:** see [UI System Design — KIREA Atelier](UI_SYSTEM_DESIGN.md) for tokens, workspace standards, lazy hydration, and code-splitting rules.
 
 ## Packaging & Release Pipeline

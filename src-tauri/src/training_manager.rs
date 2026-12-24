@@ -1053,7 +1053,7 @@ fn validate_config_shape(config: &Value, partial: bool) -> Result<(), String> {
     let object = config
         .as_object()
         .ok_or_else(|| "Invalid training config: expected an object.".to_string())?;
-    const ALLOWED: [&str; 16] = [
+    const ALLOWED: [&str; 18] = [
         "baseModelFamily",
         "baseCheckpointPath",
         "triggerToken",
@@ -1070,6 +1070,8 @@ fn validate_config_shape(config: &Value, partial: bool) -> Result<(), String> {
         "precision",
         "outputDirectory",
         "saveEveryNEpochs",
+        "repeats",
+        "resumeFromCheckpoint",
     ];
     for key in object.keys() {
         if !ALLOWED.contains(&key.as_str()) {
@@ -1157,7 +1159,18 @@ fn validate_config_shape(config: &Value, partial: bool) -> Result<(), String> {
             );
         }
     }
-    int_field("saveEveryNEpochs", 1, 1000, true)?;
+    int_field("saveEveryNEpochs", 0, 1000, true)?;
+    int_field("repeats", 1, 50, true)?;
+    if let Some(resume) = object.get("resumeFromCheckpoint") {
+        let ok =
+            matches!(resume, Value::String(v) if !v.trim().is_empty() && v.chars().count() <= 1024);
+        if !ok {
+            return fail(
+                "Invalid training config: resumeFromCheckpoint must be a non-empty path up to 1024 characters."
+                    .into(),
+            );
+        }
+    }
     Ok(())
 }
 
@@ -1476,6 +1489,10 @@ fn register_completed_adapter(ctx: &JobContext, output_path: &Path) {
             "adapterId": adapter_id,
         }),
     );
+    ctx.emit(
+        "resource-updated",
+        json!({ "reason": "training_completed", "jobId": ctx.job_id }),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1700,9 +1717,34 @@ async fn start_flow(
 
     let dataset_items = build_dataset_items(&character, true);
     let epochs = num_or(&normalized_config["epochs"], 10.0) as i64;
+    let repeats = num_or(&normalized_config["repeats"], 4.0).clamp(1.0, 50.0) as i64;
     let batch_size = num_or(&normalized_config["batchSize"], 1.0) as i64;
-    let progress_max =
-        epochs * (dataset_items.len() as f64 / batch_size.max(1) as f64).ceil() as i64;
+    let progress_max = epochs
+        * ((dataset_items.len() * repeats as usize) as f64 / batch_size.max(1) as f64).ceil()
+            as i64;
+
+    let resume_checkpoint_path = trimmed_str(&normalized_config, "resumeFromCheckpoint")
+        .map(|raw| {
+            let candidate = normalize_lexical(&resolve_lexical(&cwd(), raw));
+            let loras_root = approved_root.join("loras");
+            if !is_inside_any_root(&candidate, std::slice::from_ref(&loras_root)) {
+                return Err(
+                    "Resume checkpoint must reside inside the managed models/loras directory."
+                        .to_string(),
+                );
+            }
+            let ext = candidate
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if ext != "safetensors" {
+                return Err("Resume checkpoint must be a .safetensors file.".to_string());
+            }
+            validate_safetensors_file(&candidate)?;
+            Ok(candidate.to_string_lossy().into_owned())
+        })
+        .transpose()?;
 
     let job = json!({
         "id": job_id,
@@ -1787,7 +1829,7 @@ async fn start_flow(
     let python_exe = raw_str(&preflight, "pythonPath")
         .unwrap_or("python")
         .to_string();
-    let args: Vec<String> = vec![
+    let mut args: Vec<String> = vec![
         script_path.to_string_lossy().into_owned(),
         "--dataset_dir".into(),
         temp_dataset_dir.to_string_lossy().into_owned(),
@@ -1824,11 +1866,17 @@ async fn start_flow(
         },
         "--save_every_n_epochs".into(),
         format_js_number(num_or(&normalized_config["saveEveryNEpochs"], 0.0)),
+        "--repeats".into(),
+        repeats.to_string(),
         "--precision".into(),
         raw_str(&normalized_config, "precision")
             .unwrap_or("fp16")
             .to_string(),
     ];
+    if let Some(ref resume_path) = resume_checkpoint_path {
+        args.push("--network_weights".into());
+        args.push(resume_path.clone());
+    }
 
     let mut job_running = manager
         .with_slot(|slot| slot.job.clone())
@@ -1891,6 +1939,7 @@ async fn start_flow(
 
 #[tauri::command]
 pub(crate) fn cancel_character_training(
+    app: AppHandle,
     manager: State<'_, Arc<TrainingManager>>,
     job_id: String,
 ) -> Result<bool, String> {
@@ -1908,8 +1957,251 @@ pub(crate) fn cancel_character_training(
     if !manager.mark_cancelled(&job_id) {
         return Ok(false);
     }
-    terminate_process(manager, job_id, Some(pid));
+    terminate_process(manager, job_id.clone(), Some(pid));
+    let _ = app.emit(
+        "resource-updated",
+        json!({ "reason": "training_cancelled", "jobId": job_id }),
+    );
     Ok(true)
+}
+
+fn parse_epoch_from_filename(file_name: &str) -> Option<i64> {
+    let re = Regex::new(r"-(\d{4,6})\.safetensors$").ok()?;
+    let caps = re.captures(file_name)?;
+    caps.get(1)?.as_str().parse::<i64>().ok()
+}
+
+fn is_safe_checkpoint_delete_target(
+    target: &Path,
+    characters_root: &Path,
+) -> Result<PathBuf, String> {
+    let canonical_root = std::fs::canonicalize(characters_root)
+        .map_err(|_| "Training checkpoints root does not exist.".to_string())?;
+    let meta = std::fs::symlink_metadata(target)
+        .map_err(|_| "Training checkpoint file not found.".to_string())?;
+    if crate::path_safety::is_reparse_point(&meta) || !meta.is_file() {
+        return Err("Training checkpoint path is not a regular file.".into());
+    }
+    let ext = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if ext != "safetensors" {
+        return Err("Only .safetensors checkpoints may be deleted.".into());
+    }
+    let canonical_target = std::fs::canonicalize(target)
+        .map_err(|_| "Could not resolve training checkpoint path.".to_string())?;
+    if !is_inside_any_root(&canonical_target, std::slice::from_ref(&canonical_root)) {
+        return Err("Checkpoint path is outside the managed training directory.".into());
+    }
+    Ok(canonical_target)
+}
+
+fn collect_checkpoints_in_dir(dir: &Path, dataset_slug: &str, out: &mut Vec<Value>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if crate::path_safety::is_reparse_point(&meta) {
+            continue;
+        }
+        if meta.is_dir() {
+            let slug = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(dataset_slug);
+            collect_checkpoints_in_dir(&path, slug, out);
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if ext != "safetensors" {
+            continue;
+        }
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let epoch_number = parse_epoch_from_filename(&file_name);
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let clean_path = crate::path_safety::strip_windows_verbatim_prefix(path);
+        out.push(json!({
+            "path": clean_path.to_string_lossy().into_owned(),
+            "fileName": file_name,
+            "datasetSlug": dataset_slug,
+            "sizeBytes": meta.len(),
+            "modifiedMs": modified_ms,
+            "isEpochCheckpoint": epoch_number.is_some(),
+            "epochNumber": epoch_number,
+        }));
+    }
+}
+
+#[tauri::command]
+pub(crate) fn list_training_checkpoints(
+    character_id: Option<String>,
+) -> Result<Vec<Value>, String> {
+    let approved_root = managed_models_dir()?;
+    let characters_root = approved_root.join("loras").join("characters");
+    if !characters_root.is_dir() {
+        return Ok(Vec::new());
+    }
+    let filter_slug = character_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|id| {
+            let conn = open_vault_db().ok()?;
+            let ch = get_character_from_db(&conn, id).ok()??;
+            Some(sanitize_output_name(
+                ch["name"].as_str().unwrap_or_default(),
+            ))
+        });
+    let mut items = Vec::new();
+    if let Some(slug) = filter_slug {
+        let dir = characters_root.join(&slug);
+        if dir.is_dir() {
+            collect_checkpoints_in_dir(&dir, &slug, &mut items);
+        }
+    } else {
+        collect_checkpoints_in_dir(&characters_root, "default", &mut items);
+    }
+    items.sort_by(|a, b| {
+        b["modifiedMs"]
+            .as_i64()
+            .unwrap_or(0)
+            .cmp(&a["modifiedMs"].as_i64().unwrap_or(0))
+    });
+    Ok(items)
+}
+
+#[tauri::command]
+pub(crate) fn delete_training_checkpoint(checkpoint_path: String) -> Result<bool, String> {
+    let approved_root = managed_models_dir()?;
+    let characters_root = approved_root.join("loras").join("characters");
+    let target = PathBuf::from(checkpoint_path.trim());
+    let canonical = is_safe_checkpoint_delete_target(&target, &characters_root)?;
+    std::fs::remove_file(&canonical)
+        .map_err(|e| format!("Could not delete training checkpoint: {e}"))?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub(crate) async fn install_trained_adapter_to_vault(
+    app: AppHandle,
+    source_path: String,
+    display_name: Option<String>,
+    _character_id: Option<String>,
+    trigger_token: Option<String>,
+    base_model_family: Option<String>,
+) -> Result<Value, String> {
+    let approved_root = managed_models_dir()?;
+    let loras_root = approved_root.join("loras");
+    let source = PathBuf::from(source_path.trim());
+    let canonical_source =
+        std::fs::canonicalize(&source).map_err(|_| "Source LoRA file not found.".to_string())?;
+    let canonical_loras = std::fs::canonicalize(&loras_root)
+        .map_err(|_| "Managed LoRAs directory does not exist.".to_string())?;
+    if !is_inside_any_root(&canonical_source, std::slice::from_ref(&canonical_loras)) {
+        return Err("Source LoRA must reside inside the managed models/loras directory.".into());
+    }
+    let ext = canonical_source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if ext != "safetensors" {
+        return Err("Only .safetensors LoRA adapters can be installed.".into());
+    }
+    validate_safetensors_file(&canonical_source)?;
+
+    let settings = crate::native_runtime::settings_for_app(&app)?;
+    let models_root =
+        crate::download_manager::resolve_civitai_models_root(&settings, &approved_root);
+    let dest_dir = models_root.join("loras").join("kirea_trained");
+    std::fs::create_dir_all(&dest_dir)
+        .map_err(|e| format!("Could not create Model Hub LoRA directory: {e}"))?;
+
+    let raw_stem = display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            canonical_source
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("trained_lora")
+        });
+    let safe_stem = sanitize_output_name(raw_stem);
+    let file_name = format!("{safe_stem}.safetensors");
+    let dest_path = dest_dir.join(&file_name);
+    let tmp_path = dest_dir.join(format!("{file_name}.tmp"));
+
+    std::fs::copy(&canonical_source, &tmp_path)
+        .map_err(|e| format!("Could not copy LoRA into Model Hub: {e}"))?;
+    if let Err(err) = validate_safetensors_file(&tmp_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    if dest_path.exists() {
+        let _ = std::fs::remove_file(&dest_path);
+    }
+    std::fs::rename(&tmp_path, &dest_path)
+        .map_err(|e| format!("Could not finalize installed LoRA file: {e}"))?;
+
+    let models = crate::model_vault::scan_models_for_app(&app).await?;
+    let clean_dest = crate::path_safety::strip_windows_verbatim_prefix(dest_path);
+    let dest_str = clean_dest.to_string_lossy().into_owned();
+    let matched_model = models
+        .iter()
+        .find(|m| m.file_path.eq_ignore_ascii_case(&dest_str))
+        .cloned();
+    let relative_path = matched_model
+        .as_ref()
+        .map(|m| m.relative_path.clone())
+        .unwrap_or_else(|| format!("kirea_trained\\{file_name}"));
+
+    if let (Some(ref model), Some(trigger)) = (&matched_model, trigger_token.as_deref()) {
+        let clean_trigger = trigger.trim();
+        if !clean_trigger.is_empty() {
+            let mut patch = serde_json::Map::new();
+            patch.insert("triggerWords".into(), json!([clean_trigger]));
+            if let Some(base) = base_model_family
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                patch.insert("baseModel".into(), json!(base));
+            }
+            let _ =
+                crate::model_vault::update_model_metadata(model.id.clone(), Value::Object(patch));
+        }
+    }
+
+    Ok(json!({
+        "installedPath": dest_str,
+        "relativePath": relative_path,
+        "fileName": file_name,
+        "modelCount": models.len(),
+        "model": matched_model,
+    }))
 }
 
 /// Mirror of TrainingManager.dispose(): fail the job, terminate the process,
@@ -2135,6 +2427,54 @@ mod tests {
         let mut huge_rank = valid.clone();
         huge_rank["rank"] = json!(257);
         assert!(validate_config_shape(&huge_rank, false).is_err());
+
+        // M08: saveEveryNEpochs = 0 is allowed, repeats 1..=50, resumeFromCheckpoint allowed
+        let mut m08 = valid.clone();
+        m08["saveEveryNEpochs"] = json!(0);
+        m08["repeats"] = json!(4);
+        m08["resumeFromCheckpoint"] =
+            json!("C:\\models\\loras\\characters\\x\\x-000001.safetensors");
+        assert!(validate_config_shape(&m08, false).is_ok());
+
+        m08["repeats"] = json!(0);
+        assert!(validate_config_shape(&m08, false).is_err());
+        m08["repeats"] = json!(51);
+        assert!(validate_config_shape(&m08, false).is_err());
+        m08["repeats"] = json!(4);
+        m08["resumeFromCheckpoint"] = json!("   ");
+        assert!(validate_config_shape(&m08, false).is_err());
+    }
+
+    #[test]
+    fn checkpoint_epoch_parser_and_delete_confinement() {
+        assert_eq!(
+            parse_epoch_from_filename("mira_il_lora-000002.safetensors"),
+            Some(2)
+        );
+        assert_eq!(
+            parse_epoch_from_filename("mira_il_lora-00010.safetensors"),
+            Some(10)
+        );
+        assert_eq!(parse_epoch_from_filename("mira_il_lora.safetensors"), None);
+
+        let dir = std::env::temp_dir().join(format!("kirea_ckpt_safe_{}", hex_lite()));
+        let chars_root = dir.join("loras").join("characters");
+        let ds_dir = chars_root.join("mira");
+        let outside_dir = dir.join("outside");
+        std::fs::create_dir_all(&ds_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+
+        let good = ds_dir.join("mira-000001.safetensors");
+        let bad_ext = ds_dir.join("notes.txt");
+        let outside = outside_dir.join("other.safetensors");
+        std::fs::write(&good, b"x").unwrap();
+        std::fs::write(&bad_ext, b"x").unwrap();
+        std::fs::write(&outside, b"x").unwrap();
+
+        assert!(is_safe_checkpoint_delete_target(&good, &chars_root).is_ok());
+        assert!(is_safe_checkpoint_delete_target(&bad_ext, &chars_root).is_err());
+        assert!(is_safe_checkpoint_delete_target(&outside, &chars_root).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

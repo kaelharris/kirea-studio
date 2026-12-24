@@ -31,6 +31,7 @@ import type {
   GenerationJob,
   GenerationRequest,
   GpuStats,
+  InstalledAdapterResult,
   LoraRecipe,
   LoraRecipeInput,
   ModelArchitecture,
@@ -55,6 +56,7 @@ import type {
   StorySceneCastInput,
   StorySceneInput,
   StoryScenePlan,
+  TrainingCheckpointSummary,
   TrainingPreflightResult,
   ValidationIssue,
   WorkflowTemplate,
@@ -115,11 +117,18 @@ export interface LibraryFilters {
 export interface TrainingDatasetSummary {
   id: string;
   name: string;
+  description?: string;
+  triggerToken?: string;
   triggerWords: string[];
   architecture: ModelArchitecture;
+  checkpointPath?: string | null;
   checkpointName: string | null;
   referenceCount: number;
+  approvedCount?: number;
+  includedCount?: number;
   references: CharacterReference[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface KireaDesktopApi {
@@ -176,6 +185,36 @@ export interface KireaDesktopApi {
 
   // LoRA Training (preserved from retired Character Studio)
   listTrainingDatasets(): Promise<TrainingDatasetSummary[]>;
+  createTrainingDataset(input: {
+    name: string;
+    triggerToken: string;
+    architecture?: string;
+    checkpointPath?: string | null;
+    checkpointName?: string | null;
+  }): Promise<TrainingDatasetSummary>;
+  deleteTrainingDataset(datasetId: string): Promise<boolean>;
+  addTrainingDatasetImages(input: {
+    datasetId: string;
+    filePaths: string[];
+    defaultCaption?: string;
+    approved?: boolean;
+  }): Promise<CharacterReference[]>;
+  updateTrainingDatasetItem(input: {
+    datasetId: string;
+    itemId: string;
+    caption?: string;
+    category?: string;
+    approvalStatus?: string;
+    includedInTraining?: boolean;
+  }): Promise<CharacterReference>;
+  bulkUpdateTrainingCaptions(input: {
+    datasetId: string;
+    mode: "prefix_trigger" | "append_tag" | "replace" | "set_all" | "clean";
+    text: string;
+    replaceWith?: string;
+    onlyIncluded?: boolean;
+  }): Promise<number>;
+  removeTrainingDatasetItem(datasetId: string, itemId: string): Promise<boolean>;
   listTrainingJobs(characterId?: string): Promise<CharacterTrainingJob[]>;
   listTrainingAdapters(characterId?: string): Promise<CharacterAdapter[]>;
   deleteTrainingAdapter(characterId: string, adapterId: string): Promise<boolean>;
@@ -188,6 +227,15 @@ export interface KireaDesktopApi {
     config: CharacterTrainingConfig
   ): Promise<CharacterTrainingJob>;
   cancelCharacterTraining(jobId: string): Promise<boolean>;
+  listTrainingCheckpoints(characterId?: string): Promise<TrainingCheckpointSummary[]>;
+  deleteTrainingCheckpoint(checkpointPath: string): Promise<boolean>;
+  installTrainedAdapterToVault(input: {
+    sourcePath: string;
+    displayName?: string;
+    characterId?: string;
+    triggerToken?: string;
+    baseModelFamily?: string;
+  }): Promise<InstalledAdapterResult>;
 
   // Stories
   listStories(): Promise<Story[]>;

@@ -34,6 +34,7 @@ def parse_args():
     parser.add_argument("--gradient_checkpointing", choices=["true", "false"], default="true", help="Enable gradient checkpointing")
     parser.add_argument("--save_every_n_epochs", type=int, default=0, help="Checkpoint frequency")
     parser.add_argument("--repeats", type=int, default=4, help="Number of repeats per image in subset")
+    parser.add_argument("--network_weights", default=None, help="Optional LoRA safetensors checkpoint path to resume/continue training")
     parser.add_argument("--network_train_unet_only", action="store_true", default=True, help="Train only UNet LoRA")
     return parser.parse_args()
 
@@ -128,6 +129,8 @@ def build_command(args, train_script: str, dataset_toml: str):
         cmd.append("--network_train_unet_only")
     if args.save_every_n_epochs > 0:
         cmd.append(f"--save_every_n_epochs={args.save_every_n_epochs}")
+    if args.network_weights:
+        cmd.append(f"--network_weights={os.path.abspath(args.network_weights)}")
     return cmd
 
 
@@ -174,6 +177,14 @@ def main():
         sys.stderr.write(f"[ERROR] {err_msg}\n")
         emit_json({"type": "failed", "error": err_msg})
         sys.exit(1)
+
+    if args.network_weights:
+        args.network_weights = os.path.abspath(args.network_weights)
+        if not os.path.isfile(args.network_weights) or not args.network_weights.lower().endswith(".safetensors"):
+            err_msg = f"Resume checkpoint not found or invalid: {args.network_weights}"
+            sys.stderr.write(f"[ERROR] {err_msg}\n")
+            emit_json({"type": "failed", "error": err_msg})
+            sys.exit(1)
 
     os.makedirs(args.output_dir, exist_ok=True)
 

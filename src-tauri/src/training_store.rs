@@ -842,22 +842,561 @@ pub(crate) fn list_training_datasets() -> Result<Vec<Value>, String> {
     Ok(rows
         .into_iter()
         .map(|row| {
+            let empty = Vec::new();
             let refs = row
                 .get("references")
                 .and_then(Value::as_array)
-                .map(Vec::len)
-                .unwrap_or(0);
+                .unwrap_or(&empty);
+            let approved_count = refs
+                .iter()
+                .filter(|r| {
+                    r["approvalStatus"].as_str() == Some("approved")
+                        && r["includedInTraining"].as_bool() != Some(false)
+                })
+                .count();
+            let included_count = refs
+                .iter()
+                .filter(|r| r["includedInTraining"].as_bool() != Some(false))
+                .count();
+            let trigger_token = row
+                .get("dna")
+                .and_then(|d| d.get("triggerToken"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| {
+                    row["triggerWords"]
+                        .as_array()
+                        .and_then(|a| a.first())
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .unwrap_or_default();
             json!({
                 "id": row["id"],
                 "name": row["name"],
+                "description": row["description"],
+                "triggerToken": trigger_token,
                 "triggerWords": row["triggerWords"],
                 "architecture": row["architecture"],
+                "checkpointPath": row["checkpointPath"],
                 "checkpointName": row["checkpointName"],
-                "referenceCount": refs,
+                "referenceCount": refs.len(),
+                "approvedCount": approved_count,
+                "includedCount": included_count,
                 "references": row["references"],
+                "createdAt": row["createdAt"],
+                "updatedAt": row["updatedAt"],
             })
         })
         .collect())
+}
+
+fn clean_caption_tags_rust(caption: &str) -> String {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for part in caption.split(',') {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let key = trimmed.to_ascii_lowercase();
+        if seen.insert(key) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out.join(", ")
+}
+
+fn create_dataset_in_db(
+    connection: &Connection,
+    name: &str,
+    trigger_token: &str,
+    architecture: Option<&str>,
+    checkpoint_path: Option<&str>,
+    checkpoint_name: Option<&str>,
+) -> Result<Value, String> {
+    let trimmed_name = name.trim();
+    if trimmed_name.is_empty() || trimmed_name.chars().count() > 120 {
+        return Err("Dataset name must be between 1 and 120 characters.".into());
+    }
+    let clean_trigger = trigger_token.trim();
+    let trigger = if clean_trigger.is_empty() {
+        format!(
+            "kirea_{}",
+            trimmed_name
+                .to_ascii_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect::<String>()
+        )
+    } else {
+        clean_trigger.chars().take(120).collect::<String>()
+    };
+    let arch = match architecture.map(str::trim).unwrap_or("illustrious") {
+        "sdxl" | "illustrious" | "pony" => architecture.unwrap_or("illustrious").trim(),
+        _ => "illustrious",
+    };
+    let ckpt_path = checkpoint_path
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let ckpt_name = checkpoint_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            ckpt_path.as_ref().and_then(|p| {
+                Path::new(p)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(str::to_string)
+            })
+        });
+    let id = format!("ds_{}", &hex_id()[..12]);
+    let now = chrono_now();
+    let triggers_json =
+        serde_json::to_string(&vec![trigger.clone()]).unwrap_or_else(|_| "[]".into());
+    connection
+        .execute(
+            "INSERT INTO characters (
+                id, name, description, appearance, clothing, prompt_prefix, negative_prompt,
+                trigger_words_json, trigger_token, architecture, checkpoint_path, checkpoint_name,
+                reference_mode, reference_weight, reference_start, reference_end,
+                tags_json, favorite, usage_count, created_at, updated_at, dna_locked
+            ) VALUES (
+                ?1, ?2, '', '', '', ?3, '',
+                ?4, ?5, ?6, ?7, ?8,
+                'none', 0.75, 0.0, 1.0,
+                '[\"training-dataset\"]', 0, 0, ?9, ?9, 0
+            )",
+            params![
+                id,
+                trimmed_name,
+                trigger,
+                triggers_json,
+                trigger,
+                arch,
+                ckpt_path,
+                ckpt_name,
+                now
+            ],
+        )
+        .map_err(|e| format!("Could not create training dataset: {e}"))?;
+    get_character_from_db(connection, &id)?
+        .ok_or_else(|| "Created training dataset could not be loaded.".into())
+}
+
+fn delete_dataset_in_db(connection: &Connection, dataset_id: &str) -> Result<bool, String> {
+    let changed = connection
+        .execute("DELETE FROM characters WHERE id = ?1", params![dataset_id])
+        .map_err(|e| format!("Could not delete training dataset: {e}"))?;
+    Ok(changed > 0)
+}
+
+fn list_dataset_references(
+    connection: &Connection,
+    dataset_id: &str,
+) -> Result<Vec<Value>, String> {
+    let mut stmt = connection
+        .prepare("SELECT * FROM character_references WHERE character_id = ?1 ORDER BY position ASC, created_at ASC")
+        .map_err(|e| format!("Could not query dataset items: {e}"))?;
+    let rows = stmt
+        .query_map(params![dataset_id], map_reference_row)
+        .map_err(|e| format!("Could not query dataset items: {e}"))?;
+    let mut items = Vec::new();
+    for row in rows {
+        items.push(row.map_err(|e| format!("Could not map dataset item: {e}"))?);
+    }
+    Ok(items)
+}
+
+fn lookup_library_prompt(connection: &Connection, file_path: &str) -> Option<String> {
+    connection
+        .query_row(
+            "SELECT prompt FROM generated_images WHERE LOWER(file_path) = LOWER(?1) LIMIT 1",
+            params![file_path],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn add_dataset_images_in_db(
+    connection: &Connection,
+    dataset_id: &str,
+    file_paths: &[PathBuf],
+    default_caption: Option<&str>,
+    approved: bool,
+) -> Result<Vec<Value>, String> {
+    let exists: Option<String> = connection
+        .query_row(
+            "SELECT id FROM characters WHERE id = ?1",
+            params![dataset_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Could not verify training dataset: {e}"))?;
+    if exists.is_none() {
+        return Err(format!("Training dataset {dataset_id} not found."));
+    }
+    let existing_paths: HashSet<String> = {
+        let mut stmt = connection
+            .prepare("SELECT file_path FROM character_references WHERE character_id = ?1")
+            .map_err(|e| format!("Could not inspect existing dataset images: {e}"))?;
+        let rows = stmt
+            .query_map(params![dataset_id], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("Could not inspect existing dataset images: {e}"))?;
+        let mut set = HashSet::new();
+        for p in rows.flatten() {
+            set.insert(p.to_ascii_lowercase());
+        }
+        set
+    };
+    let mut next_pos: i64 = connection
+        .query_row(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM character_references WHERE character_id = ?1",
+            params![dataset_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    let now = chrono_now();
+    let approval_str = if approved { "approved" } else { "pending" };
+    let fallback_cap = default_caption.unwrap_or("").trim();
+
+    for path in file_paths {
+        let clean_path = strip_windows_verbatim_prefix(path.clone());
+        let path_str = clean_path.to_string_lossy().into_owned();
+        if existing_paths.contains(&path_str.to_ascii_lowercase()) {
+            continue;
+        }
+        let dims = image::image_dimensions(&clean_path).ok();
+        let (width, height, aspect) = match dims {
+            Some((w, h)) if w > 0 && h > 0 => {
+                (Some(w as i64), Some(h as i64), Some(format!("{w}x{h}")))
+            }
+            _ => (None, None, None),
+        };
+        let caption = if !fallback_cap.is_empty() {
+            fallback_cap.to_string()
+        } else {
+            lookup_library_prompt(connection, &path_str).unwrap_or_default()
+        };
+        let item_id = format!("ref_{}", &hex_id()[..12]);
+        connection
+            .execute(
+                "INSERT INTO character_references (
+                    id, character_id, role, file_path, source_path, caption,
+                    weight, position, created_at, category, approval_status,
+                    included_in_training, width, height, aspect_ratio, suggested_tags_json
+                ) VALUES (?1, ?2, 'secondary', ?3, ?3, ?4, 1.0, ?5, ?6, 'other', ?7, 1, ?8, ?9, ?10, '[]')",
+                params![
+                    item_id,
+                    dataset_id,
+                    path_str,
+                    caption,
+                    next_pos,
+                    now,
+                    approval_str,
+                    width,
+                    height,
+                    aspect,
+                ],
+            )
+            .map_err(|e| format!("Could not add image to training dataset: {e}"))?;
+        next_pos += 1;
+    }
+    let _ = connection.execute(
+        "UPDATE characters SET updated_at = ?1 WHERE id = ?2",
+        params![now, dataset_id],
+    );
+    list_dataset_references(connection, dataset_id)
+}
+
+fn update_dataset_item_in_db(
+    connection: &Connection,
+    dataset_id: &str,
+    item_id: &str,
+    caption: Option<&str>,
+    category: Option<&str>,
+    approval_status: Option<&str>,
+    included_in_training: Option<bool>,
+) -> Result<Value, String> {
+    let mut current = connection
+        .query_row(
+            "SELECT caption, category, approval_status, included_in_training FROM character_references WHERE id = ?1 AND character_id = ?2",
+            params![item_id, dataset_id],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    row.get::<_, Option<String>>(1)?.unwrap_or_else(|| "other".into()),
+                    row.get::<_, Option<String>>(2)?.unwrap_or_else(|| "pending".into()),
+                    row.get::<_, Option<i64>>(3)?.unwrap_or(1),
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| format!("Could not read dataset item: {e}"))?
+        .ok_or_else(|| "Dataset item not found.".to_string())?;
+
+    if let Some(c) = caption {
+        current.0 = c.trim().chars().take(4000).collect();
+    }
+    if let Some(cat) = category {
+        let trimmed = cat.trim();
+        if !trimmed.is_empty() {
+            current.1 = trimmed.chars().take(64).collect();
+        }
+    }
+    if let Some(status) = approval_status {
+        if matches!(status, "pending" | "approved" | "rejected") {
+            current.2 = status.to_string();
+        }
+    }
+    if let Some(included) = included_in_training {
+        current.3 = if included { 1 } else { 0 };
+    }
+    connection
+        .execute(
+            "UPDATE character_references
+             SET caption = ?1, category = ?2, approval_status = ?3, included_in_training = ?4
+             WHERE id = ?5 AND character_id = ?6",
+            params![current.0, current.1, current.2, current.3, item_id, dataset_id],
+        )
+        .map_err(|e| format!("Could not update dataset item: {e}"))?;
+    let _ = connection.execute(
+        "UPDATE characters SET updated_at = ?1 WHERE id = ?2",
+        params![chrono_now(), dataset_id],
+    );
+    connection
+        .query_row(
+            "SELECT * FROM character_references WHERE id = ?1 AND character_id = ?2",
+            params![item_id, dataset_id],
+            map_reference_row,
+        )
+        .map_err(|e| format!("Could not reload dataset item: {e}"))
+}
+
+fn bulk_update_captions_in_db(
+    connection: &Connection,
+    dataset_id: &str,
+    mode: &str,
+    text: &str,
+    replace_with: Option<&str>,
+    only_included: bool,
+) -> Result<i64, String> {
+    let sql = if only_included {
+        "SELECT id, caption FROM character_references WHERE character_id = ?1 AND included_in_training != 0"
+    } else {
+        "SELECT id, caption FROM character_references WHERE character_id = ?1"
+    };
+    let rows: Vec<(String, String)> = {
+        let mut stmt = connection
+            .prepare(sql)
+            .map_err(|e| format!("Could not load dataset captions: {e}"))?;
+        let mapped = stmt
+            .query_map(params![dataset_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                ))
+            })
+            .map_err(|e| format!("Could not load dataset captions: {e}"))?;
+        let mut out = Vec::new();
+        for item in mapped {
+            out.push(item.map_err(|e| format!("Could not read caption row: {e}"))?);
+        }
+        out
+    };
+    let needle = text.trim();
+    let replacement = replace_with.unwrap_or("").trim();
+    let mut updated = 0_i64;
+    for (id, current) in rows {
+        let next = match mode {
+            "prefix_trigger" => {
+                if needle.is_empty() {
+                    continue;
+                }
+                let already = current
+                    .split(',')
+                    .any(|p| p.trim().eq_ignore_ascii_case(needle));
+                if already {
+                    clean_caption_tags_rust(&current)
+                } else if current.trim().is_empty() {
+                    needle.to_string()
+                } else {
+                    clean_caption_tags_rust(&format!("{needle}, {current}"))
+                }
+            }
+            "append_tag" => {
+                if needle.is_empty() {
+                    continue;
+                }
+                if current.trim().is_empty() {
+                    needle.to_string()
+                } else {
+                    clean_caption_tags_rust(&format!("{current}, {needle}"))
+                }
+            }
+            "replace" => {
+                if needle.is_empty() {
+                    continue;
+                }
+                clean_caption_tags_rust(&current.replace(needle, replacement))
+            }
+            "set_all" => clean_caption_tags_rust(needle),
+            "clean" => clean_caption_tags_rust(&current),
+            _ => return Err(format!("Unsupported bulk caption mode: {mode}")),
+        };
+        if next != current {
+            connection
+                .execute(
+                    "UPDATE character_references SET caption = ?1 WHERE id = ?2 AND character_id = ?3",
+                    params![next, id, dataset_id],
+                )
+                .map_err(|e| format!("Could not update caption: {e}"))?;
+            updated += 1;
+        }
+    }
+    if updated > 0 {
+        let _ = connection.execute(
+            "UPDATE characters SET updated_at = ?1 WHERE id = ?2",
+            params![chrono_now(), dataset_id],
+        );
+    }
+    Ok(updated)
+}
+
+fn remove_dataset_item_in_db(
+    connection: &Connection,
+    dataset_id: &str,
+    item_id: &str,
+) -> Result<bool, String> {
+    let changed = connection
+        .execute(
+            "DELETE FROM character_references WHERE id = ?1 AND character_id = ?2",
+            params![item_id, dataset_id],
+        )
+        .map_err(|e| format!("Could not remove dataset item: {e}"))?;
+    Ok(changed > 0)
+}
+
+#[tauri::command]
+pub(crate) fn create_training_dataset(
+    name: String,
+    trigger_token: String,
+    architecture: Option<String>,
+    checkpoint_path: Option<String>,
+    checkpoint_name: Option<String>,
+) -> Result<Value, String> {
+    let connection = open_vault_db()?;
+    create_dataset_in_db(
+        &connection,
+        &name,
+        &trigger_token,
+        architecture.as_deref(),
+        checkpoint_path.as_deref(),
+        checkpoint_name.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub(crate) fn delete_training_dataset(dataset_id: String) -> Result<bool, String> {
+    let connection = open_vault_db()?;
+    delete_dataset_in_db(&connection, &dataset_id)
+}
+
+#[tauri::command]
+pub(crate) fn add_training_dataset_images(
+    app: tauri::AppHandle,
+    dataset_id: String,
+    file_paths: Vec<String>,
+    default_caption: Option<String>,
+    approved: Option<bool>,
+) -> Result<Vec<Value>, String> {
+    let mut validated = Vec::new();
+    for raw in file_paths.into_iter().take(256) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.encode_utf16().count() > 1024 {
+            continue;
+        }
+        let path = PathBuf::from(trimmed);
+        let canonical = crate::path_safety::canonicalize_existing_path(&path)
+            .map_err(|e| format!("Invalid image path '{trimmed}': {e}"))?;
+        let ext = canonical
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+            return Err(format!("Unsupported dataset image extension: {ext}"));
+        }
+        if !canonical.is_file() {
+            continue;
+        }
+        crate::approve_input_file(&app, &canonical);
+        validated.push(canonical);
+    }
+    let connection = open_vault_db()?;
+    add_dataset_images_in_db(
+        &connection,
+        &dataset_id,
+        &validated,
+        default_caption.as_deref(),
+        approved.unwrap_or(true),
+    )
+}
+
+#[tauri::command]
+pub(crate) fn update_training_dataset_item(
+    dataset_id: String,
+    item_id: String,
+    caption: Option<String>,
+    category: Option<String>,
+    approval_status: Option<String>,
+    included_in_training: Option<bool>,
+) -> Result<Value, String> {
+    let connection = open_vault_db()?;
+    update_dataset_item_in_db(
+        &connection,
+        &dataset_id,
+        &item_id,
+        caption.as_deref(),
+        category.as_deref(),
+        approval_status.as_deref(),
+        included_in_training,
+    )
+}
+
+#[tauri::command]
+pub(crate) fn bulk_update_training_captions(
+    dataset_id: String,
+    mode: String,
+    text: String,
+    replace_with: Option<String>,
+    only_included: Option<bool>,
+) -> Result<i64, String> {
+    let connection = open_vault_db()?;
+    bulk_update_captions_in_db(
+        &connection,
+        &dataset_id,
+        &mode,
+        &text,
+        replace_with.as_deref(),
+        only_included.unwrap_or(true),
+    )
+}
+
+#[tauri::command]
+pub(crate) fn remove_training_dataset_item(
+    dataset_id: String,
+    item_id: String,
+) -> Result<bool, String> {
+    let connection = open_vault_db()?;
+    remove_dataset_item_in_db(&connection, &dataset_id, &item_id)
 }
 
 #[tauri::command]
@@ -902,4 +1441,218 @@ pub(crate) fn delete_training_adapter(
     adapter_id: String,
 ) -> Result<bool, String> {
     delete_character_adapter(character_id, adapter_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mem_db() -> Connection {
+        let conn = Connection::open_in_memory().expect("in-memory db");
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             CREATE TABLE generated_images (file_path TEXT, prompt TEXT);
+             CREATE TABLE characters (
+               id TEXT PRIMARY KEY,
+               name TEXT NOT NULL,
+               description TEXT NOT NULL DEFAULT '',
+               appearance TEXT NOT NULL DEFAULT '',
+               clothing TEXT NOT NULL DEFAULT '',
+               prompt_prefix TEXT NOT NULL DEFAULT '',
+               negative_prompt TEXT NOT NULL DEFAULT '',
+               trigger_words_json TEXT NOT NULL DEFAULT '[]',
+               architecture TEXT NOT NULL DEFAULT 'unknown',
+               checkpoint_path TEXT,
+               checkpoint_name TEXT,
+               lora_recipe_id TEXT,
+               reference_mode TEXT NOT NULL DEFAULT 'none',
+               reference_weight REAL NOT NULL DEFAULT 0.75,
+               reference_start REAL NOT NULL DEFAULT 0.0,
+               reference_end REAL NOT NULL DEFAULT 1.0,
+               tags_json TEXT NOT NULL DEFAULT '[]',
+               favorite INTEGER NOT NULL DEFAULT 0,
+               usage_count INTEGER NOT NULL DEFAULT 0,
+               last_used_at TEXT,
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL,
+               trigger_token TEXT,
+               age_category TEXT,
+               species TEXT,
+               hair_color TEXT,
+               hair_style TEXT,
+               eye_color TEXT,
+               skin_tone TEXT,
+               facial_characteristics TEXT,
+               distinctive_features_json TEXT DEFAULT '[]',
+               body_characteristics TEXT,
+               signature_accessories_json TEXT DEFAULT '[]',
+               canonical_description TEXT,
+               fixed_traits_json TEXT DEFAULT '[]',
+               variable_traits_json TEXT DEFAULT '[]',
+               preferred_style TEXT,
+               negative_constraints TEXT,
+               personality TEXT,
+               speech_style TEXT,
+               background TEXT,
+               history TEXT,
+               relationships_json TEXT DEFAULT '[]',
+               motivations TEXT,
+               likes_json TEXT DEFAULT '[]',
+               dislikes_json TEXT DEFAULT '[]',
+               rules_json TEXT DEFAULT '[]',
+               worldbuilding TEXT,
+               dialogue_examples_json TEXT DEFAULT '[]',
+               dna_locked INTEGER NOT NULL DEFAULT 0,
+               active_adapter_id TEXT,
+               active_outfit_id TEXT,
+               archetype TEXT,
+               gender TEXT
+             );
+             CREATE TABLE character_references (
+               id TEXT PRIMARY KEY,
+               character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+               role TEXT NOT NULL DEFAULT 'secondary',
+               file_path TEXT NOT NULL,
+               source_path TEXT,
+               caption TEXT NOT NULL DEFAULT '',
+               weight REAL NOT NULL DEFAULT 1.0,
+               position INTEGER NOT NULL DEFAULT 0,
+               created_at TEXT NOT NULL,
+               category TEXT NOT NULL DEFAULT 'other',
+               approval_status TEXT NOT NULL DEFAULT 'pending',
+               associated_outfit_id TEXT,
+               included_in_training INTEGER NOT NULL DEFAULT 1,
+               width INTEGER,
+               height INTEGER,
+               aspect_ratio TEXT,
+               suggested_tags_json TEXT DEFAULT '[]',
+               image_hash TEXT
+             );
+             CREATE TABLE character_outfits (
+               id TEXT PRIMARY KEY,
+               character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+               name TEXT NOT NULL,
+               description TEXT NOT NULL DEFAULT '',
+               prompt_tokens_json TEXT NOT NULL DEFAULT '[]',
+               is_default INTEGER NOT NULL DEFAULT 0,
+               preview_image_path TEXT,
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+             );
+             CREATE TABLE character_adapters (
+               id TEXT PRIMARY KEY,
+               character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+               base_model_family TEXT NOT NULL,
+               checkpoint_path TEXT,
+               checkpoint_name TEXT,
+               trigger_token TEXT NOT NULL,
+               file_location TEXT NOT NULL,
+               training_config_json TEXT,
+               dataset_version TEXT,
+               rank INTEGER,
+               alpha INTEGER,
+               recommended_strength REAL,
+               status TEXT,
+               validation_images_json TEXT,
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+             );",
+        )
+        .expect("schema");
+        conn
+    }
+
+    #[test]
+    fn dataset_crud_and_bulk_captions_work_end_to_end() {
+        let conn = mem_db();
+        let ds = create_dataset_in_db(
+            &conn,
+            "Atelier Test",
+            "kirea_test",
+            Some("illustrious"),
+            Some("C:\\models\\Nova.safetensors"),
+            None,
+        )
+        .expect("create dataset");
+        let ds_id = ds["id"].as_str().unwrap().to_string();
+        assert_eq!(ds["dna"]["triggerToken"], "kirea_test");
+        assert_eq!(ds["checkpointName"], "Nova.safetensors");
+
+        // Auto-seed caption from generated_images when adding from Library
+        conn.execute(
+            "INSERT INTO generated_images (file_path, prompt) VALUES (?1, ?2)",
+            params![
+                "C:\\out\\a.png",
+                "1girl, silver hair, silver hair, portrait"
+            ],
+        )
+        .unwrap();
+        let items = add_dataset_images_in_db(
+            &conn,
+            &ds_id,
+            &[
+                PathBuf::from("C:\\out\\a.png"),
+                PathBuf::from("C:\\out\\b.png"),
+            ],
+            None,
+            true,
+        )
+        .expect("add images");
+        assert_eq!(items.len(), 2);
+        assert_eq!(
+            items[0]["caption"],
+            "1girl, silver hair, silver hair, portrait"
+        );
+        assert_eq!(items[0]["approvalStatus"], "approved");
+
+        // Update single item
+        let item_b = items[1]["id"].as_str().unwrap();
+        let updated = update_dataset_item_in_db(
+            &conn,
+            &ds_id,
+            item_b,
+            Some("solo, blue coat"),
+            Some("full_body"),
+            Some("approved"),
+            Some(true),
+        )
+        .expect("update item");
+        assert_eq!(updated["caption"], "solo, blue coat");
+        assert_eq!(updated["category"], "full_body");
+
+        // Bulk prefix trigger + dedup
+        let changed =
+            bulk_update_captions_in_db(&conn, &ds_id, "prefix_trigger", "kirea_test", None, true)
+                .expect("prefix trigger");
+        assert_eq!(changed, 2);
+        let refreshed = list_dataset_references(&conn, &ds_id).unwrap();
+        assert_eq!(
+            refreshed[0]["caption"],
+            "kirea_test, 1girl, silver hair, portrait"
+        );
+        assert_eq!(refreshed[1]["caption"], "kirea_test, solo, blue coat");
+
+        // Bulk replace & append
+        bulk_update_captions_in_db(
+            &conn,
+            &ds_id,
+            "replace",
+            "blue coat",
+            Some("crimson cloak"),
+            true,
+        )
+        .unwrap();
+        bulk_update_captions_in_db(&conn, &ds_id, "append_tag", "masterpiece", None, true).unwrap();
+        let refreshed2 = list_dataset_references(&conn, &ds_id).unwrap();
+        assert_eq!(
+            refreshed2[1]["caption"],
+            "kirea_test, solo, crimson cloak, masterpiece"
+        );
+
+        // Remove item & delete dataset
+        assert!(remove_dataset_item_in_db(&conn, &ds_id, item_b).unwrap());
+        assert_eq!(list_dataset_references(&conn, &ds_id).unwrap().len(), 1);
+        assert!(delete_dataset_in_db(&conn, &ds_id).unwrap());
+        assert!(get_character_from_db(&conn, &ds_id).unwrap().is_none());
+    }
 }
