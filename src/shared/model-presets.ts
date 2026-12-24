@@ -12,6 +12,8 @@ export interface ModelPresetTaskSettings {
   cfg: number;
   /** Used only for img2img tasks. */
   denoise?: number;
+  /** Optional ModelSamplingAuraFlow shift override (undefined uses model native default). */
+  modelShift?: number;
 }
 
 export interface ModelPresetPromptHints {
@@ -52,6 +54,126 @@ const ANIMA_NEGATIVE =
 export const MODEL_PRESETS: ModelPreset[] = [
   // ==================== ANIMA ====================
   {
+    id: "anima_one_obsession_v5_turbo",
+    modelName: "One Obsession Anima V5 Turbo",
+    match: ["one obsession_animav5turbo", "animav5turbo"],
+    family: "anima",
+    variant: "turbo",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 8, sampler: "euler", scheduler: "simple", cfg: 1.0 },
+    img2img: { steps: 10, sampler: "euler", scheduler: "simple", cfg: 1.0, denoise: 0.6 },
+    lockedParameters: ["cfg"],
+    recommendedRanges: {
+      steps: { min: 6, max: 12 },
+      cfg: { min: 1.0, max: 1.5 },
+      denoise: { min: 0.25, max: 0.85 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, score_7, year 2025, newest, highres, absurdres",
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "832×1216, 1024×1024 (1 MP class)",
+      notes:
+        "28-block FP16 Anima 2B Turbo checkpoint: use 8–10 steps, Euler / Simple, and CFG strictly at 1.0. Raising CFG above 1.5–2.0 burns distilled turbo weights.",
+    },
+    description:
+      "One Obsession Anima V5 Turbo (28-block FP16): distilled 8-step Euler / Simple at CFG 1.0.",
+    provenance: {
+      source: "CircleStone Labs Anima-Turbo official distilled recipe + safetensors header audit",
+      sourceRevision: "anima-oneobs-v5turbo-2026",
+      confidence: "official",
+    },
+  },
+  {
+    id: "anima_aesthetic_v11",
+    modelName: "Anima Aesthetic v1.1",
+    match: ["anima-aesthetic-v1.1", "anima-aesthetic"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 30, sampler: "er_sde", scheduler: "simple", cfg: 4.0 },
+    img2img: { steps: 28, sampler: "er_sde", scheduler: "simple", cfg: 4.0, denoise: 0.6 },
+    recommendedRanges: {
+      steps: { min: 25, max: 50 },
+      cfg: { min: 3.0, max: 5.5 },
+      denoise: { min: 0.25, max: 0.85 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, score_7, safe",
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "832×1216, 1024×1024 up to 1536px",
+      notes:
+        "Official CircleStone Labs Aesthetic v1.1 (28-block BF16): er_sde / simple at CFG 4.0 gives crisp lines; euler / simple at CFG 3.5 gives softer cinematic shading. Bit-exact verified against image_anima_base_v1.json.",
+    },
+    description:
+      "Anima Aesthetic v1.1 (28-block BF16): official 30-step ER SDE / Simple, CFG 4.0.",
+    provenance: {
+      source: "CircleStone Labs / Comfy-Org official template (image_anima_base_v1.json)",
+      sourceRevision: "anima-aesthetic-v1.1-2026",
+      confidence: "official",
+      url: "https://civitai.com/models/2458426",
+    },
+  },
+  {
+    id: "anima_kaleido",
+    modelName: "Kaleido (Anima 2.9B)",
+    match: ["kaleido.safetensors", "/kaleido", "kaleido"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 30, sampler: "er_sde", scheduler: "sgm_uniform", cfg: 4.8 },
+    img2img: { steps: 28, sampler: "er_sde", scheduler: "sgm_uniform", cfg: 4.5, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 26, max: 40 },
+      cfg: { min: 4.0, max: 5.2 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, highres, absurdres, newest, score_7, very aesthetic",
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "1024×1024, 896×1152, or 1152×896",
+      notes:
+        "40-block BF16 Anima 2.9B merge (embedded metadata: er_sde + sgm_uniform, 30 steps, CFG 4.5–5.0). Drop CFG to 4.0–4.5 when stacking LoRAs; 28-block LoRAs affect only the base stem without a remap patch.",
+    },
+    description:
+      "Kaleido 2.9B hybrid anime/anthro merge: author-recommended 30-step ER SDE / SGM Uniform, CFG 4.8.",
+    provenance: {
+      source: "Kaleido embedded safetensors metadata + creator notes (Civitai)",
+      sourceRevision: "kaleido-v1-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/3087573",
+    },
+  },
+  {
+    id: "anima_one_obsession_29b_v2",
+    modelName: "One Obsession Anima 2.9B v2",
+    match: ["one obsession_anima29b_v2", "one obsession_anima29b", "anima29b_v2"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 30, sampler: "euler_ancestral", scheduler: "normal", cfg: 4.5 },
+    img2img: { steps: 28, sampler: "euler_ancestral", scheduler: "normal", cfg: 4.5, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 25, max: 35 },
+      cfg: { min: 3.0, max: 5.5 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, aesthetic, depth of field, highres",
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "832×1216, 896×1152, 768×1344, 1024×1536",
+      notes:
+        "40-block BF16 Anima 2.9B merge: creator recommends Euler a, 25–35 steps, CFG 3–6. 28-block LoRAs affect only the base stem without a remap patch.",
+    },
+    description:
+      "One Obsession Anima 2.9B v2 (40-block BF16): 30-step Euler a / Normal, CFG 4.5.",
+    provenance: {
+      source: "One Obsession Anima 2.9B v2 creator notes (Civitai)",
+      sourceRevision: "oneobs-anima29b-v2-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/1318945",
+    },
+  },
+  {
     id: "anima_29v8",
     modelName: "Anima 2.9V8",
     match: ["2.9v8.safetensors", "/2.9v8"],
@@ -61,7 +183,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
     txt2img: { steps: 32, sampler: "euler_ancestral", scheduler: "simple", cfg: 4.5 },
     img2img: { steps: 30, sampler: "euler_ancestral", scheduler: "simple", cfg: 4.5, denoise: 0.55 },
     recommendedRanges: {
-      steps: { min: 24, max: 44 },
+      steps: { min: 28, max: 44 },
       cfg: { min: 3.5, max: 5.5 },
       denoise: { min: 0.25, max: 0.8 },
     },
@@ -69,12 +191,12 @@ export const MODEL_PRESETS: ModelPreset[] = [
       positivePrefix:
         "anime, masterpiece, best quality, ultra detailed, absurdres, sharp focus, intricate details, cinematic dramatic lighting, strong chiaroscuro",
       negativePrompt: ANIMA_NEGATIVE,
-      resolution: "1024×1024 up to 1536px (1 MP class)",
+      resolution: "832×1216, 1024×1024 up to 1536px (1 MP class)",
       notes:
-        "Creator: 30–40 steps, CFG 4–5, Euler a or DPM++ 2M with simple/sgm_uniform. Official Anima default er_sde also works well; optional AuraFlow shift ~3–4.5.",
+        "40-block BF16 Anima-2.9B merge: creator recommends 30–40 steps, CFG 4–5, Euler a or DPM++ 2M with simple/sgm_uniform. Avoid CFG 6.5 or dpmpp_2m_sde/karras (causes severe orange/contrast burn).",
     },
     description:
-      "Anima 2.9B anime merge: 32-step Euler a / Simple, CFG 4.5 with the creator's dramatic-lighting prompt prefix.",
+      "Anima 2.9B anime merge (40-block BF16): 32-step Euler a / Simple, CFG 4.5 with dramatic-lighting prefix.",
     provenance: {
       source: "Anima 2.9V8 creator notes (Civitai) + Anima official settings (ComfyUI Wiki)",
       sourceRevision: "anima-2.9v8-2026",
@@ -89,8 +211,8 @@ export const MODEL_PRESETS: ModelPreset[] = [
     family: "anima",
     variant: "base",
     workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
-    txt2img: { steps: 32, sampler: "euler_ancestral", scheduler: "normal", cfg: 5.0 },
-    img2img: { steps: 30, sampler: "euler_ancestral", scheduler: "normal", cfg: 5.0, denoise: 0.55 },
+    txt2img: { steps: 32, sampler: "euler_ancestral", scheduler: "sgm_uniform", cfg: 4.5 },
+    img2img: { steps: 30, sampler: "euler_ancestral", scheduler: "sgm_uniform", cfg: 4.5, denoise: 0.55 },
     recommendedRanges: {
       steps: { min: 28, max: 40 },
       cfg: { min: 4.0, max: 5.5 },
@@ -101,15 +223,74 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       resolution: "1024-class and up, as VRAM allows",
       notes:
-        "52-block DiT: requires native qwen_3_06b_base text encoder + qwen_image VAE (do not use Qwen3.5-4B or the expanded adapter).",
+        "52-block BF16 DiT: requires native qwen_3_06b_base text encoder + qwen_image_vae (do not use Qwen3.5-4B or expanded adapter). 28-block LoRAs require a 52-block remap patch (start around 0.65 strength).",
     },
     description:
-      "Anima 3.8B DeltaMix V8: 32-step Euler a / Normal, CFG 5.0 per creator recommendation.",
+      "Anima 3.8B DeltaMix V8 (52-block BF16): 32-step Euler a / SGM Uniform, CFG 4.5.",
     provenance: {
       source: "Anima DeltaMix 3.8B V8 creator notes (Civitai)",
       sourceRevision: "anima-deltamix-v8-2026",
       confidence: "kirea-verified",
       url: "https://civitai.com/models/2896329",
+    },
+  },
+  {
+    id: "anima_preview_29b_v1_int8",
+    modelName: "Anima 2.9B Preview v1 (INT8)",
+    match: ["anima-2.9b-preview-v1_int8_convrot", "anima-2.9b-preview"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 28, sampler: "euler", scheduler: "sgm_uniform", cfg: 4.5 },
+    img2img: { steps: 28, sampler: "euler", scheduler: "sgm_uniform", cfg: 4.5, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 28, max: 50 },
+      cfg: { min: 3.5, max: 5.0 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, highres, absurdres, year 2025, newest",
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "832×1216, 1152×1536, 1536×1536",
+      notes:
+        "Early v0.1 40-block INT8 ConvRot preview for low-VRAM GPUs. On 16 GB VRAM prefer full BF16 2.9B merges (2.9V8, Kaleido, One Obsession 2.9B v2). Creator recommends Euler + SGM Uniform, 28–50 steps, CFG 3.5–5.",
+    },
+    description:
+      "Anima 2.9B Preview v1 (INT8 ConvRot): 28-step Euler / SGM Uniform, CFG 4.5.",
+    provenance: {
+      source: "Anima 2.9B Preview v1 creator notes (Civitai)",
+      sourceRevision: "anima-29b-preview-v1-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/2855007",
+    },
+  },
+  {
+    id: "anima_iroka_int8",
+    modelName: "Iroka Anima v1.0 (INT8)",
+    match: ["irokaanima-int8_convrot", "irokaanima"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 25, sampler: "euler_ancestral", scheduler: "simple", cfg: 5.5 },
+    img2img: { steps: 25, sampler: "euler_ancestral", scheduler: "simple", cfg: 5.5, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 20, max: 35 },
+      cfg: { min: 4.0, max: 6.0 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "832×1216, 1024×1024",
+      notes:
+        "40-block INT8 ConvRot variant (for <6 GB GPUs; slight quality reduction vs BF16). Creator notes: 25 steps, CFG 6 (or 12 steps / CFG 1.5 with Turbo LoRA). Non-turbo.",
+    },
+    description:
+      "Iroka Anima v1.0 (INT8 ConvRot): 25-step Euler a / Simple, CFG 5.5.",
+    provenance: {
+      source: "Iroka Anima v1.0 creator notes + embedded workflow (Civitai)",
+      sourceRevision: "iroka-anima-v1-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/3060193",
     },
   },
   {
@@ -132,15 +313,250 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt:
         "worst quality, low quality, early, old, score_1, score_2, score_3, graphic, painting, anime, graphite, abstract, glitch, deformed, mutated, ugly, disfigured, long body, bad anatomy, bad hands, missing fingers, extra fingers, extra digits, fewer digits, cropped, very displeasing, artist name, blurry, jpeg artifacts, lowres, censor",
       resolution: "1024×1024 class",
-      notes: "Creator: Euler a Normal, 20–30 steps, CFG 4–6. Use the 'cartoon, toon' tags to steer the style.",
+      notes:
+        "40-block BF16 cartoon Anima checkpoint: Euler a Normal, 20–30 steps, CFG 4–6. Use 'cartoon, toon' tags to steer style.",
     },
     description:
-      "NovaCartoon AM V3.0 cartoon Anima checkpoint: 25-step Euler a / Normal, CFG 5.0 with score_9 tag prefix.",
+      "NovaCartoon AM V3.0 (40-block BF16): 25-step Euler a / Normal, CFG 5.0 with score_9 tag prefix.",
     provenance: {
       source: "NovaCartoon AM V3.0 creator notes (Civitai)",
       sourceRevision: "novacartoon-amv30-2026",
       confidence: "kirea-verified",
       url: "https://civitai.com/models/2725804",
+    },
+  },
+  {
+    id: "anima_novaanime_amv802b",
+    modelName: "NovaAnime AM V8.0 (2B)",
+    match: ["novaanimeamv802b", "novaanimeam"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 28, sampler: "euler_ancestral", scheduler: "normal", cfg: 5.0 },
+    img2img: { steps: 26, sampler: "euler_ancestral", scheduler: "normal", cfg: 5.0, denoise: 0.7 },
+    recommendedRanges: {
+      steps: { min: 20, max: 30 },
+      cfg: { min: 4.0, max: 6.0 },
+      denoise: { min: 0.65, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix:
+        "masterpiece, best quality, score_9, score_8, score_7, year 2025, newest, highres, absurdres, very aesthetic",
+      negativePrompt:
+        "worst quality, low quality, early, old, score_1, score_2, score_3, cartoon, graphic, painting, crayon, graphite, abstract, glitch, deformed, mutated, ugly, disfigured, long body, bad anatomy, bad hands, missing fingers, extra fingers, extra digits, fewer digits, cropped, very displeasing, artist name, blurry, jpeg artifacts, lowres, censor",
+      resolution: "832×1216, 1024×1024",
+      notes: "28-block BF16 Anima 2B checkpoint: creator recommends Euler a Normal, 20–30 steps, CFG 4–6, img2img denoise 0.65–0.8.",
+    },
+    description:
+      "NovaAnime AM V8.0 (28-block BF16): 28-step Euler a / Normal, CFG 5.0 with creator score tags.",
+    provenance: {
+      source: "NovaAnime AM V8.0 creator notes (Civitai)",
+      sourceRevision: "novaanime-amv802b-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/2604424",
+    },
+  },
+  {
+    id: "anima_blackberry_pie",
+    modelName: "Blackberry Pie (Anima)",
+    match: ["blackberrypieanima", "blackberrypie"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 30, sampler: "er_sde", scheduler: "normal", cfg: 4.5 },
+    img2img: { steps: 28, sampler: "er_sde", scheduler: "normal", cfg: 4.5, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 20, max: 40 },
+      cfg: { min: 4.0, max: 6.0 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, score_9, score_8, score_7, highres, absurdres",
+      negativePrompt:
+        "worst quality, low quality, score_1, score_2, score_3, score_4, blurry, deformed, extra limbs, bad hands, missing fingers, extra fingers, artist name",
+      resolution: "832×1216, 1216×832, 1024×1024",
+      notes: "28-block BF16 Pie series model: creator recommends Euler a or ER SDE, Normal scheduler, 20–40 steps, CFG 4–6.",
+    },
+    description:
+      "Blackberry Pie Anima (28-block BF16): 30-step ER SDE / Normal, CFG 4.5.",
+    provenance: {
+      source: "Pie Models — Blackberry creator notes (Civitai)",
+      sourceRevision: "blackberrypie-anima-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/2757117",
+    },
+  },
+  {
+    id: "anima_atomix_v2",
+    modelName: "Atomix Anima V2",
+    match: ["atomix_anima_v2", "atomix_anima"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 28, sampler: "er_sde", scheduler: "simple", cfg: 4.5 },
+    img2img: { steps: 26, sampler: "er_sde", scheduler: "simple", cfg: 4.5, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 20, max: 35 },
+      cfg: { min: 4.0, max: 5.5 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "832×1216, 1024×1024",
+      notes: "28-block BF16 Anima merge; no published sampler overrides, uses official Anima er_sde / simple baseline at CFG 4.5.",
+    },
+    description:
+      "Atomix Anima V2 (28-block BF16): 28-step ER SDE / Simple, CFG 4.5.",
+    provenance: {
+      source: "Anima official ComfyUI baseline (creator page lists no sampler overrides)",
+      sourceRevision: "atomix-anima-v2-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/2843728",
+    },
+  },
+  {
+    id: "anima_darkbubble_hyperb",
+    modelName: "DarkBubble HyperB A2.1",
+    match: ["darkbubble_hyperb"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 30, sampler: "euler_ancestral", scheduler: "normal", cfg: 5.0 },
+    img2img: { steps: 28, sampler: "euler_ancestral", scheduler: "normal", cfg: 5.0, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 30, max: 40 },
+      cfg: { min: 5.0, max: 6.0 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterwork, masterpiece, best quality, detailed, very aesthetic, clean lines, cel shading",
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "832×1216, 1024×1024",
+      notes: "28-block BF16 GrimCel × Bubbly Pin-Up merge: creator recommends Euler a / Normal, 30–40 steps (rec 30), CFG 5–6.",
+    },
+    description:
+      "DarkBubble HyperB A2.1 (28-block BF16): 30-step Euler a / Normal, CFG 5.0.",
+    provenance: {
+      source: "DarkBubble HyperB A2.1 creator notes (Civitai)",
+      sourceRevision: "darkbubble-hyperb-a21-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/2914991",
+    },
+  },
+  {
+    id: "anima_diving_v9",
+    modelName: "Diving Anima v9.0",
+    match: ["diving-anima_v9", "diving-anima"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 24, sampler: "euler_ancestral", scheduler: "simple", cfg: 4.0 },
+    img2img: { steps: 24, sampler: "euler_ancestral", scheduler: "simple", cfg: 4.0, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 20, max: 32 },
+      cfg: { min: 3.0, max: 5.0 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, ultra detailed, anime coloring, anime screenshot",
+      negativePrompt: "worst quality, lowres, low quality, score_1, score_2, score_3, bad anatomy, sepia",
+      resolution: "864×1152, 832×1216, 1024×1024",
+      notes: "28-block BF16 Diving v9.0: embedded creator workflow uses Euler a / Simple, CFG 4.0, 864×1152 (20+ steps; 24 for cleaner linework).",
+    },
+    description:
+      "Diving Anima v9.0 (28-block BF16): 24-step Euler a / Simple, CFG 4.0.",
+    provenance: {
+      source: "Diving Anima v9.0 creator notes + embedded ComfyUI graph (Civitai)",
+      sourceRevision: "diving-anima-v9-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/2723760",
+    },
+  },
+  {
+    id: "anima_hoseki_lustrous",
+    modelName: "Hoseki LustrousMix (Anima v1)",
+    match: ["hoseki_lustrousmix"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 28, sampler: "er_sde", scheduler: "simple", cfg: 4.5 },
+    img2img: { steps: 26, sampler: "er_sde", scheduler: "simple", cfg: 4.5, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 24, max: 36 },
+      cfg: { min: 4.0, max: 5.0 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality",
+      negativePrompt:
+        "worst quality, low quality, jpeg artifacts, signature, sepia, fewer digits, extra digits, bad hands, bad anatomy, watermark, censored, score_1, score_2, score_3",
+      resolution: "832×1216, 1024×1024",
+      notes: "28-block BF16 Anima Base v1 merge: creator recommends ER SDE or Euler a (24+ steps, CFG 4–5).",
+    },
+    description:
+      "Hoseki LustrousMix Anima v1 (28-block BF16): 28-step ER SDE / Simple, CFG 4.5.",
+    provenance: {
+      source: "Hoseki LustrousMix Anima v1 creator notes (Civitai)",
+      sourceRevision: "hoseki-lustrous-anima-v1-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/941345",
+    },
+  },
+  {
+    id: "anima_quality_learning_matura",
+    modelName: "Sublime / Matura Anima V1.0",
+    match: ["qualitylearningmaturaanima"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 28, sampler: "er_sde", scheduler: "simple", cfg: 5.0 },
+    img2img: { steps: 26, sampler: "er_sde", scheduler: "simple", cfg: 5.0, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 24, max: 36 },
+      cfg: { min: 4.0, max: 5.5 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, score_7",
+      negativePrompt: "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia",
+      resolution: "832×1216 (portrait), 1216×832 (landscape)",
+      notes: "28-block FP16 graphic-novel Anima merge by OGMustard: ER SDE / Simple, 28 steps, CFG 5 (alt: Euler a / Normal).",
+    },
+    description:
+      "Sublime / QualityLearning Matura Anima V1.0 (28-block FP16): 28-step ER SDE / Simple, CFG 5.0.",
+    provenance: {
+      source: "Sublime Anima V1.0 creator notes (Civitai)",
+      sourceRevision: "sublime-matura-anima-v1-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/3091583",
+    },
+  },
+  {
+    id: "anima_beretmix_mangacolor",
+    modelName: "beretMix Anima MangaColor v2.0",
+    match: ["beretmix_anima_mangacolor", "beretmix_anima"],
+    family: "anima",
+    variant: "base",
+    workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
+    txt2img: { steps: 32, sampler: "er_sde", scheduler: "beta", cfg: 4.0 },
+    img2img: { steps: 28, sampler: "er_sde", scheduler: "beta", cfg: 4.0, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 26, max: 40 },
+      cfg: { min: 3.5, max: 5.0 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "832×1216, 1024×1024",
+      notes: "28-block FP16 merge (contains baked Qwen-Image VAE, runs cleanly via UNETLoader + qwen_image_vae). Creator recommends ER SDE + Beta, ~32 steps, CFG ~4.",
+    },
+    description:
+      "beretMix Anima MangaColor v2.0 (28-block FP16): 32-step ER SDE / Beta, CFG 4.0.",
+    provenance: {
+      source: "beretMix Anima MangaColor v2.0 creator notes (Civitai)",
+      sourceRevision: "beretmix-mangacolor-v20-2026",
+      confidence: "kirea-verified",
+      url: "https://civitai.com/models/2898075",
     },
   },
   {
@@ -157,9 +573,13 @@ export const MODEL_PRESETS: ModelPreset[] = [
       cfg: { min: 2.5, max: 4.0 },
       denoise: { min: 0.25, max: 0.8 },
     },
-    prompt: { negativePrompt: ANIMA_NEGATIVE, resolution: "1024×1024 class" },
+    prompt: {
+      negativePrompt: ANIMA_NEGATIVE,
+      resolution: "1024×1024 class",
+      notes: "28-block BF16 merge with rimixao5050 baked at 1.0 (do not stack the rimixao5050 LoRA on top).",
+    },
     description:
-      "Ri-mixoa Anima variant: 32-step ER SDE / Simple at CFG 3.0 exactly as the creator specifies.",
+      "Ri-mixoa Anima variant (28-block BF16): 32-step ER SDE / Simple at CFG 3.0 exactly as creator specifies.",
     provenance: {
       source: "Ri-mix creator settings (Civitai)",
       sourceRevision: "rimixoa-anima-2026",
@@ -185,7 +605,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       triggerWords: ["hentai_studio_quality", "shiny skin"],
       resolution: "1024×1024 class",
-      notes: "Trigger words are optional but improve the glossy-skinned house style.",
+      notes: "28-block BF16 checkpoint. Trigger words are optional but improve the glossy-skinned house style.",
     },
     description:
       "Hentai Quality Studio Anima checkpoint: 30-step ER SDE / Simple, CFG 5.0 (creator-specified).",
@@ -198,6 +618,34 @@ export const MODEL_PRESETS: ModelPreset[] = [
   },
 
   // ==================== ILLUSTRIOUS ====================
+  {
+    id: "illustrious_stein_v17",
+    modelName: "SteinIllustrious V17-2",
+    match: ["steinillustrious-v17", "steinillustrious"],
+    family: "illustrious",
+    variant: "base",
+    workflowId: { txt2img: "t2i_illustrious_base", img2img: "i2i_illustrious_base" },
+    txt2img: { steps: 32, sampler: "dpmpp_2m", scheduler: "karras", cfg: 4.5 },
+    img2img: { steps: 28, sampler: "dpmpp_2m", scheduler: "karras", cfg: 4.5, denoise: 0.55 },
+    recommendedRanges: {
+      steps: { min: 25, max: 40 },
+      cfg: { min: 3.5, max: 6.0 },
+      denoise: { min: 0.25, max: 0.8 },
+    },
+    prompt: {
+      positivePrefix: "masterpiece, best quality, amazing quality",
+      negativePrompt: "worst quality, low quality, bad anatomy, bad hands, blurry, jpeg artifacts",
+      resolution: "1024×1024 class (832×1216, 896×1152)",
+      notes: "Illustrious-XL fine-tune copied from Downloads: DPM++ 2M Karras, 30–40 steps, CFG 4–5.",
+    },
+    description:
+      "SteinIllustrious V17-2 (Illustrious-XL FP16): 32-step DPM++ 2M / Karras, CFG 4.5.",
+    provenance: {
+      source: "SteinIllustrious V17 community/creator notes (Civitai)",
+      sourceRevision: "steinillustrious-v17-2026",
+      confidence: "kirea-verified",
+    },
+  },
   {
     id: "illustrious_animixy",
     modelName: "Animixy² (Illustrious)",
@@ -729,6 +1177,7 @@ export function resolveModelSamplingProfile(params: {
       scheduler: settings.scheduler,
       cfg: settings.cfg,
       denoise: isEdit ? settings.denoise ?? 0.6 : 1.0,
+      modelShift: settings.modelShift,
     },
     lockedParameters: preset.lockedParameters,
     recommendedRanges: preset.recommendedRanges,

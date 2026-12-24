@@ -23,6 +23,7 @@ import { SidebarNav } from "./app/SidebarNav";
 import { JobStatusAnnouncer } from "./app/JobStatusAnnouncer";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { useAppController } from "./app/useAppController";
+import { INITIAL_DRAFT } from "./app/app-constants";
 
 const LibraryPage = React.lazy(() =>
   import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage }))
@@ -818,6 +819,14 @@ export const App: React.FC = () => {
                   cfg: profile.sampling.cfg,
                   sampler: profile.sampling.sampler,
                   scheduler: profile.sampling.scheduler,
+                  modelShift: profile.sampling.modelShift ?? null,
+                  negativePrompt:
+                    arch === "anima" &&
+                    (!p.negativePrompt.trim() ||
+                      p.negativePrompt.trim() === INITIAL_DRAFT.negativePrompt.trim())
+                      ? profile.modelPreset?.negativePrompt ??
+                        "worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration"
+                      : p.negativePrompt,
                   denoise: 1.0,
                   loras: compatibleLoras.slice(0, maxLoras),
                 }));

@@ -183,8 +183,8 @@ export function useAppController() {
     samplers: string[];
     schedulers: string[];
   }>({
-    samplers: ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "res_multistep"],
-    schedulers: ["normal", "karras", "simple", "exponential"],
+    samplers: ["euler", "euler_ancestral", "er_sde", "dpmpp_2m", "dpmpp_2m_sde", "res_multistep"],
+    schedulers: ["normal", "simple", "sgm_uniform", "beta", "karras", "exponential"],
   });
   const [jobs, setJobs] = useState<GenerationJob[]>([]);
   const [images, setImages] = useState<GeneratedImageRecord[]>([]);

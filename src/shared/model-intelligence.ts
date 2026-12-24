@@ -659,8 +659,20 @@ export function summarizeModelPreset(
   });
   const s = profile.sampling;
   const samplerShort = s.sampler.replace("_ancestral", " a").replace("_", " ");
+  const shiftPart = s.modelShift != null ? ` · shift ${s.modelShift}` : "";
+  const lower = `${model.relativePath} ${model.name}`.toLowerCase();
+  const variantTag =
+    arch === "anima"
+      ? lower.includes("turbo")
+        ? "Turbo · "
+        : lower.includes("3.8b") || lower.includes("deltamix")
+          ? "3.8B · "
+          : lower.includes("2.9") || lower.includes("29b") || lower.includes("kaleido") || lower.includes("novacartoonam") || lower.includes("iroka")
+            ? "2.9B · "
+            : ""
+      : "";
   return {
-    label: `${samplerShort} · ${s.steps}s · CFG ${s.cfg}`,
+    label: `${variantTag}${samplerShort} · ${s.steps}s · CFG ${s.cfg}${shiftPart}`,
     presetName: profile.modelPreset?.name ?? null,
     hasPromptHints: Boolean(
       profile.modelPreset?.positivePrefix || profile.modelPreset?.negativePrompt

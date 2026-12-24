@@ -420,6 +420,7 @@ export interface LoraRecipeSettings {
   cfg?: number;
   sampler?: string;
   scheduler?: string;
+  modelShift?: number;
   seed?: number;
   denoise?: number;
   batchCount?: number;
@@ -1104,6 +1105,8 @@ export interface GenerationRequest {
   outputFormat: OutputFormat;
   inputImagePath: string | null;
   denoise: number;
+  /** Optional ModelSamplingAuraFlow shift override (e.g. Anima flow shift; null uses model native default). */
+  modelShift?: number | null;
   /** Model-specific CLIP skip applied through CLIPSetLastLayer (compatible architectures only). */
   clipSkip?: number | null;
   /** Inpainting binary mask base64 data URL (white = regenerate, black = preserve). */

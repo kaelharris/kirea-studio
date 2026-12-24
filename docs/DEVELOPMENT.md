@@ -123,7 +123,7 @@ Whenever adding or removing a Tauri command, keep all three registration sites i
 - **Intelligent Creation multi-arch qualification (M03+M04):** `node scripts/verify-intelligent-creation.mjs docs/migration/benchmarks/2026-12-24-m03-m04/multi-arch-qualification.json` (Create 2.0 + Model Hub 2.0 UI, live `validateJob()` compatibility matrix, download stack health, real generations across Illustrious+LoRA, Anima, Krea 2, and MOSS-Image, full cleanup & `residual=0`).
 - **Resource Engine benchmark (RTX 4070 Ti SUPER):** `node scripts/benchmark-resource-engine.mjs docs/migration/benchmarks/2026-12-24-m09/gpu-workloads.json` (lazy start with `tcp_ready_ms`/`api_ready_ms`, cold/warm gen with Adaptive cache-trim verification, Eco switch, cancel, `/free` unload, full stop reclaim, zero DB residue).
 - **Shell & Library benchmark:** `node scripts/benchmark-runtimes.mjs tauri 5 docs/migration/benchmarks/2026-12-24-m09/tauri-shell.json`.
-- **Current automated test suite:** **`27`** Vitest files (**`274`** tests), **`181`** Rust unit tests (`3` ignored differential dumps), and **`156/156/156`** triple-registered Tauri commands.
+- **Current automated test suite:** **`28`** Vitest files (**`278`** tests), **`181`** Rust unit tests (`3` ignored differential dumps), and **`156/156/156`** triple-registered Tauri commands.
 - **UI design system:** see [UI System Design — KIREA Atelier](UI_SYSTEM_DESIGN.md) for tokens, workspace standards, lazy hydration, and code-splitting rules.
 
 ## Packaging & Release Pipeline

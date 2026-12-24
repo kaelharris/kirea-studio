@@ -42,8 +42,8 @@ const INSTALLED_MODELS: InstalledModelExpectation[] = [
     workflowId: "t2i_anima_base",
     steps: 32,
     sampler: "euler_ancestral",
-    scheduler: "normal",
-    cfg: 5.0,
+    scheduler: "sgm_uniform",
+    cfg: 4.5,
     img2imgWorkflowId: "i2i_anima_base",
   },
   {
@@ -348,14 +348,14 @@ describe("family sampling profiles (official values)", () => {
     expect(turboEdit.sampling).toMatchObject({ steps: 8, sampler: "euler", scheduler: "simple", cfg: 1.0, denoise: 0.65 });
   });
 
-  it("Anima uses official ER SDE / Simple at 30 steps CFG 4.5", () => {
+  it("Anima uses official ER SDE / Simple at 30 steps CFG 4.0", () => {
     const anima = resolveModelSamplingProfile({
       modelPath: "anima/unknownAnima.safetensors",
       family: "anima",
       task: "txt2img",
     });
     expect(anima.modelPreset).toBeUndefined();
-    expect(anima.sampling).toMatchObject({ steps: 30, sampler: "er_sde", scheduler: "simple", cfg: 4.5 });
+    expect(anima.sampling).toMatchObject({ steps: 30, sampler: "er_sde", scheduler: "simple", cfg: 4.0 });
     expect(anima.provenance.confidence).toBe("official");
   });
 });

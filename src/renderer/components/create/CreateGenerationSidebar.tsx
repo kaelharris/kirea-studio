@@ -1106,6 +1106,43 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
                       </Select>
                     </div>
                   </div>
+
+                  {/* Optional Anima Flow Shift (ModelSamplingAuraFlow) */}
+                  {ctrl.currentArch === "anima" && (
+                    <div className="space-y-1 pt-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[11px] text-fg-subtle">Flow Shift</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono text-fg-muted">
+                            {draft.modelShift != null ? draft.modelShift.toFixed(1) : "Native (3.0)"}
+                          </span>
+                          {draft.modelShift != null && (
+                            <button
+                              type="button"
+                              onClick={() => setDraft((p) => ({ ...p, modelShift: null }))}
+                              className="text-[10px] font-mono text-accent hover:underline cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <SliderField
+                        label=""
+                        value={draft.modelShift ?? 3.0}
+                        min={0.5}
+                        max={12.0}
+                        step={0.5}
+                        onChange={(v) => {
+                          setDraft((p) => ({ ...p, modelShift: v }));
+                          setSamplingMode("custom");
+                        }}
+                      />
+                      <p className="text-[10px] text-fg-subtle font-mono">
+                        Leave on Native (3.0) for official ComfyUI parity; overrides insert ModelSamplingAuraFlow.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

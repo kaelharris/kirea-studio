@@ -1240,6 +1240,79 @@ pub(crate) fn validate_generation_request(
         }
     }
 
+    // Anima quality-guard warnings (non-blocking — manual overrides stay runnable).
+    if is_anima_workflow(workflow_id) {
+        let ckpt_lower = checkpoint.to_ascii_lowercase();
+        let req_loras = req
+            .get("loras")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let has_turbo_lora = req_loras.iter().any(|l| {
+            l.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| n.to_ascii_lowercase().contains("turbo"))
+        });
+        let is_turbo = ckpt_lower.contains("turbo") || has_turbo_lora;
+        let req_sampler = req
+            .get("sampler")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let req_scheduler = req
+            .get("scheduler")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let req_cfg = req.get("cfg").and_then(Value::as_f64).unwrap_or(4.0);
+        let req_steps = req.get("steps").and_then(Value::as_u64).unwrap_or(30);
+
+        if is_turbo {
+            if req_cfg > 2.0 || req_steps > 14 {
+                issues.push(ValidationIssue {
+                    field: "cfg",
+                    severity: "warning",
+                    message: "Turbo Anima models expect 8–12 steps at CFG 1.0 (euler / simple). Higher CFG or steps can burn distilled weights.".into(),
+                });
+            }
+        } else if req_cfg > 6.0 {
+            issues.push(ValidationIssue {
+                field: "cfg",
+                severity: "warning",
+                message: "Anima flow-matching models typically burn or distort above CFG 6.0. Recommended: CFG 3.0–5.5.".into(),
+            });
+        } else if req_cfg <= 1.5 {
+            issues.push(ValidationIssue {
+                field: "cfg",
+                severity: "warning",
+                message: "CFG near 1.0 disables guidance on non-turbo Anima models and causes flat, low-contrast output. Recommended: CFG 4.0–5.0.".into(),
+            });
+        }
+
+        if req_sampler == "dpmpp_2m_sde" && req_scheduler == "karras" {
+            issues.push(ValidationIssue {
+                field: "sampler",
+                severity: "warning",
+                message: "dpmpp_2m_sde + karras degrades Anima flow schedules and causes severe contrast burn/anatomy errors. Prefer er_sde/simple or euler_ancestral/normal.".into(),
+            });
+        }
+
+        let is_expanded_anima = ckpt_lower.contains("2.9")
+            || ckpt_lower.contains("29b")
+            || ckpt_lower.contains("kaleido")
+            || ckpt_lower.contains("novacartoonam")
+            || ckpt_lower.contains("iroka")
+            || ckpt_lower.contains("3.8b")
+            || ckpt_lower.contains("deltamix");
+        if is_expanded_anima && !req_loras.is_empty() {
+            issues.push(ValidationIssue {
+                field: "loras",
+                severity: "warning",
+                message: "28-block Anima LoRAs target only the base stem of 40-block (2.9B) / 52-block (3.8B) checkpoints without a block-remap patch; try strength 0.5–0.7.".into(),
+            });
+        }
+    }
+
     issues
 }
 
@@ -1391,12 +1464,12 @@ fn attach_hires_fix_pass(graph: &mut Map<String, Value>, ctx: HiresFixPass<'_>) 
         json!(["95", 0])
     };
 
-    let sampler = if refiner_pipeline {
+    let sampler = if refiner_pipeline && !is_anima_workflow(spec.id) {
         json!("dpmpp_2m_sde")
     } else {
         request["sampler"].clone()
     };
-    let scheduler = if refiner_pipeline {
+    let scheduler = if refiner_pipeline && !is_anima_workflow(spec.id) {
         json!("karras")
     } else {
         request["scheduler"].clone()
@@ -2679,6 +2752,24 @@ pub(crate) fn build_comfy_prompt_graph(
             );
             model_ref = json!([node_id, 0]);
         }
+        if let Some(shift) = request
+            .get("modelShift")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.5, 12.0))
+        {
+            graph.insert(
+                "31".into(),
+                json!({
+                    "class_type": "ModelSamplingAuraFlow",
+                    "inputs": {
+                        "model": model_ref,
+                        "shift": shift
+                    }
+                }),
+            );
+            model_ref = json!(["31", 0]);
+        }
         let neg = if negative_prompt.trim().is_empty() {
             ANIMA_DEFAULT_NEGATIVE
         } else {
@@ -3318,11 +3409,10 @@ mod tests {
         assert_eq!(upscale_graph["14"]["class_type"], "UpscaleModelLoader");
         assert_eq!(upscale_graph["16"]["class_type"], "ImageScaleBy");
 
-        let models = vec![sample_model(
-            "anima\\2.9V8.safetensors",
-            "diffusion_model",
-            "anima",
-        )];
+        let models = vec![
+            sample_model("anima\\2.9V8.safetensors", "diffusion_model", "anima"),
+            sample_model("anima\\style.safetensors", "lora", "anima"),
+        ];
         let anima_req = json!({
             "workflowId": "t2i_anima_base",
             "mode": "txt2img",
@@ -3345,6 +3435,77 @@ mod tests {
                 .expect("anima graph");
         assert_eq!(anima_graph["28"]["class_type"], "UNETLoader");
         assert_eq!(anima_graph["30"]["inputs"]["type"], "stable_diffusion");
+        assert!(
+            anima_graph.get("31").is_none(),
+            "no ModelSamplingAuraFlow when modelShift omitted"
+        );
+
+        // Explicit modelShift inserts ModelSamplingAuraFlow node 31.
+        let mut shifted_req = anima_req.clone();
+        shifted_req["modelShift"] = json!(4.0);
+        let (_, shifted_graph) =
+            build_comfy_prompt_graph(&shifted_req, None, None, &models, "kirea", 9, true)
+                .expect("shifted anima graph");
+        assert_eq!(shifted_graph["31"]["class_type"], "ModelSamplingAuraFlow");
+        assert_eq!(shifted_graph["31"]["inputs"]["shift"], json!(4.0));
+        assert_eq!(shifted_graph["3"]["inputs"]["model"], json!(["31", 0]));
+
+        // Anima refiner hires-fix keeps Anima sampler/scheduler instead of forcing dpmpp_2m_sde/karras.
+        let mut hires_req = anima_req.clone();
+        hires_req["sampler"] = json!("er_sde");
+        hires_req["scheduler"] = json!("sgm_uniform");
+        hires_req["hiresFix"] = json!({
+            "enabled": true,
+            "pipeline": "refiner",
+            "upscaler": "4x-AnimeSharp.pth",
+            "scale": 1.5,
+            "steps": 14,
+            "creativity": 0.35
+        });
+        let (_, hires_graph) =
+            build_comfy_prompt_graph(&hires_req, None, None, &models, "kirea", 9, true)
+                .expect("anima hires graph");
+        assert_eq!(hires_graph["96"]["inputs"]["sampler_name"], json!("er_sde"));
+        assert_eq!(
+            hires_graph["96"]["inputs"]["scheduler"],
+            json!("sgm_uniform")
+        );
+
+        // Quality guard warnings fire without blocking manual overrides.
+        let mut bad_anima = anima_req.clone();
+        bad_anima["cfg"] = json!(6.5);
+        bad_anima["sampler"] = json!("dpmpp_2m_sde");
+        bad_anima["scheduler"] = json!("karras");
+        bad_anima["loras"] = json!([{ "name": "anima\\style.safetensors", "strengthModel": 0.85, "strengthClip": 0.85 }]);
+        let bad_issues = validate_generation_request(&bad_anima, &models);
+        assert!(
+            bad_issues.iter().all(|i| i.severity != "error"),
+            "{bad_issues:?}"
+        );
+        assert!(bad_issues
+            .iter()
+            .any(|i| i.field == "cfg" && i.severity == "warning"));
+        assert!(bad_issues
+            .iter()
+            .any(|i| i.field == "sampler" && i.severity == "warning"));
+        assert!(bad_issues
+            .iter()
+            .any(|i| i.field == "loras" && i.severity == "warning"));
+
+        // Non-turbo CFG 1.0 warning & turbo CFG > 2.0 warning.
+        let mut low_cfg = anima_req.clone();
+        low_cfg["cfg"] = json!(1.0);
+        assert!(validate_generation_request(&low_cfg, &models)
+            .iter()
+            .any(|i| i.field == "cfg" && i.message.contains("disables guidance")));
+
+        let mut turbo_hot = anima_req.clone();
+        turbo_hot["checkpoint"] = json!("anima\\One obsession_animaV5turbo.safetensors");
+        turbo_hot["steps"] = json!(20);
+        turbo_hot["cfg"] = json!(4.5);
+        assert!(validate_generation_request(&turbo_hot, &models)
+            .iter()
+            .any(|i| i.field == "cfg" && i.message.contains("Turbo Anima")));
     }
 
     #[test]

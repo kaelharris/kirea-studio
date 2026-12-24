@@ -642,7 +642,7 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
     workflowId: "t2i_anima_base",
     task: "txt2img",
     provenance: {
-      source: "Anima official release defaults & ComfyUI Wiki Anima workflow (er_sde, Simple, 30 steps, CFG 4–5)",
+      source: "Anima official release template (image_anima_base_v1.json: er_sde, simple, 30 steps, CFG 4.0) — bit-exact verified in KIREA",
       sourceRevision: "anima-official-comfy-v1",
       confidence: "official",
     },
@@ -650,14 +650,14 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
       steps: 30,
       sampler: "er_sde",
       scheduler: "simple",
-      cfg: 4.5,
+      cfg: 4.0,
       denoise: 1.0,
     },
     recommendedRanges: {
       steps: { min: 20, max: 45 },
-      cfg: { min: 3.5, max: 6.0 },
+      cfg: { min: 3.0, max: 5.5 },
     },
-    description: "Anima official 30-step ER SDE / Simple profile at CFG 4.5 (Euler a or DPM++ 2M also work).",
+    description: "Anima official 30-step ER SDE / Simple profile at CFG 4.0 (native flow shift 3.0).",
   },
   {
     id: "anima_base_img2img",
@@ -666,7 +666,7 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
     workflowId: "i2i_anima_base",
     task: "img2img",
     provenance: {
-      source: "Anima official sampler settings (er_sde, Simple, CFG 4.5) with image-to-image denoise",
+      source: "Anima official sampler settings (er_sde, simple, CFG 4.0) with image-to-image denoise",
       sourceRevision: "anima-i2i-v2",
       confidence: "kirea-verified",
     },
@@ -674,15 +674,66 @@ export const MODEL_SAMPLING_PROFILES: ModelSamplingProfile[] = [
       steps: 30,
       sampler: "er_sde",
       scheduler: "simple",
-      cfg: 4.5,
+      cfg: 4.0,
       denoise: 0.60,
     },
     recommendedRanges: {
       steps: { min: 20, max: 45 },
-      cfg: { min: 3.5, max: 6.0 },
+      cfg: { min: 3.0, max: 5.5 },
       denoise: { min: 0.2, max: 0.85 },
     },
-    description: "Anima image variation (ER SDE / Simple, CFG 4.5) with 0.60 denoise preservation.",
+    description: "Anima image variation (ER SDE / Simple, CFG 4.0) with 0.60 denoise preservation.",
+  },
+  {
+    id: "anima_turbo_txt2img",
+    modelFamily: "anima",
+    modelVariant: "turbo",
+    workflowId: "t2i_anima_base",
+    task: "txt2img",
+    provenance: {
+      source: "CircleStone Labs Anima-Turbo official distilled recipe (8 steps, CFG 1.0, euler, simple)",
+      sourceRevision: "anima-turbo-official-v1",
+      confidence: "official",
+    },
+    sampling: {
+      steps: 8,
+      sampler: "euler",
+      scheduler: "simple",
+      cfg: 1.0,
+      denoise: 1.0,
+    },
+    lockedParameters: ["cfg"],
+    recommendedRanges: {
+      steps: { min: 6, max: 12 },
+      cfg: { min: 1.0, max: 1.5 },
+    },
+    description: "Anima Turbo distilled 8-step Euler / Simple profile with CFG locked at 1.0.",
+  },
+  {
+    id: "anima_turbo_img2img",
+    modelFamily: "anima",
+    modelVariant: "turbo",
+    workflowId: "i2i_anima_base",
+    task: "img2img",
+    provenance: {
+      source: "CircleStone Labs Anima-Turbo official distilled recipe adapted for img2img",
+      sourceRevision: "anima-turbo-i2i-v1",
+      confidence: "kirea-verified",
+    },
+    sampling: {
+      steps: 10,
+      sampler: "euler",
+      scheduler: "simple",
+      cfg: 1.0,
+      denoise: 0.60,
+    },
+    lockedParameters: ["cfg"],
+    recommendedRanges: {
+      steps: { min: 6, max: 14 },
+      cfg: { min: 1.0, max: 1.5 },
+      denoise: { min: 0.25, max: 0.85 },
+    },
+    description: "Anima Turbo 10-step image-to-image profile with CFG locked at 1.0 and 0.60 denoise.",
   },
 
   // ==================== WAN 2.1 VIDEO ====================
@@ -858,12 +909,18 @@ export function isProfileCustomized(
     sampler: string;
     scheduler: string;
     cfg: number;
+    modelShift?: number | null;
   }
 ): boolean {
+  const shiftDiff =
+    current.modelShift != null || profile.sampling.modelShift != null
+      ? Math.abs((current.modelShift ?? -1) - (profile.sampling.modelShift ?? -1)) > 0.01
+      : false;
   return (
     current.steps !== profile.sampling.steps ||
     current.sampler.toLowerCase() !== profile.sampling.sampler.toLowerCase() ||
     current.scheduler.toLowerCase() !== profile.sampling.scheduler.toLowerCase() ||
-    Math.abs(current.cfg - profile.sampling.cfg) > 0.01
+    Math.abs(current.cfg - profile.sampling.cfg) > 0.01 ||
+    shiftDiff
   );
 }

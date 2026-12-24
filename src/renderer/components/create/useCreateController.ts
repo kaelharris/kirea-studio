@@ -33,6 +33,9 @@ import {
   VAE_AUTO,
 } from "../../../shared/model-utils";
 import {
+  ANIMA_DEFAULT_NEGATIVE,
+} from "../../../shared/workflow-templates";
+import {
   isMossWorkflow,
   isMossWorkflowReady,
 } from "../../../shared/moss-image";
@@ -237,7 +240,14 @@ export function useCreateController(props: CreatePageProps) {
 
   const isSamplingCustomized = useMemo(() => {
     return isProfileCustomized(currentSamplingProfile, draft);
-  }, [currentSamplingProfile, draft.steps, draft.sampler, draft.scheduler, draft.cfg]);
+  }, [
+    currentSamplingProfile,
+    draft.steps,
+    draft.sampler,
+    draft.scheduler,
+    draft.cfg,
+    draft.modelShift,
+  ]);
 
   const samplingProfileValidation = useMemo(() => {
     return validateSamplingProfileSupport(
@@ -309,6 +319,7 @@ export function useCreateController(props: CreatePageProps) {
       sampler: currentSamplingProfile.sampling.sampler,
       scheduler: currentSamplingProfile.sampling.scheduler,
       cfg: currentSamplingProfile.sampling.cfg,
+      modelShift: currentSamplingProfile.sampling.modelShift ?? null,
       denoise:
         prev.mode === "img2img"
           ? currentArch === "moss_image"
@@ -919,14 +930,19 @@ export function useCreateController(props: CreatePageProps) {
 
     let nextWfId = draft.workflowId;
     let extraOverrides: Partial<GenerationRequest> = {};
+    const prevVariant = detectModelVariant(draft.checkpoint);
+    const switchedArchOrVariant =
+      arch !== currentArch ||
+      (arch === "anima" && (variant === "turbo") !== (prevVariant === "turbo"));
 
-    if (samplingMode === "automatic") {
+    if (samplingMode === "automatic" || switchedArchOrVariant) {
       extraOverrides = {
         ...extraOverrides,
         steps: profile.sampling.steps,
         sampler: profile.sampling.sampler,
         scheduler: profile.sampling.scheduler,
         cfg: profile.sampling.cfg,
+        modelShift: profile.sampling.modelShift ?? null,
         denoise:
           draft.mode === "img2img"
             ? arch === "moss_image"
@@ -934,6 +950,9 @@ export function useCreateController(props: CreatePageProps) {
               : profile.sampling.denoise ?? draft.denoise
             : 1.0,
       };
+      if (switchedArchOrVariant) {
+        setSamplingMode("automatic");
+      }
     } else {
       if (profile.lockedParameters?.includes("cfg")) {
         extraOverrides.cfg = profile.sampling.cfg;
@@ -941,6 +960,16 @@ export function useCreateController(props: CreatePageProps) {
       if (profile.lockedParameters?.includes("steps")) {
         extraOverrides.steps = profile.sampling.steps;
       }
+    }
+
+    if (
+      arch === "anima" &&
+      (!draft.negativePrompt.trim() ||
+        draft.negativePrompt.trim() ===
+          "blurry, lowres, watermark, artifacts, distorted anatomy")
+    ) {
+      extraOverrides.negativePrompt =
+        profile.modelPreset?.negativePrompt ?? ANIMA_DEFAULT_NEGATIVE;
     }
 
     // Prefer the resolved profile's workflow when it exists for the active mode
