@@ -6,8 +6,9 @@ Kirea Studio is a standalone local-first Windows desktop AI creative studio buil
 
 - **Local only.** Inference runs in a local ComfyUI process on loopback (`127.0.0.1` / `localhost` / `::1`). No hosted backend, no account, no telemetry.
 - **Non-destructive.** Existing ComfyUI installs, model directories, datasets, and legacy SQLite tables are preserved and never overwritten or dropped.
-- **Resource intelligence.** On-demand hidden ComfyUI startup, centralized GPU workload lease scheduling (`resource_engine.rs`), Eco/Adaptive/Performance/Custom profiles, dynamic `--reserve-vram` sizing, idle `/free` unloading, safe single-retry OOM recovery, bounded HTTP `Range` media streaming, cached SQLite connections + TTL file-existence cache, and 60-card paginated Library rendering.
-- **One typed boundary.** The renderer has no direct filesystem, database, or network access; every call goes through `window.kirea` (`src/renderer/app/nativeDesktop.ts`), backed by 130 ACL-gated Tauri commands.
+- **Resource intelligence.** On-demand hidden ComfyUI startup with 2-phase TCP+HTTP probing (`tcp_ready_ms` / `api_ready_ms`) and background `/object_info` warming, 60 s path discovery caching, `--disable-manager-ui` and Performance-only `--fast`, centralized GPU workload lease scheduling (`resource_engine.rs`), Eco/Adaptive/Performance/Custom profiles, dynamic `--reserve-vram` sizing, Adaptive cache-only trim (`free_memory(false, true)`) on same-model elevated host RAM pressure, idle `/free` unloading, safe single-retry OOM recovery, bounded HTTP `Range` media streaming, cached SQLite connections + TTL file-existence cache, and 60-card paginated Library rendering.
+- **Lightweight Atelier renderer.** Route-level `React.lazy` code splitting (`CreatePage` eager; secondary workspaces and `ImagePreviewModal` split), boot-critical hydration (`listImages({ limit: 60 })`), lazy once-per-slice data loading, visibility-aware hardware polling (30 s idle / 5 s active), `React.memo` + `content-visibility: auto` media cards, and `decoding="async"`.
+- **One typed boundary.** The renderer has no direct filesystem, database, or network access; every call goes through `window.kirea` (`src/renderer/app/nativeDesktop.ts`), backed by 133 ACL-gated Tauri commands.
 
 ## Process model
 
@@ -76,6 +77,7 @@ Both prior Electron builds and current Tauri 2 builds share `%APPDATA%\ai-image-
 ## Related docs
 
 - [Development](DEVELOPMENT.md)
+- [UI System Design — KIREA Atelier](UI_SYSTEM_DESIGN.md)
 - [Runtime Compatibility](RUNTIME_COMPATIBILITY.md)
 - [Installer Packaging](migration/INSTALLER_PACKAGING.md)
 - [Electron Retirement Plan](migration/ELECTRON_RETIREMENT_PLAN.md)

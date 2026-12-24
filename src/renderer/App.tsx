@@ -1,5 +1,5 @@
-import React from "react";
-import { Cpu, Play, Wand2 } from "lucide-react";
+import React, { Suspense } from "react";
+import { Cpu, ListOrdered, Play, Wand2 } from "lucide-react";
 import { Toaster } from "sonner";
 import {
   dimensionBoundsFromWorkflow,
@@ -10,24 +10,53 @@ import {
   getEffectiveModelInfo,
 } from "../shared/model-utils";
 import type { GeneratedImageRecord, PerformanceProfile } from "../shared/types";
-import { ImagePreviewModal } from "./components/ImagePreviewModal";
 import { RuntimeSetupBanner } from "./components/RuntimeSetupBanner";
 import { Badge, Button, ContextMenuProvider } from "./components/ui/Primitives";
 import { CreatePage } from "./pages/CreatePage";
-import { ExplorePage } from "./pages/ExplorePage";
-import { HomePage } from "./pages/HomePage";
-import { LibraryPage } from "./pages/LibraryPage";
-import { ModelsPage } from "./pages/ModelsPage";
-import { QueuePage } from "./pages/QueuePage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { StoryStudioPage } from "./pages/StoryStudioPage";
-import { TrainingPage } from "./pages/TrainingPage";
-import { VideoStudioPage } from "./pages/VideoStudioPage";
-import { WorkflowsPage } from "./pages/WorkflowsPage";
 import { SidebarNav } from "./app/SidebarNav";
 import { JobStatusAnnouncer } from "./app/JobStatusAnnouncer";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { useAppController } from "./app/useAppController";
+
+const LibraryPage = React.lazy(() =>
+  import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage }))
+);
+const StoryStudioPage = React.lazy(() =>
+  import("./pages/StoryStudioPage").then((m) => ({ default: m.StoryStudioPage }))
+);
+const VideoStudioPage = React.lazy(() =>
+  import("./pages/VideoStudioPage").then((m) => ({ default: m.VideoStudioPage }))
+);
+const ModelsPage = React.lazy(() =>
+  import("./pages/ModelsPage").then((m) => ({ default: m.ModelsPage }))
+);
+const TrainingPage = React.lazy(() =>
+  import("./pages/TrainingPage").then((m) => ({ default: m.TrainingPage }))
+);
+const SettingsPage = React.lazy(() =>
+  import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
+);
+const WorkflowsPage = React.lazy(() =>
+  import("./pages/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage }))
+);
+const QueuePage = React.lazy(() =>
+  import("./pages/QueuePage").then((m) => ({ default: m.QueuePage }))
+);
+const HomePage = React.lazy(() =>
+  import("./pages/HomePage").then((m) => ({ default: m.HomePage }))
+);
+const ExplorePage = React.lazy(() =>
+  import("./pages/ExplorePage").then((m) => ({ default: m.ExplorePage }))
+);
+const ImagePreviewModal = React.lazy(() =>
+  import("./components/ImagePreviewModal").then((m) => ({ default: m.ImagePreviewModal }))
+);
+
+const WorkspaceFallback: React.FC = () => (
+  <div className="flex h-48 items-center justify-center text-small text-fg-subtle">
+    Loading workspace…
+  </div>
+);
 
 export const App: React.FC = () => {
   const {
@@ -170,28 +199,50 @@ export const App: React.FC = () => {
       {/* MAIN CONTENT SHELL */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* TOP STATUS BAR */}
-        <header className="h-12 shrink-0 px-4 sm:px-5 border-b border-border bg-surface flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Cpu className="w-4 h-4 text-fg-subtle shrink-0" />
-            <span className="text-small font-semibold text-fg truncate">
+        <header className="h-10 shrink-0 px-3.5 sm:px-4 border-b border-border bg-surface flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Cpu className="w-3.5 h-3.5 text-fg-subtle shrink-0" />
+            <span className="text-xs font-medium text-fg-muted truncate">
               {hardware?.name ?? "No NVIDIA GPU detected"}
             </span>
             {hardware?.available && (
               <span className="font-mono text-[11px] text-fg-subtle tabular-nums hidden lg:inline">
                 {Math.round((hardware.vramFreeMB / 1024) * 10) / 10} /{" "}
-                {Math.round((hardware.vramTotalMB / 1024) * 10) / 10} GB VRAM
+                {Math.round((hardware.vramTotalMB / 1024) * 10) / 10} GB free
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActivePage("queue")}
+              aria-label={activeWorkCount > 0 ? `Queue, ${activeWorkCount} active` : "Queue"}
+              title="Queue & Jobs"
+              className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-sm font-mono text-[10px] font-medium uppercase tracking-[0.06em] border transition-colors cursor-pointer ${
+                activePage === "queue"
+                  ? "border-border-strong bg-surface-subtle text-fg"
+                  : activeWorkCount > 0
+                    ? "border-accent/30 bg-accent-soft text-accent-hover"
+                    : "border-transparent text-fg-subtle hover:text-fg hover:bg-surface-subtle/60"
+              }`}
+            >
+              <ListOrdered className="w-3 h-3" />
+              <span className="hidden sm:inline">Queue</span>
+              {activeWorkCount > 0 && (
+                <span className="tabular-nums font-semibold">{activeWorkCount}</span>
+              )}
+            </button>
+
             <Badge
               tone={
                 runtime.status === "connected"
                   ? "success"
                   : runtime.status === "error"
                     ? "danger"
-                    : "warning"
+                    : runtime.status === "starting"
+                      ? "warning"
+                      : "neutral"
               }
             >
               <span
@@ -200,13 +251,16 @@ export const App: React.FC = () => {
                     ? "bg-success"
                     : runtime.status === "error"
                       ? "bg-danger"
-                      : "bg-warning animate-pulse"
+                      : runtime.status === "starting"
+                        ? "bg-warning animate-pulse"
+                        : "bg-fg-subtle"
                 }`}
               />
-              ComfyUI:{" "}
               {runtime.status === "connected"
-                ? `Connected${runtime.comfyVersion ? ` v${runtime.comfyVersion}` : ""}`
-                : runtime.status}
+                ? `Engine Ready${runtime.comfyVersion ? ` · v${runtime.comfyVersion}` : ""}`
+                : runtime.status === "disconnected"
+                  ? "Standby"
+                  : runtime.status}
             </Badge>
 
             {runtime.status !== "connected" &&
@@ -226,11 +280,11 @@ export const App: React.FC = () => {
             {activePage !== "create" && activePage !== "home" && (
               <Button
                 size="sm"
-                variant={runtime.status === "connected" ? "primary" : "secondary"}
+                variant="secondary"
                 onClick={() => setActivePage("create")}
               >
-                <Wand2 className="w-3.5 h-3.5" />
-                New generation
+                <Wand2 className="w-3 h-3" />
+                Create
               </Button>
             )}
           </div>
@@ -249,8 +303,8 @@ export const App: React.FC = () => {
               activePage === "create"
                 ? "flex h-full min-h-0 flex-col max-w-none gap-2 p-2 sm:p-2.5"
                 : activePage === "video"
-                  ? "max-w-none p-2.5 sm:p-3 space-y-2.5"
-                  : "max-w-[1600px] p-4 sm:p-5 space-y-4 sm:space-y-5"
+                  ? "max-w-none p-2 sm:p-2.5 space-y-2.5"
+                  : "max-w-[1680px] p-3.5 sm:p-4 space-y-3.5"
             }`}
           >
           {showRuntimeBanner && (
@@ -262,6 +316,8 @@ export const App: React.FC = () => {
               onNavigate={setActivePage}
             />
           )}
+
+          <Suspense fallback={<WorkspaceFallback />}>
 
           {activePage === "home" && (
             <HomePage
@@ -654,31 +710,37 @@ export const App: React.FC = () => {
               onCancelUpdateDownload={handleCancelUpdateDownload}
               onInstallUpdate={handleInstallUpdate}
               onSetUpdateChannel={handleSetUpdateChannel}
+              onNavigate={setActivePage}
               onToast={pushToast}
             />
           )}
+          </Suspense>
           </div>
         </main>
       </div>
 
       {/* GLOBAL IMAGE METADATA LIGHTBOX */}
-      <ImagePreviewModal
-        image={inspectedImage}
-        images={viewerImages ?? images}
-        onSelectImage={setInspectedImage}
-        collections={collections}
-        characters={[]}
-        models={models}
-        onClose={closeImageInspector}
-        onReuseSettings={handleReuseImageSettings}
-        onUpscaleImage={handleUpscaleImage}
-        onSendToWorkflow={handleSendImageToWorkflow}
-        onToggleFavorite={handleToggleFavorite}
-        onUpdateMeta={handleUpdateImageMeta}
-        onAddToCharacter={async () => undefined}
-        onDelete={handleDeleteImage}
-        onToast={pushToast}
-      />
+      {inspectedImage !== null && (
+        <Suspense fallback={null}>
+          <ImagePreviewModal
+            image={inspectedImage}
+            images={viewerImages ?? images}
+            onSelectImage={setInspectedImage}
+            collections={collections}
+            characters={[]}
+            models={models}
+            onClose={closeImageInspector}
+            onReuseSettings={handleReuseImageSettings}
+            onUpscaleImage={handleUpscaleImage}
+            onSendToWorkflow={handleSendImageToWorkflow}
+            onToggleFavorite={handleToggleFavorite}
+            onUpdateMeta={handleUpdateImageMeta}
+            onAddToCharacter={async () => undefined}
+            onDelete={handleDeleteImage}
+            onToast={pushToast}
+          />
+        </Suspense>
+      )}
 
       <UpdateNotice
         state={updateState}

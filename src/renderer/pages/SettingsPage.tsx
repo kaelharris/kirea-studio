@@ -62,6 +62,7 @@ interface SettingsPageProps {
   onCancelUpdateDownload: () => Promise<void>;
   onInstallUpdate: (force?: boolean) => Promise<UpdateInstallResult>;
   onSetUpdateChannel: (channel: UpdateChannel) => Promise<void>;
+  onNavigate?: (page: NavSection) => void;
   onToast: (msg: string, tone?: "info" | "error") => void;
 }
 
@@ -121,6 +122,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onCancelUpdateDownload,
   onInstallUpdate,
   onSetUpdateChannel,
+  onNavigate,
   onToast,
 }) => {
   const [tab, setTab] = useState<SettingsTab>("runtime");
@@ -322,23 +324,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <SectionHeader
-        title="Settings & Engine Configuration"
-        subtitle="Configure ComfyUI runtime modes, isolated storage directories, hardware performance profiles, and diagnostics."
+        compact
+        title="System"
+        subtitle="Runtime engine, resource profiles, storage directories, provider keys, and diagnostics."
       />
 
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         <nav
           aria-label="Settings sections"
-          className="shrink-0 lg:sticky lg:top-0 lg:w-[200px]"
+          className="shrink-0 lg:sticky lg:top-0 lg:w-[192px] space-y-3"
         >
-          <div className="flex flex-wrap gap-1 lg:flex-col">
+          <div className="flex flex-wrap gap-0.5 lg:flex-col">
             {(
               [
                 ["runtime", "Runtime & ComfyUI"],
                 ["storage", "Storage & Paths"],
-                ["performance", "Performance & Defaults"],
+                ["performance", "Resource & Defaults"],
                 ["civitai", "Civitai Hub"],
                 ["huggingface", "Hugging Face Hub"],
                 ["about", "About & Updates"],
@@ -350,16 +353,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 type="button"
                 aria-current={tab === id ? "page" : undefined}
                 onClick={() => setTab(id)}
-                className={`h-8 rounded-lg px-3 text-left text-small transition-colors lg:w-full ${
+                className={`relative h-8 rounded-md px-3 text-left text-small transition-colors lg:w-full cursor-pointer ${
                   tab === id
-                    ? "bg-accent-solid font-semibold text-accent-fg"
-                    : "text-fg-muted hover:bg-surface-subtle hover:text-fg"
+                    ? "bg-surface-subtle font-semibold text-fg before:hidden lg:before:block before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded-full before:bg-accent"
+                    : "font-medium text-fg-muted hover:bg-surface-subtle/60 hover:text-fg"
                 }`}
               >
                 {label}
               </button>
             ))}
           </div>
+          {onNavigate && (
+            <div className="hidden lg:block border-t border-border pt-2.5 space-y-0.5">
+              <div className="px-3 pb-1 label-mono text-fg-faint">Tools</div>
+              <button
+                type="button"
+                onClick={() => onNavigate("queue")}
+                className="h-7 w-full rounded-md px-3 text-left text-xs font-medium text-fg-muted hover:bg-surface-subtle/60 hover:text-fg transition-colors cursor-pointer"
+              >
+                Job Queue
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("workflows")}
+                className="h-7 w-full rounded-md px-3 text-left text-xs font-medium text-fg-muted hover:bg-surface-subtle/60 hover:text-fg transition-colors cursor-pointer"
+              >
+                Workflows
+              </button>
+            </div>
+          )}
         </nav>
 
         <div className="w-full min-w-0 max-w-[720px] space-y-4">
@@ -789,7 +811,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             reserveVramMb: 1536,
             idleUnloadSeconds: 180,
             autoStopIdleSeconds: 0,
-            maxRamUsagePct: 82,
+            maxRamUsagePct: 86,
             maxVramUsagePct: 88,
             autoUnloadOnPressure: true,
             autoUnloadBeforeTraining: true,
@@ -925,22 +947,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </Button>
                 </div>
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
-                <div className="rounded-lg border border-border bg-bg p-2.5">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs font-mono">
+                <div className="rounded-lg border border-border bg-well p-2.5">
                   <div className="text-[11px] text-fg-subtle">VRAM Used</div>
                   <div className="font-semibold text-fg">
                     {resourceSnapshot.hardware.vramUsedMB} / {resourceSnapshot.hardware.vramTotalMB} MiB
                     {resourceSnapshot.hardware.vramUsedPct !== undefined ? ` (${resourceSnapshot.hardware.vramUsedPct}%)` : ""}
                   </div>
                 </div>
-                <div className="rounded-lg border border-border bg-bg p-2.5">
+                <div className="rounded-lg border border-border bg-well p-2.5">
                   <div className="text-[11px] text-fg-subtle">System RAM Free</div>
                   <div className="font-semibold text-fg">
                     {Math.round((resourceSnapshot.hardware.systemRamFreeMB / 1024) * 10) / 10} /{" "}
                     {Math.round((resourceSnapshot.hardware.systemRamTotalMB / 1024) * 10) / 10} GiB
                   </div>
                 </div>
-                <div className="rounded-lg border border-border bg-bg p-2.5">
+                <div className="rounded-lg border border-border bg-well p-2.5">
                   <div className="text-[11px] text-fg-subtle">CPU / GPU Util</div>
                   <div className="font-semibold text-fg">
                     {resourceSnapshot.hardware.cpuUsagePct ?? "—"}% /{" "}
@@ -950,7 +972,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       : ""}
                   </div>
                 </div>
-                <div className="rounded-lg border border-border bg-bg p-2.5">
+                <div className="rounded-lg border border-border bg-well p-2.5">
                   <div className="text-[11px] text-fg-subtle">Kirea Shell / ComfyUI</div>
                   <div className="font-semibold text-fg">
                     {resourceSnapshot.kireaProcess.workingSetMb} MiB /{" "}

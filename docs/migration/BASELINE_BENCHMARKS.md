@@ -153,3 +153,47 @@ Dynamic launch plans verified live on RTX 4070 Ti SUPER (`16,376 MiB` VRAM):
 
 All 4 benchmark jobs and 3 temporary generated images were cleaned up automatically (`residual=0` on close). Note: under `adaptive`, elevated same-model host RAM pressure (`83.5% >= 82%`) triggered a full `/free` unload before `warmGen`; a future refinement can trim cache (`unload_models: false, free_memory: true`) on same-model elevated pressure to keep VRAM weights hot.
 
+## Milestone 02 — KIREA Atelier benchmark (2026-12-24)
+
+Raw JSON: `benchmarks/2026-12-24-m02/tauri-shell.json` (5× shell/Library runs via `scripts/benchmark-runtimes.mjs`) and `benchmarks/2026-12-24-m02/gpu-workloads.json` (real RTX 4070 Ti SUPER run via `scripts/benchmark-resource-engine.mjs`). Release binary: `kirea-studio.exe` (`28,897,280` bytes / `27.56 MiB`), NSIS installer: `release/Kirea-Studio-Setup-1.1.1-win-x64.exe` (`9,780,383` bytes / `9.33 MiB`).
+
+### Bundle Split (Vite Production Build)
+
+| Metric | M01 Monolith | M02 Code-Split | Delta |
+|---|---:|---:|---|
+| Initial JS chunk (`dist/assets/index-*.js`) | 1,101.19 kB | **682.57 kB** | **−38.0% (−418.62 kB)** |
+| Largest lazy workspace chunk (`ModelsPage`) | — | 96.70 kB | Loaded on visit |
+| Other lazy chunks | — | `StoryStudioPage` 57.64 kB · `LibraryPage` 49.02 kB · `SettingsPage` 46.00 kB · `WorkflowsPage` 41.03 kB · `ImagePreviewModal` 26.32 kB · `VideoStudioPage` 20.46 kB · `ExplorePage` 18.57 kB · `QueuePage` 11.60 kB · `TrainingPage` 11.50 kB · `HomePage` 10.75 kB | Loaded on demand |
+
+### Shell & Library vs M01 Baseline (721 real images)
+
+| Metric (median of 5) | M01 Baseline | M02 Atelier | Delta |
+|---|---:|---:|---|
+| Renderer-ready startup | 483 ms (426–994) | **407.8 ms** (370.5–423.3) | **−15.6% (−75.2 ms)**, zero outlier |
+| Idle working set | 442.4 MiB | **420.6 MiB** (4/5 runs 417.4–421.0; run 3: 534.5) | **−4.9% (−21.8 MiB)** |
+| Idle private bytes | 281.5 MiB | **258.8 MiB** (4/5 runs 257.8–261.0; run 3: 734.9) | **−8.1% (−22.7 MiB)** |
+| Idle CPU (16 logical CPUs) | 0.53% | **0.36%** (4/5 runs 0.29–0.39%; run 3: 2.01%) | **−32.1%** |
+| `listLibraryMedia` (uncapped, 721 rows) | 104 ms | 103.3 ms (shell harness) / 117.9 ms (GPU harness) | Flat |
+| `listLibraryMedia` (paginated, `limit: 60`) | 7.6 ms | **7.1 ms** (60 rows, `total: 721`) | **−6.6%** |
+| Library search (`lifecycle test card`) | 3 ms | 3.3–4.0 ms | Flat |
+| Library favorites | 2 ms | **1.5–1.7 ms** | **−15%** |
+| Library UI settle (navigate → 60 cards) | 50 ms | 60.8 ms (lazy chunk first load; run 3 cached: 0.3 ms) | Still **9.1× faster** than M00 (556 ms) |
+| Library UI filter-to-result | 226 ms | **224.2 ms** | Flat |
+| Residual PIDs after close | 0 / 5 | 0 / 5 | Pass |
+
+### Real RTX 4070 Ti SUPER GPU Workloads & Cold-Start Breakdown
+
+| Phase | M01 Wall Time | M02 Wall Time | Peak / Post VRAM | ComfyUI WS / Commit | Notes |
+|---|---:|---:|---:|---:|---|
+| Idle before launch | — | — | 2,886 MiB (17.6%) | 0 / 0 MiB | Kirea `449.3 / 459.4 MiB`, RAM 83% |
+| Lazy ComfyUI start (`adaptive`) | 22,307 ms | **13,830 ms** (−38.0%) | 3,213 MiB (19.6%) | 990.4 / 2,517.9 MiB | `tcp_ready_ms=11312` (Python/PyTorch floor), `api_ready_ms=11555` (+243 ms API ready) |
+| Cold gen (`flanime_v50f`, 12 steps) | 17,097 ms | **9,124 ms** (−46.6%) | 10,181 peak / 9,886 post | 2,424.9 / 10,926.3 MiB | `COMPLETED`; `--fast` gated off under Adaptive |
+| Warm gen (`flanime_v50f`, 12 steps) | 8,596 ms | **8,650 ms** | 10,416 peak | 2,443.8 / 10,947.9 MiB | **Model kept resident** (`elevated_cache_trim`, `free_memory(false,true)`) even at 90.6% RAM |
+| Eco model switch (`prefect_illustrious_v8`, 12 steps) | 8,079 ms | 8,628 ms | 10,470 peak / 10,280 post | 2,459.8 / 10,966.7 MiB | `eco_model_switch` (`reclaimCount: 2`) |
+| Cancellation (30 steps, step 2) | 4,783 ms | 5,247 ms | 10,280 peak / 5,070 post | 2,476.0 / 10,985.8 MiB | `CANCELLED`, `critical_memory_pressure` (90.4% RAM under Eco, `reclaimCount: 3`) |
+| Manual `/free` unload (`reclaimResources(false)`) | — | — | 3,658 MiB (22.3%) | 2,461.2 / 4,319.2 MiB | **Freed 6,624 MiB VRAM** (`5,780 → 12,404 MiB` free) |
+| Full engine stop (`reclaimResources(true)`) | — | — | 3,284 MiB (20.1%) | **0 / 0 MiB** | **Freed 2,602 MiB RAM** (`2,965 → 5,567 MiB` free), Kirea `456.7 / 390.4 MiB`, `residual=0` |
+
+Startup breakdown note: `tcp_ready_ms` (`11,312 ms`) measures TES ComfyUI's Python/PyTorch/CUDA import and server bind — the hard floor outside Rust. Rust's TCP probe + HTTP readiness + immediate `runtime-changed` emit added only `243 ms` (`api_ready_ms=11555`) before returning, with `/object_info` node count warmed asynchronously. All 4 benchmark jobs and 3 temporary generated images were cleaned up automatically (`residual=0`).
+
+

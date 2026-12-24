@@ -273,6 +273,11 @@ try {
         const stopRes = await window.kirea.reclaimResources(true);
         await sleep(600);
         report.reclaimStop = { result: stopRes, snapshot: await snap() };
+
+        // Capture startup phase timings and resource engine log events
+        report.runtimeStartupLogs = (await window.kirea.getRuntimeLogs()).filter(
+          (l) => l.includes("[startup]") || l.includes("[resource]")
+        );
       } finally {
         // Restore original settings & clean up benchmark-generated records
         await window.kirea.updateSettings({

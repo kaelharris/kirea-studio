@@ -201,18 +201,21 @@ export const SectionHeader: React.FC<{
   subtitle?: string;
   actions?: React.ReactNode;
   sticky?: boolean;
-}> = ({ title, subtitle, actions, sticky = false }) => (
+  compact?: boolean;
+}> = ({ title, subtitle, actions, sticky = false, compact = false }) => (
   <div
-    className={`flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-border ${
+    className={`flex flex-wrap items-center justify-between gap-3 border-b border-border ${
+      compact ? "pb-2" : "pb-3"
+    } ${
       sticky
-        ? "sticky -top-6 z-10 -mx-6 px-6 pt-6 bg-bg"
+        ? "sticky -top-4 z-10 -mx-4 px-4 pt-3 bg-bg/95 backdrop-blur-sm"
         : ""
     }`}
   >
     <div className="min-w-0">
-      <h1 className="text-h1 text-fg">{title}</h1>
+      <h1 className={`${compact ? "text-h2" : "text-h1"} text-fg`}>{title}</h1>
       {subtitle && (
-        <p className="mt-1 text-small text-fg-muted max-w-2xl">{subtitle}</p>
+        <p className="mt-0.5 text-small text-fg-muted max-w-2xl">{subtitle}</p>
       )}
     </div>
     {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}

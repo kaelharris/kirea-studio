@@ -111,6 +111,7 @@ pub(crate) struct LibraryFilters {
     pub(crate) favorite_only: Option<bool>,
     pub(crate) collection_id: Option<String>,
     pub(crate) sort_by: Option<String>,
+    pub(crate) limit: Option<usize>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -390,8 +391,9 @@ pub(crate) fn list_images(filters: Option<Value>) -> Result<Vec<Value>, String> 
             .map_err(|error| format!("Invalid library filters: {error}"))?,
         _ => LibraryFilters::default(),
     };
+    let limit = parsed.limit.unwrap_or(500).clamp(1, 5000);
     let connection = open_vault_db()?;
-    query_images(&connection, &parsed, 500)
+    query_images(&connection, &parsed, limit)
 }
 
 fn summarize_prompt(prompt: &str) -> String {

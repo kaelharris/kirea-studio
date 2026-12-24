@@ -53,18 +53,18 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
   } = ctrl;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-      <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-h1 text-fg">Create</h1>
-          <p className="mt-0.5 text-small text-fg-muted">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-border/70 pb-1.5">
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <h1 className="text-h2 text-fg shrink-0">Create</h1>
+          <span className="hidden truncate text-xs text-fg-subtle sm:inline">
             {uiMode === "creative"
-              ? "Brief the render in plain language; every setting stays in sync with Advanced."
-              : "Every parameter exposed — checkpoint, prompt, sampler, and output."}
-          </p>
+              ? "Brief in plain language; settings stay synced with Advanced."
+              : "Full parameter control — checkpoint, prompt, sampler, output."}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {uiMode === "advanced" && (
             <>
               <Button
@@ -101,16 +101,16 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
             <div
               role="tablist"
               aria-label="Create workspace mode"
-              className="inline-flex rounded-lg border border-border bg-surface p-0.5"
+              className="inline-flex rounded-md border border-border bg-surface p-0.5"
             >
             <button
               type="button"
               role="tab"
               aria-selected={uiMode === "creative"}
               onClick={() => setUiMode("creative")}
-              className={`h-7 rounded-md px-3 text-small font-semibold transition-colors ${
+              className={`h-6 rounded-sm px-2.5 text-xs font-medium transition-colors ${
                 uiMode === "creative"
-                  ? "bg-accent-solid text-accent-fg"
+                  ? "bg-surface-subtle text-fg font-semibold"
                   : "text-fg-muted hover:text-fg"
               }`}
             >
@@ -121,9 +121,9 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
               role="tab"
               aria-selected={uiMode === "advanced"}
               onClick={() => setUiMode("advanced")}
-              className={`h-7 rounded-md px-3 text-small font-semibold transition-colors ${
+              className={`h-6 rounded-sm px-2.5 text-xs font-medium transition-colors ${
                 uiMode === "advanced"
-                  ? "bg-accent-solid text-accent-fg"
+                  ? "bg-surface-subtle text-fg font-semibold"
                   : "text-fg-muted hover:text-fg"
               }`}
             >

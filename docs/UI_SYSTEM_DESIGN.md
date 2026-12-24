@@ -1,198 +1,112 @@
-# Kirea Studio — UI Design System
+# Kirea Studio — KIREA Atelier UI Design System
 
-Scope: **colors · structure · typography** · Status: draft for approval · 2026-11-12
-Constraint: dark, flat, editorial. Renderer only — no backend, IPC, schema or ComfyUI changes. No UI code until approved.
-
----
-
-## 1. Color
-
-### 1.1 Principles
-
-1. **Layered neutrals, one accent.** Depth comes from four surface steps and 1 px borders — not shadows, not gradients.
-2. **Blue means action.** Accent marks primary actions, active navigation and focus. Nothing decorative uses it.
-3. **Colour never carries meaning alone.** Status = dot + word; selection = border + fill; errors = icon + text.
-4. **Dark is canonical.** The light theme mirrors the same roles with the same hierarchy.
-
-### 1.2 Surface ladder (dark)
-
-| Step | Token | Hex | Used for |
-|---|---|---|---|
-| 0 | `--bg` | `#0B0E14` | Window canvas, inputs, recessed areas |
-| 1 | `--surface` | `#111622` | Left rail, top bar, cards |
-| 2 | `--surface-elevated` | `#171D2C` | Popovers, modal header, menus |
-| 3 | `--surface-subtle` | `#1C2436` | Hover fills, segmented control track |
-| Line | `--border` | `#252F44` | Every structural divider |
-| Line+ | `--border-strong` | `#34425F` | Emphasized edges, selected outline, scrollbar |
-
-### 1.3 Text and accent
-
-| Token | Hex | Contrast on `--bg` | Use |
-|---|---|---|---|
-| `--fg` | `#EEF2F9` | 17.2:1 | Headings, primary text |
-| `--fg-muted` | `#93A1B8` | 7.4:1 | Secondary text, labels, inactive nav |
-| `--fg-subtle` | `#74839C` | 5.0:1 | Captions, metadata, placeholders (was `#66758F` at 4.1:1 — fails AA) |
-| `--accent` | `#3B82F6` | 5.3:1 | Links, icons, active indicators, focus ring |
-| `--accent-solid` | `#2563EB` | white text 5.2:1 | **Filled primary buttons** (current white-on-#3B82F6 was 3.7:1 — fails AA) |
-| `--accent-solid-hover` | `#1D4ED8` | white text 6.7:1 | Primary hover/pressed |
-| `--accent-soft` | `rgba(59,130,246,.14)` | — | Selected rows, soft badges |
-| `--brand` | `#1E3BFF` | — | **Splash art, icon, brand moments only — never UI controls** |
-
-### 1.4 Semantic tones
-
-| Role | Solid | Soft fill | Use |
-|---|---|---|---|
-| Success | `#10B981` | 14% | Connected runtime, completed jobs |
-| Warning | `#F59E0B` | 14% | Disconnected runtime, missing model |
-| Danger | `#EF4444` | 14% | Destructive actions, failed jobs |
-| Info | `#06B6D4` | 14% | Local-only / privacy notes, tips |
-
-### 1.5 Overlays and focus
-
-- Scrim `--overlay`: `rgba(5,7,12,.72)` for modals and drawers.
-- Focus ring: 2 px `--accent`, 2 px offset — on every interactive element.
-- Selected card/row: `--border-strong` outline + `--accent-soft` fill.
-- Light theme: keep the existing `html[data-theme="light"]` values; roles stay identical.
-
-### 1.6 Colour rules
-
-- At most one soft gradient in the whole app: the Home hero. Every other surface is flat.
-- No coloured glows, no tinted shadows, no translucent panels.
-- Images sit on `--bg`, never on a coloured backdrop.
-- Never place `--fg-subtle` on `--surface-subtle`; step up to `--fg-muted` there.
+Status: **Implemented (Milestone 02 — KIREA Atelier)** · 2026-12-24
+Source of truth: `src/renderer/index.css`, `src/renderer/components/ui/Primitives.tsx`, `src/renderer/app/SidebarNav.tsx`, `src/renderer/App.tsx`.
 
 ---
 
-## 2. Structure
+## 1. Visual Principles
 
-### 2.1 Window frame
+1. **Content before chrome.** Generated artwork and creative canvases command the viewport; navigation and status surfaces stay quiet, flat, and compact.
+2. **Layered neutrals, hairline edges.** Depth comes from stepped obsidian/warm-paper surfaces and 1 px hairline borders — never heavy shadows or neon gradients.
+3. **Calm status language.** Idle lazy-stopped ComfyUI reads `Standby` (neutral tone, static dot) rather than a pulsing warning; electric blue marks interactive focus, active indicators, and primary commit actions.
+4. **Accessible contrast in both themes.** Dark (Obsidian Atelier) is canonical; Light (Warm-Paper Atelier) mirrors every token role with the same contrast hierarchy.
+5. **Motion restraint.** Fast ease-out micro-transitions only, respecting `prefers-reduced-motion`.
 
-```
-┌ Windows title bar (native, untouched) ───────────────────────┐
-├ 52 px status bar ────────────────────────────────────────────┤
-│ GPU · VRAM │ ComfyUI status · Start Engine │ Studio           │
-├ 240 px rail ─┬ main viewport (24 px padding) ────────────────┤
-│ brand        │ PageHeader: title · meta · actions             │
-│ WORKSPACE    │ ─────────────────────────────────────────────  │
-│  Home        │                                                │
-│  Create      │ content template                                │
-│  Explore     │                                                │
-│  Library     │                                                │
-│ STUDIO       │                                                │
-│  Characters  │                                                │
-│  Stories     │                                                │
-│  Models      │                                                │
-│  Workflows   │                                                │
-│ SYSTEM       │                                                │
-│  Queue  [n]  │                                                │
-│  Settings    │                                                │
-│ theme toggle │                                                │
-└──────────────┴────────────────────────────────────────────────┘
-```
+## 2. Color Tokens
 
-- Rail: 240 px ≥1280 px wide, 64 px icon-only with tooltips at 1080–1279 px. Groups are separated by a 10 px uppercase label and 12 px gap.
-- Top bar is the only persistent status surface: hardware, runtime state, Start Engine, and a contextual Studio/New action. Page-specific actions live in the page header.
-- Content scrolls; rail and top bar are fixed. Page padding 24 px, section gap 24 px, card padding 16 px.
+### 2.1 Dark — Obsidian Atelier (`html[data-theme="dark"]`)
 
-### 2.2 Vertical rhythm and controls
-
-| Token | Value |
-|---|---|
-| Space scale | 4 · 8 · 12 · 16 · 20 · 24 · 32 · 40 · 48 |
-| Control height | 32 secondary · 36 primary · 28 compact |
-| Radius | 6 input · 8 button · 12 card · 16 panel/modal · full chip |
-| Card gap | 16 (dense) / 20 (default) |
-| Page header height | title 26 + meta 18 + 20 padding, border-bottom 1 px |
-| Z-index | content 0 · sticky 10 · drawer 20 · popover 30 · modal 40 · toast 50 |
-
-### 2.3 Page templates
-
-**T1 Dashboard — Home.** Hero (single gradient), 4 stat tiles, recent images strip, presets grid.
-**T2 Browse — Explore, Library, Models, Characters, Stories.** Sticky toolbar (search · filter · sort · view) + responsive grid; selection bar appears when items are selected.
-**T3 Workbench — Create, Story Studio, Canvas.** Left controls 320 px, center canvas flexible, right inspector 280 px; left/right collapse independently; center never scrolls sideways.
-**T4 Manager — Queue, Workflows, Settings.** Header + toolbar + list; Settings uses 200 px section nav and a 720 px form column.
-**T5 Inspector — image preview, model/character detail.** Overlay at z-40 with metadata rail beside the artwork.
-
-Workbench:
-
-```
-┌ PageHeader: Create · [txt2img|img2img] · [Generate] ┐
-├ 320 controls ──┬ result canvas ─────────┬ 280 inspector ┤
-│ prompt        │                          │ queue         │
-│ negative      │   image / empty state    │ outputs       │
-│ model / LoRA  │                          │ presets       │
-│ size / steps  │   compare · batch strip  │ history       │
-│ advanced ▾    │                          │               │
-└───────────────┴──────────────────────────┴───────────────┘
-```
-
-### 2.4 Grid behaviour
-
-| Width | Rail | Card grid | Workbench |
-|---|---|---|---|
-| 1080–1279 | 64 icon rail | 2–3 cols | inspector collapses to tabs |
-| 1280–1599 | 240 rail | 3–4 cols | three zones |
-| ≥1600 | 240 rail | 4–6 cols | three zones, content capped at 1600 px |
-
-### 2.5 Structural rules
-
-- One H1 per page, inside the PageHeader. Cards use H3.
-- Primary action sits top-right of the page header; destructive actions live in overflow menus, never next to primary.
-- No nested cards. Use section dividers inside a card.
-- Toolbars stick under the top bar; they never float over content.
-- Empty states are designed, centred, with one action.
-
----
-
-## 3. Typography
-
-### 3.1 Family
-
-| Role | Family | Why |
+| Token | Hex | Role |
 |---|---|---|
-| UI | `"Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, sans-serif` | Native to Windows, zero download, crisp at 11–14 px, matches the flat editorial tone |
-| Data | `"Cascadia Mono", Consolas, "Courier New", monospace` | Seeds, hashes, dimensions, file paths |
+| `--bg` | `#111215` | Main viewport ground, inputs |
+| `--surface` | `#17181c` | Left rail, top bar, cards |
+| `--surface-elevated` | `#1e2026` | Popovers, modal headers, menus |
+| `--surface-subtle` | `#24262e` | Hover fills, active nav/tab surface |
+| `--border` | `#2a2c35` | Hairline structural borders |
+| `--border-strong` | `#3b3e4a` | Emphasized edges, scrollbar |
+| `--divider` | `#20222a` | Internal row dividers |
+| `--well` | `#0b0c0e` | Recessed image wells, log consoles, telemetry tiles |
+| `--fg` | `#f4f2ed` | Primary gallery off-white ink |
+| `--fg-muted` | `#9e9fa8` | Secondary labels, inactive nav |
+| `--fg-subtle` | `#7e808a` | Captions, metadata |
+| `--fg-faint` | `#676974` | Group labels, placeholders |
 
-No bundled font in the UI. The splash keeps its Bodoni wordmark as the only serif moment; the app itself stays sans so the two never compete. (Cinzel stays rejected.)
+### 2.2 Light — Warm-Paper Atelier (`html[data-theme="light"]`)
 
-### 3.2 Scale
+| Token | Hex | Role |
+|---|---|---|
+| `--bg` | `#f5f2eb` | Warm-paper viewport ground |
+| `--surface` | `#fcfaf6` | Left rail, top bar, cards |
+| `--surface-elevated` | `#ffffff` | Popovers, modal headers |
+| `--surface-subtle` | `#ece6da` | Hover fills, active nav/tab surface |
+| `--border` | `#ded8cb` | Hairline structural borders |
+| `--border-strong` | `#c9c0ae` | Emphasized edges |
+| `--divider` | `#e6dfd2` | Internal dividers |
+| `--well` | `#e9e3d7` | Recessed image wells, log consoles, telemetry tiles |
 
-| Role | Size / line | Weight | Tracking | Use |
-|---|---|---|---|---|
-| Display | 28 / 34 | 700 | -0.02em | Home hero only |
-| H1 | 20 / 26 | 700 | -0.01em | Page title |
-| H2 | 16 / 22 | 600 | 0 | Section / modal title |
-| H3 | 14 / 20 | 600 | 0 | Card title |
-| Body | 14 / 20 | 400 | 0 | Default text |
-| Small | 13 / 18 | 400 | 0 | Helper text, table cells |
-| Caption | 11 / 16 | 600 | 0.06em uppercase | Group labels, badges, meta |
-| Mono | 11 / 16 | 400 | 0 | Seed, size, IDs |
+### 2.3 Brand & Semantic Accents
 
-Only three weights exist: 400, 600, 700. Readouts use tabular numerals.
-
-### 3.3 Typography rules
-
-- Sentence case everywhere; uppercase only for 11 px caption labels and badges.
-- Body measure capped at 68 characters; form column 720 px max.
-- Numbers in tables, sliders and metadata are tabular and right-aligned when compared.
-- Truncate with ellipsis on one line; never wrap button labels.
-- Focus is communicated by the ring, not by bolder text.
-
-### 3.4 Where the three systems meet
-
-| Surface | Colour | Structure | Type |
+| Token | Dark | Light | Role |
 |---|---|---|---|
-| Home | Hero gradient + 4 stat tiles | T1 | Display + H3 + caption |
-| Create | Controls on surface, canvas on bg | T3 | H1 + body 13/14 + mono readouts |
-| Library | Tiles on bg, no card chrome | T2 | H1 + caption meta, tabular counts |
-| Models | Table or grid toggle | T2/T4 | H2 rows + mono file size |
-| Settings | Section nav + form column | T4 | H2 sections + form labels |
+| `--sand` | `#d6c6a8` | `#d6c6a8` | Primary identity actions & wordmark (`ATELIER`) |
+| `--accent` | `#4f7bfc` | `#4f7bfc` | Focus rings, active rail bar, commit buttons, progress |
+| `--terracotta` | `#d9846f` | `#a94f37` | Creative mode / secondary studio accent |
+| `--success` | `#35b98a` | `#0a7a56` | Connected engine, completed jobs |
+| `--warning` | `#d9a13a` | `#8a5a12` | Starting engine, non-fatal warnings |
+| `--danger` | `#e87070` | `#c02b2b` | Destructive actions, failed jobs |
 
----
+## 3. Window Shell & Navigation
 
-## 4. Decisions requested
+```
+┌ Native Windows title bar ────────────────────────────────────────────────┐
+├ 52–208 px rail ┬ 40 px top status bar ───────────────────────────────────┤
+│ KIREA ATELIER  │ GPU · free VRAM  │  Queue [n]  │  Standby  │  Create    │
+│                ├─────────────────────────────────────────────────────────┤
+│ WORKSPACE      │ Compact workspace header (36 px Create / compact SH)    │
+│ ▏Create        │ ─────────────────────────────────────────────────────── │
+│  Canvas        │                                                         │
+│  Motion        │ Active workspace viewport                               │
+│  Library       │ (Create/Motion: tight studio padding; others: 1680 max) │
+│ STUDIO         │                                                         │
+│  Model Hub     │                                                         │
+│  Training      │                                                         │
+│ ────────────── │                                                         │
+│  System        │                                                         │
+│  Theme switch  │                                                         │
+└────────────────┴─────────────────────────────────────────────────────────┘
+```
 
-1. **Accent** — split `--accent` (#3B82F6, text/focus) from `--accent-solid` (#2563EB, filled buttons) — recommended; the current pair fails AA. Alternative: unify on brand #1E3BFF.
-2. **Rail** — grouped 240 px rail that collapses to icons below 1280 px — recommended. Alternatives: always-icon rail, top tabs.
-3. **Font** — system Segoe UI + Cascadia Mono, no bundled fonts — recommended. Alternative: add a serif display for page titles.
-4. **Light theme** — keep functional parity (recommended) or freeze dark-only during the redesign.
+- **Sidebar (`SidebarNav.tsx`):** `w-14` (icon rail) below 1280 px, `w-52` at ≥1280 px. Seven workspaces grouped into `Workspace` (`Create`, `Canvas`, `Motion`, `Library`), `Studio` (`Model Hub`, `Training`), and pinned `System`. Active items use a quiet `bg-surface-subtle` fill with a 2 px left `--accent` bar rather than a saturated full-width pill.
+- **Top bar (`App.tsx`):** slim `h-10` status strip with GPU name, free/total VRAM, compact `Queue` button (showing active count badge), calm `Standby` / `Engine Ready` status badge, conditional `Start Engine`, and contextual `Create` shortcut.
+- **Brand mark (`BrandMark.tsx`):** `KIREA` wordmark paired with monospace `ATELIER` sub-label.
+
+## 4. Typography
+
+- **Sans:** `Manrope` (`400–800`) bundled locally in `src/renderer/fonts/`.
+- **Mono:** `Geist Mono` (`100–900`) with `tabular-nums` for VRAM, RAM, timings, seeds, dimensions, and counts.
+- **Scale (`@theme inline`):**
+  - `--text-h1`: `22px / 28px`, weight `700`, tracking `-0.025em`
+  - `--text-h2`: `16px / 22px`, weight `600`, tracking `-0.015em`
+  - `--text-h3`: `14px / 20px`, weight `600`, tracking `-0.01em`
+  - `--text-body`: `14px / 21px`
+  - `--text-small`: `13px / 19px`
+  - `--text-caption`: `11px / 16px`
+  - `.label-mono`: `10px / 14px`, uppercase, tracking `0.12em`
+
+## 5. Workspace Standards
+
+- **Create:** single 36 px studio header row with `Creative` / `Advanced` segmented tablist, `Settings` and `Inspector` toggles; `DEFAULT_INSPECTOR_OPEN = false` so the canvas leads.
+- **Canvas (`StoryStudioPage`):** compact `SectionHeader`, clean storyboard/layout workspace.
+- **Motion (`VideoStudioPage`):** compact sticky `SectionHeader` with calm `Standby` badge and workflow count.
+- **Model Hub (`ModelsPage`):** compact sticky `SectionHeader` with unified segmented tabs (`Local Vault`, `Discover Hub`, `Downloads`).
+- **Library (`LibraryPage`):** compact sticky filter bar, hairline `bg-well` media cards (`rounded-lg`), `React.memo` on `MediaCard`/`MediaRow`, `decoding="async"` on `<img>`, and `.atelier-card-vis` (`content-visibility: auto; contain-intrinsic-size: 240px 280px`) to skip offscreen layout/paint.
+- **Training (`TrainingPage`):** shared compact `SectionHeader`, recessed `bg-well` telemetry graph and training logs console (no hardcoded hex backgrounds).
+- **System (`SettingsPage`):** compact `SectionHeader`, quiet left-bar section rail with `Tools` quick links (`Job Queue`, `Workflows`), `bg-well` Resource Engine telemetry tiles, and Eco / Adaptive / Performance / Custom profile controls.
+
+## 6. Performance & Rendering Rules
+
+- **Route-level code splitting:** keep `CreatePage` eager; lazy-load all other workspaces and `ImagePreviewModal` (mounted only when open) via `React.lazy` + `<Suspense>`. Initial JS bundle stays well below the pre-M02 `1,101 kB` monolith (`682.57 kB` after M02).
+- **Lazy workspace hydration:** `useAppController.ts` fetches only boot-critical state (`listImages({ limit: 60 })`), defers `getUpdateState` (+2.5 s) and `scanModels` (+5 s), and hydrates catalog/downloads/stories/canvases/collections/prompts once per slice on first workspace visit.
+- **Visibility-aware polling:** hardware polling skips ticks while `document.hidden`, runs every 30 s when idle and 5 s during active work, and refreshes on `visibilitychange`. Runtime polling runs only when `status === "starting"`.
+- **Card defaults:** `Card` defaults to `variant="flat"` (`bg-transparent`); use `variant="raised"` only where an explicit raised sheet is needed.

@@ -99,6 +99,7 @@ export const MediaImage: React.FC<
       alt={alt}
       className={normalizedClass}
       src={resolvedSrc}
+      decoding="async"
       onError={() => {
         setFailed(true);
         onLoadFailure?.();

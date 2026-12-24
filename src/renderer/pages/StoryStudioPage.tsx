@@ -520,10 +520,11 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <SectionHeader
-        title="Story Studio"
-        subtitle="Sequence scenes, inherit characters and LoRA recipes, and render the story on stock workflows."
+        compact
+        title="Canvas"
+        subtitle="Sequence scenes, arrange compositions, attach LoRA recipes, and export storyboard sheets."
         actions={
           <>
             {activeStory && (

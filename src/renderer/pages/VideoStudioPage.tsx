@@ -382,24 +382,25 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <SectionHeader
         sticky
-        title="Video Studio"
-        subtitle="Local text-to-video and image-to-video through native ComfyUI video nodes. Aspect ratios and durations follow each model's validated grid instead of a fixed 16:9 frame."
+        compact
+        title="Motion"
+        subtitle="Local text-to-video and image-to-video on validated aspect ratio and frame grids."
         actions={
           <div className="flex items-center gap-2">
-            <Badge tone={runtime.status === "connected" ? "success" : "warning"}>
+            <Badge tone={runtime.status === "connected" ? "success" : "neutral"}>
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  runtime.status === "connected" ? "bg-success" : "bg-warning"
+                  runtime.status === "connected" ? "bg-success" : "bg-fg-subtle"
                 }`}
               />
               {runtime.status === "connected"
-                ? `ComfyUI v${runtime.comfyVersion ?? "connected"}`
-                : "ComfyUI offline"}
+                ? `Engine v${runtime.comfyVersion ?? "ready"}`
+                : "Standby"}
             </Badge>
-            <Badge tone="accent">{videoWorkflows.length} video workflows</Badge>
+            <Badge tone="accent">{videoWorkflows.length} workflows</Badge>
           </div>
         }
       />

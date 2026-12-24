@@ -115,7 +115,7 @@ impl ResourceConfig {
                     reserve_vram_mb: reserve,
                     idle_unload_seconds: 180,
                     auto_stop_idle_seconds: 0,
-                    max_ram_usage_pct: 82.0,
+                    max_ram_usage_pct: 86.0,
                     max_vram_usage_pct: 88.0,
                     auto_unload_on_pressure: true,
                     auto_unload_before_training: true,
@@ -357,6 +357,46 @@ pub(crate) fn evaluate_memory_pressure(
     (MemoryPressureLevel::Nominal, None)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreWorkloadReclaimAction {
+    None,
+    /// Free transient caches while keeping loaded model weights resident.
+    CacheTrim(&'static str),
+    /// Unload loaded models and clear transient caches.
+    FullUnload(&'static str),
+}
+
+pub(crate) fn decide_pre_workload_reclaim(
+    profile: ResourceProfile,
+    cfg: &ResourceConfig,
+    pressure: MemoryPressureLevel,
+    model_changed: bool,
+    residency: &str,
+    is_training: bool,
+) -> PreWorkloadReclaimAction {
+    if is_training && cfg.auto_unload_before_training {
+        return PreWorkloadReclaimAction::FullUnload("pre_training_unload");
+    }
+    if model_changed && profile == ResourceProfile::Eco {
+        return PreWorkloadReclaimAction::FullUnload("eco_model_switch");
+    }
+    if cfg.auto_unload_on_pressure {
+        match pressure {
+            MemoryPressureLevel::Critical => {
+                return PreWorkloadReclaimAction::FullUnload("critical_memory_pressure");
+            }
+            MemoryPressureLevel::Elevated if model_changed => {
+                return PreWorkloadReclaimAction::FullUnload("adaptive_model_switch_pressure");
+            }
+            MemoryPressureLevel::Elevated if residency == "resident" => {
+                return PreWorkloadReclaimAction::CacheTrim("elevated_cache_trim");
+            }
+            _ => {}
+        }
+    }
+    PreWorkloadReclaimAction::None
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum WorkloadKind {
@@ -568,7 +608,7 @@ impl ResourceEngine {
         is_training: bool,
     ) -> Result<Option<String>, String> {
         let hw = detect_hardware_stats_fresh(&[]).await;
-        let (_profile, cfg) = ResourceConfig::from_settings(settings, hw.vram_total_mb);
+        let (profile, cfg) = ResourceConfig::from_settings(settings, hw.vram_total_mb);
         let (pressure, reason) =
             evaluate_memory_pressure(hw.system_ram_used_pct, hw.vram_used_pct, &cfg);
 
@@ -581,18 +621,16 @@ impl ResourceEngine {
             .filter(|m| !m.is_empty())
             .is_some_and(|next| prev_model.as_deref().is_some_and(|prev| prev != next));
 
-        let should_unload_for_training = is_training && cfg.auto_unload_before_training;
-        let should_unload_for_pressure = cfg.auto_unload_on_pressure
-            && (pressure == MemoryPressureLevel::Critical
-                || (pressure == MemoryPressureLevel::Elevated
-                    && (model_changed || residency == "resident")));
-        let should_unload_for_switch = model_changed
-            && matches!(
-                ResourceProfile::from_settings(settings),
-                ResourceProfile::Eco
-            );
+        let action = decide_pre_workload_reclaim(
+            profile,
+            &cfg,
+            pressure,
+            model_changed,
+            residency,
+            is_training,
+        );
 
-        if should_unload_for_training || should_unload_for_pressure || should_unload_for_switch {
+        if action != PreWorkloadReclaimAction::None {
             let own_client;
             let resolved_client = match client {
                 Some(c) => Some(c),
@@ -604,30 +642,45 @@ impl ResourceEngine {
             };
             if let Some(api) = resolved_client {
                 if api.get_system_stats().await.is_ok() {
-                    let reclaim_reason = if should_unload_for_training {
-                        "pre_training_unload"
-                    } else if should_unload_for_switch {
-                        "eco_model_switch"
-                    } else {
-                        "memory_pressure"
-                    };
-                    if api.free_memory(true, true).await.is_ok() {
-                        let mut guard = self.state.lock().await;
-                        guard.model_residency = "empty";
-                        guard.active_model = None;
-                        guard.unload_count = guard.unload_count.saturating_add(1);
-                        guard.reclaim_count = guard.reclaim_count.saturating_add(1);
-                        guard.last_reclaim_at = Some(crate::time_util::chrono_now());
-                        guard.last_reclaim_reason = Some(reclaim_reason.to_string());
-                        process.append_log(&format!(
-                            "[resource] Reclaimed ComfyUI memory ({reclaim_reason}{}).",
-                            reason
-                                .as_deref()
-                                .map(|r| format!(": {r}"))
-                                .unwrap_or_default()
-                        ));
-                        let _ = app.emit("resource-updated", json_event(reclaim_reason));
-                        return Ok(Some(reclaim_reason.to_string()));
+                    match action {
+                        PreWorkloadReclaimAction::FullUnload(reclaim_reason) => {
+                            if api.free_memory(true, true).await.is_ok() {
+                                let mut guard = self.state.lock().await;
+                                guard.model_residency = "empty";
+                                guard.active_model = None;
+                                guard.unload_count = guard.unload_count.saturating_add(1);
+                                guard.reclaim_count = guard.reclaim_count.saturating_add(1);
+                                guard.last_reclaim_at = Some(crate::time_util::chrono_now());
+                                guard.last_reclaim_reason = Some(reclaim_reason.to_string());
+                                process.append_log(&format!(
+                                    "[resource] Reclaimed ComfyUI memory ({reclaim_reason}{}).",
+                                    reason
+                                        .as_deref()
+                                        .map(|r| format!(": {r}"))
+                                        .unwrap_or_default()
+                                ));
+                                let _ = app.emit("resource-updated", json_event(reclaim_reason));
+                                return Ok(Some(reclaim_reason.to_string()));
+                            }
+                        }
+                        PreWorkloadReclaimAction::CacheTrim(reclaim_reason) => {
+                            if api.free_memory(false, true).await.is_ok() {
+                                let mut guard = self.state.lock().await;
+                                guard.reclaim_count = guard.reclaim_count.saturating_add(1);
+                                guard.last_reclaim_at = Some(crate::time_util::chrono_now());
+                                guard.last_reclaim_reason = Some(reclaim_reason.to_string());
+                                process.append_log(&format!(
+                                    "[resource] Trimmed ComfyUI cache while keeping model resident ({reclaim_reason}{}).",
+                                    reason
+                                        .as_deref()
+                                        .map(|r| format!(": {r}"))
+                                        .unwrap_or_default()
+                                ));
+                                let _ = app.emit("resource-updated", json_event(reclaim_reason));
+                                return Ok(Some(reclaim_reason.to_string()));
+                            }
+                        }
+                        PreWorkloadReclaimAction::None => {}
                     }
                 }
             }
@@ -882,14 +935,16 @@ pub(crate) async fn get_resource_profile_plan(
 #[cfg(test)]
 mod tests {
     use super::{
-        evaluate_memory_pressure, plan_comfy_launch_args, MemoryPressureLevel, ResourceConfig,
-        ResourceEngine, ResourceProfile, WorkloadKind,
+        decide_pre_workload_reclaim, evaluate_memory_pressure, plan_comfy_launch_args,
+        MemoryPressureLevel, PreWorkloadReclaimAction, ResourceConfig, ResourceEngine,
+        ResourceProfile, WorkloadKind,
     };
     use crate::native_runtime::CliFlagSupport;
 
     fn all_flags() -> CliFlagSupport {
         CliFlagSupport {
             disable_auto_launch: true,
+            disable_manager_ui: true,
             user_directory: true,
             database_url: true,
             disable_smart_memory: true,
@@ -933,17 +988,105 @@ mod tests {
     #[test]
     fn evaluates_nominal_elevated_and_critical_memory_pressure() {
         let cfg = ResourceConfig::for_profile(ResourceProfile::Adaptive, 16_376);
+        assert_eq!(cfg.max_ram_usage_pct, 86.0);
         assert_eq!(
-            evaluate_memory_pressure(50.0, 40.0, &cfg).0,
+            evaluate_memory_pressure(83.5, 40.0, &cfg).0,
             MemoryPressureLevel::Nominal
         );
         assert_eq!(
-            evaluate_memory_pressure(85.0, 40.0, &cfg).0,
+            evaluate_memory_pressure(87.5, 40.0, &cfg).0,
             MemoryPressureLevel::Elevated
         );
         assert_eq!(
             evaluate_memory_pressure(50.0, 96.0, &cfg).0,
             MemoryPressureLevel::Critical
+        );
+    }
+
+    #[test]
+    fn pre_workload_reclaim_unloads_before_training() {
+        let cfg = ResourceConfig::for_profile(ResourceProfile::Adaptive, 16_376);
+        assert_eq!(
+            decide_pre_workload_reclaim(
+                ResourceProfile::Adaptive,
+                &cfg,
+                MemoryPressureLevel::Nominal,
+                false,
+                "resident",
+                true,
+            ),
+            PreWorkloadReclaimAction::FullUnload("pre_training_unload")
+        );
+    }
+
+    #[test]
+    fn pre_workload_reclaim_trims_cache_on_same_model_elevated_pressure() {
+        let cfg = ResourceConfig::for_profile(ResourceProfile::Adaptive, 16_376);
+        assert_eq!(
+            decide_pre_workload_reclaim(
+                ResourceProfile::Adaptive,
+                &cfg,
+                MemoryPressureLevel::Elevated,
+                false,
+                "resident",
+                false,
+            ),
+            PreWorkloadReclaimAction::CacheTrim("elevated_cache_trim")
+        );
+    }
+
+    #[test]
+    fn pre_workload_reclaim_unloads_on_model_switch_under_eco_or_pressure() {
+        let eco_cfg = ResourceConfig::for_profile(ResourceProfile::Eco, 16_376);
+        assert_eq!(
+            decide_pre_workload_reclaim(
+                ResourceProfile::Eco,
+                &eco_cfg,
+                MemoryPressureLevel::Nominal,
+                true,
+                "resident",
+                false,
+            ),
+            PreWorkloadReclaimAction::FullUnload("eco_model_switch")
+        );
+        let adaptive_cfg = ResourceConfig::for_profile(ResourceProfile::Adaptive, 16_376);
+        assert_eq!(
+            decide_pre_workload_reclaim(
+                ResourceProfile::Adaptive,
+                &adaptive_cfg,
+                MemoryPressureLevel::Elevated,
+                true,
+                "resident",
+                false,
+            ),
+            PreWorkloadReclaimAction::FullUnload("adaptive_model_switch_pressure")
+        );
+    }
+
+    #[test]
+    fn pre_workload_reclaim_unloads_on_critical_pressure_and_skips_nominal() {
+        let cfg = ResourceConfig::for_profile(ResourceProfile::Adaptive, 16_376);
+        assert_eq!(
+            decide_pre_workload_reclaim(
+                ResourceProfile::Adaptive,
+                &cfg,
+                MemoryPressureLevel::Critical,
+                false,
+                "resident",
+                false,
+            ),
+            PreWorkloadReclaimAction::FullUnload("critical_memory_pressure")
+        );
+        assert_eq!(
+            decide_pre_workload_reclaim(
+                ResourceProfile::Adaptive,
+                &cfg,
+                MemoryPressureLevel::Nominal,
+                false,
+                "resident",
+                false,
+            ),
+            PreWorkloadReclaimAction::None
         );
     }
 

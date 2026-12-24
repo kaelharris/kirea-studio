@@ -603,40 +603,43 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
   ).slice(0, 8);
 
   return (
-    <div className="space-y-5">
-      <div className="sticky -top-6 z-10 -mx-6 space-y-3 border-b border-border bg-bg px-6 pb-3 pt-6">
+    <div className="space-y-4">
+      <div className="sticky -top-4 z-10 -mx-4 space-y-2 border-b border-border bg-bg/95 backdrop-blur-sm px-4 pb-2 pt-3">
         <SectionHeader
-          title="Model Vault & Civitai Hub"
-          subtitle="Non-destructive discovery across existing ComfyUI folders, Civitai browsing, and verified downloads."
+          compact
+          title="Model Hub"
+          subtitle="Local checkpoints and LoRAs, Civitai and Hugging Face discovery, and verified downloads."
           actions={
             mode === "vault" ? (
               <Button
+                size="sm"
                 variant="secondary"
                 loading={scanning}
                 onClick={() => void handleScan()}
               >
-                <RefreshCw className="w-4 h-4" />
-                Rescan Models
+                <RefreshCw className="w-3.5 h-3.5" />
+                Rescan
               </Button>
             ) : mode === "hub" && hubProvider !== "huggingface" ? (
               <Button
+                size="sm"
                 variant="secondary"
                 loading={hubLoading}
                 onClick={() => void fetchHub(null, false)}
               >
-                <RefreshCw className="w-4 h-4" />
-                Refresh Hub
+                <RefreshCw className="w-3.5 h-3.5" />
+                Refresh
               </Button>
             ) : undefined
           }
         />
 
-        <div className="inline-flex flex-wrap gap-1 rounded-md border border-border bg-surface p-1">
+        <div className="inline-flex flex-wrap gap-0.5 rounded-md border border-border bg-surface p-0.5">
           {(
             [
-              ["vault", "01 // LOCAL VAULT"],
-              ["hub", "02 // CIVITAI HUB"],
-              ["downloads", "03 // DOWNLOADS"],
+              ["vault", "Local Vault"],
+              ["hub", "Discover Hub"],
+              ["downloads", "Downloads"],
             ] as Array<[PageMode, string]>
           ).map(([id, label]) => (
             <button
@@ -644,19 +647,19 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
               type="button"
               aria-pressed={mode === id}
               onClick={() => setMode(id)}
-              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[3px] border px-3 font-mono text-[11px] font-medium uppercase tracking-[0.08em] transition-colors ${
+              className={`inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-sm px-2.5 text-xs transition-colors ${
                 mode === id
-                  ? "border-border-strong bg-surface-subtle text-fg"
-                  : "border-transparent text-fg-muted hover:text-fg hover:bg-surface-subtle"
+                  ? "bg-surface-subtle font-semibold text-fg"
+                  : "font-medium text-fg-muted hover:text-fg hover:bg-surface-subtle/60"
               }`}
             >
               {label}
               {id === "downloads" && activeDownloads.length > 0 && (
                 <span
-                  className={`inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-[3px] text-[10px] font-bold ${
+                  className={`inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-sm font-mono text-[10px] font-semibold tabular-nums ${
                     mode === id
-                      ? "bg-accent-solid text-white"
-                      : "bg-warning-soft text-warning border border-warning/30"
+                      ? "bg-accent-soft text-accent-hover"
+                      : "bg-warning-soft text-warning"
                   }`}
                 >
                   {activeDownloads.length}

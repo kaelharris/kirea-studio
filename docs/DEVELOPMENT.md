@@ -61,8 +61,9 @@ npm install
 src-tauri/
   src/
     lib.rs               Tauri app setup, 133 allowlisted commands, MediaAccessCache, kirea-media Range streaming
-    resource_engine.rs   Eco/Adaptive/Performance/Custom profiles, GPU lease scheduler, /free reclaim, OOM recovery
+    resource_engine.rs   Eco/Adaptive/Performance/Custom profiles, GPU lease scheduler, cache-trim vs full /free reclaim, OOM recovery
     hardware_stats.rs    Cached single-call nvidia-smi + Win32 CPU/RAM/process-tree telemetry
+    native_runtime.rs    60 s path cache, --disable-manager-ui, Performance-only --fast, 2-phase TCP+HTTP startup probing + async node count warm
     canvas_export.rs     Offscreen WebView2 PNG/PDF canvas export
     comfy_*.rs           ComfyUI HTTP/WS client (/free + system stats), workflow builder, runtime manager
     library_store.rs     Cached RO SQLite + TTL file-exists cache + SQL pagination + scoped lineage
@@ -114,8 +115,9 @@ Whenever adding or removing a Tauri command, keep all three registration sites i
 2. `src-tauri/build.rs` (`AppManifest::commands(&[...])`)
 3. `src-tauri/capabilities/default.json` (`allow-<kebab-case>`)
 
-- **Resource Engine benchmark (RTX 4070 Ti SUPER):** `node scripts/benchmark-resource-engine.mjs docs/migration/benchmarks/2026-12-24-m01/gpu-workloads.json` (lazy start, cold/warm gen, Eco switch, cancel, `/free` unload, full stop reclaim, zero DB residue).
-- **Shell & Library benchmark:** `node scripts/benchmark-runtimes.mjs tauri 5 <out.json>`.
+- **Resource Engine benchmark (RTX 4070 Ti SUPER):** `node scripts/benchmark-resource-engine.mjs docs/migration/benchmarks/2026-12-24-m02/gpu-workloads.json` (lazy start with `tcp_ready_ms`/`api_ready_ms`, cold/warm gen with Adaptive cache-trim verification, Eco switch, cancel, `/free` unload, full stop reclaim, zero DB residue).
+- **Shell & Library benchmark:** `node scripts/benchmark-runtimes.mjs tauri 5 docs/migration/benchmarks/2026-12-24-m02/tauri-shell.json`.
+- **UI design system:** see [UI System Design — KIREA Atelier](UI_SYSTEM_DESIGN.md) for tokens, workspace standards, lazy hydration, and code-splitting rules.
 
 ## Packaging & Release Pipeline
 

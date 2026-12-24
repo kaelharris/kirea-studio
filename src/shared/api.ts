@@ -103,6 +103,7 @@ export interface LibraryFilters {
   favoriteOnly?: boolean;
   collectionId?: string | null;
   sortBy?: "newest" | "oldest" | "name";
+  limit?: number;
 }
 
 export interface TrainingDatasetSummary {

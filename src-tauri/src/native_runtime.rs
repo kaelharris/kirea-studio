@@ -10,11 +10,41 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, State};
 
 const MAX_RUNTIME_LOG_LINES: usize = 500;
+const DISCOVERED_PATHS_CACHE_TTL: Duration = Duration::from_secs(60);
+
+type DiscoveredPathsCache = Mutex<Option<(Vec<String>, Instant)>>;
+static DISCOVERED_PATHS_CACHE: OnceLock<DiscoveredPathsCache> = OnceLock::new();
+
+pub(crate) fn invalidate_discovered_paths_cache() {
+    if let Some(cache) = DISCOVERED_PATHS_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            *guard = None;
+        }
+    }
+}
+
+pub(crate) fn discover_existing_comfy_paths_cached(force_refresh: bool) -> Vec<String> {
+    let cache = DISCOVERED_PATHS_CACHE.get_or_init(|| Mutex::new(None));
+    if !force_refresh {
+        if let Ok(guard) = cache.lock() {
+            if let Some((ref paths, cached_at)) = *guard {
+                if cached_at.elapsed() < DISCOVERED_PATHS_CACHE_TTL {
+                    return paths.clone();
+                }
+            }
+        }
+    }
+    let fresh = discover_existing_comfy_paths();
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((fresh.clone(), Instant::now()));
+    }
+    fresh
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct RuntimeProcess {
@@ -340,6 +370,7 @@ pub(crate) struct CliFlagSupport {
     pub(crate) database_url: bool,
     pub(crate) user_directory: bool,
     pub(crate) disable_auto_launch: bool,
+    pub(crate) disable_manager_ui: bool,
     pub(crate) lowvram: bool,
     pub(crate) normalvram: bool,
     pub(crate) highvram: bool,
@@ -357,6 +388,7 @@ pub(crate) fn detect_cli_flag_support(comfy_dir: &Path) -> CliFlagSupport {
         database_url: content.contains("--database-url"),
         user_directory: content.contains("--user-directory"),
         disable_auto_launch: content.contains("--disable-auto-launch"),
+        disable_manager_ui: content.contains("--disable-manager-ui"),
         lowvram: content.contains("--lowvram"),
         normalvram: content.contains("--normalvram"),
         highvram: content.contains("--highvram"),
@@ -417,7 +449,7 @@ pub(crate) async fn make_runtime_state(
 ) -> Result<RuntimeState, String> {
     let settings = settings_for_app(app)?;
     let (managed_pid, managed_owned) = process_snapshot(process)?;
-    let detected_external_paths = discover_existing_comfy_paths();
+    let detected_external_paths = discover_existing_comfy_paths_cached(false);
     let installed_managed_path = resolve_comfy_install_layout(&settings.managed_comfy_path)
         .map(|l| l.root_path.to_string_lossy().into_owned());
     let is_configured_path_valid = active_layout(&settings).is_some();
@@ -512,6 +544,7 @@ pub(crate) async fn discover_runtime(
     app: tauri::AppHandle,
     process: State<'_, RuntimeProcess>,
 ) -> Result<RuntimeState, String> {
+    invalidate_discovered_paths_cache();
     let state = make_runtime_state(&app, process.inner(), false).await?;
     emit_runtime_state(&app, &state);
     Ok(state)
@@ -637,6 +670,9 @@ async fn start_runtime_inner(
     if flags.disable_auto_launch {
         args.push("--disable-auto-launch".into());
     }
+    if flags.disable_manager_ui {
+        args.push("--disable-manager-ui".into());
+    }
     if flags.user_directory {
         args.push("--user-directory".into());
         args.push(comfy_user_dir.to_string_lossy().into_owned());
@@ -659,7 +695,7 @@ async fn start_runtime_inner(
     if let Some(engine) = app.try_state::<crate::resource_engine::ResourceEngine>() {
         engine.record_launch_plan(launch_plan).await;
     }
-    if flags.fast {
+    if flags.fast && res_profile == crate::resource_engine::ResourceProfile::Performance {
         args.push("--fast".into());
     }
     if settings.runtime_mode == "managed" && flags.extra_model_paths_config {
@@ -721,12 +757,42 @@ async fn start_runtime_inner(
         *current = Some(spawned);
     }
 
-    for _ in 0..90 {
-        if client.get_system_stats().await.is_ok() {
-            let state = make_runtime_state(app, process, true).await?;
+    let launch_started = Instant::now();
+    let probe_deadline = launch_started + Duration::from_secs(90);
+    let probe_port = u16::try_from(settings.comfy_port)
+        .map_err(|_| format!("Invalid ComfyUI port: {}", settings.comfy_port))?;
+    let mut tcp_ready = false;
+
+    while Instant::now() < probe_deadline {
+        if !tcp_ready {
+            let connect = tokio::time::timeout(
+                Duration::from_millis(150),
+                tokio::net::TcpStream::connect((settings.comfy_host.as_str(), probe_port)),
+            )
+            .await;
+            if matches!(connect, Ok(Ok(_))) {
+                tcp_ready = true;
+                let tcp_ready_ms = launch_started.elapsed().as_millis();
+                process.append_log(&format!("[startup] tcp_ready_ms={tcp_ready_ms}"));
+            }
+        } else if client.get_system_stats().await.is_ok() {
+            let api_ready_ms = launch_started.elapsed().as_millis();
+            process.append_log(&format!("[startup] api_ready_ms={api_ready_ms}"));
+            let state = make_runtime_state(app, process, false).await?;
             emit_runtime_state(app, &state);
+
+            let bg_app = app.clone();
+            let bg_client = client.clone();
+            let mut bg_state = state.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(count) = bg_client.get_node_types_count().await {
+                    bg_state.node_types_count = count;
+                    emit_runtime_state(&bg_app, &bg_state);
+                }
+            });
             return Ok(state);
         }
+
         let (pid, owned) = process_snapshot(process)?;
         if !owned || pid.is_none() {
             let tail = process.logs();
@@ -744,7 +810,7 @@ async fn start_runtime_inner(
                 "The configured ComfyUI process exited before its API became ready.\n{recent}"
             ));
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
     Err("ComfyUI did not become ready within 90 seconds.".into())
 }

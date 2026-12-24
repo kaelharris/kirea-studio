@@ -22,16 +22,16 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onSelectPage,
   onToggleTheme,
 }) => (
-      <aside className="w-16 min-[1280px]:w-56 shrink-0 border-r border-border bg-surface flex flex-col justify-between">
-        <div className="px-2 py-3.5 min-[1280px]:px-3 space-y-3.5">
-          <div className="flex items-center justify-center min-[1280px]:justify-start min-[1280px]:px-1">
-            <BrandMark size={28} showWordmark />
+      <aside className="w-14 min-[1280px]:w-52 shrink-0 border-r border-border bg-surface flex flex-col justify-between">
+        <div className="px-1.5 py-3 min-[1280px]:px-2.5 space-y-4">
+          <div className="flex items-center justify-center min-[1280px]:justify-start min-[1280px]:px-1.5">
+            <BrandMark size={26} showWordmark />
           </div>
 
           <nav aria-label="Primary workspace" className="space-y-4">
             {NAV_GROUPS.map((group) => (
               <div key={group.label}>
-                <div className="hidden min-[1280px]:block px-2.5 pb-1.5 label-mono text-label">
+                <div className="hidden min-[1280px]:block px-2.5 pb-1 label-mono text-fg-faint">
                   {group.label}
                 </div>
                 <div className="space-y-0.5">
@@ -56,13 +56,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                             : item.label
                         }
                         title={item.label}
-                        className={`relative w-full flex items-center justify-center min-[1280px]:justify-start gap-2.5 h-8 min-[1280px]:px-2.5 rounded-lg text-small font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer ${
+                        className={`relative w-full flex items-center justify-center min-[1280px]:justify-start gap-2.5 h-8 min-[1280px]:px-2.5 rounded-md text-small font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer ${
                           isActive
-                            ? "bg-accent-solid text-accent-fg"
-                            : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
+                            ? "bg-surface-subtle text-fg font-semibold before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded-full before:bg-accent"
+                            : "text-fg-muted hover:text-fg hover:bg-surface-subtle/60"
                         }`}
                       >
-                        <Icon className="w-4 h-4 shrink-0" />
+                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-fg" : "text-fg-subtle"}`} />
                         <span className="hidden min-[1280px]:inline truncate">
                           {item.label}
                         </span>
@@ -71,7 +71,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                             <span
                               className={`hidden min-[1280px]:inline-flex ml-auto px-1.5 min-w-5 h-5 items-center justify-center font-mono text-[10px] font-semibold rounded-sm tabular-nums ${
                                 isActive
-                                  ? "bg-white/20 text-accent-fg"
+                                  ? "bg-accent-soft text-accent-hover"
                                   : "bg-accent-soft text-accent-hover"
                               }`}
                             >
@@ -93,7 +93,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </div>
 
         {/* Bottom Studio Footer */}
-        <div className="p-2 min-[1280px]:p-3 border-t border-border">
+        <div className="p-1.5 min-[1280px]:p-2.5 border-t border-border">
           <div className="mb-1 space-y-0.5">
             {PINNED_NAV_IDS.map((id) => {
               const item = NAV_ITEMS.find((entry) => entry.id === id);
@@ -108,13 +108,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   aria-current={isActive ? "page" : undefined}
                   aria-label={item.label}
                   title={item.label}
-                  className={`w-full flex items-center justify-center min-[1280px]:justify-start gap-2.5 h-8 min-[1280px]:px-2.5 rounded-lg text-small font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer ${
+                  className={`relative w-full flex items-center justify-center min-[1280px]:justify-start gap-2.5 h-8 min-[1280px]:px-2.5 rounded-md text-small font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer ${
                     isActive
-                      ? "bg-accent-solid text-accent-fg"
-                      : "text-fg-muted hover:text-fg hover:bg-surface-subtle"
+                      ? "bg-surface-subtle text-fg font-semibold before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded-full before:bg-accent"
+                      : "text-fg-muted hover:text-fg hover:bg-surface-subtle/60"
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-fg" : "text-fg-subtle"}`} />
                   <span className="hidden min-[1280px]:inline truncate">
                     {item.label}
                   </span>

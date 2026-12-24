@@ -159,6 +159,8 @@ export function summarizeJobDeletion(
   return { requestedCount, removedCount: confirmedCount, complete, tone, message };
 }
 
+const EMPTY_CHARACTERS: CharacterProfile[] = [];
+
 export function useAppController() {
   const [activePage, setActivePage] = useState<NavSection>("home");
   // Seed the theme from the pre-paint mirror so the first render matches theme-boot.js.
@@ -189,15 +191,19 @@ export function useAppController() {
   const [collections, setCollections] = useState<CollectionRecord[]>([]);
   const [prompts, setPrompts] = useState<PromptRecord[]>([]);
   const [recipes, setRecipes] = useState<LoraRecipe[]>([]);
-  const [characters, setCharacters] = useState<CharacterProfile[]>([]);
+  const characters = EMPTY_CHARACTERS;
   const [stories, setStories] = useState<Story[]>([]);
   const [canvases, setCanvases] = useState<StoryCanvas[]>([]);
-  const [activeCharacterId, setActiveCharacterId] = useState<string | null>(null);
+  const activeCharacterId: string | null = null;
+  const setActiveCharacterId = useCallback((_id: string | null) => undefined, []);
   const [activeRecipeId, setActiveRecipeId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CreationDraft>(INITIAL_DRAFT);
   const [inspectedImage, setInspectedImage] = useState<GeneratedImageRecord | null>(null);
   const [startingRuntime, setStartingRuntime] = useState(false);
   const appliedStartupPageRef = useRef(false);
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
+  const hasActiveWorkRef = useRef(false);
+  const runtimeStatusRef = useRef<RuntimeState["status"]>(DEFAULT_RUNTIME.status);
 
   const pushToast = useCallback((message: string, tone: "info" | "error" = "info") => {
     if (tone === "error") toast.error(message);
@@ -211,29 +217,65 @@ export function useAppController() {
     return watchSystemTheme(() => setResolvedTheme(applyTheme("system")));
   }, [settings.theme]);
 
-  // Initial hydration + subscriptions
+  // Initial hydration + subscriptions (boot-critical only; secondary slices load lazily by workspace)
   useEffect(() => {
     let active = true;
     let runtimeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+    let updateTimer: ReturnType<typeof setTimeout> | null = null;
+    let scanTimer: ReturnType<typeof setTimeout> | null = null;
+    let hwTimer: ReturnType<typeof setTimeout> | null = null;
 
-    // A fast ComfyUI connection can emit event:runtimeChanged before this renderer subscribes,
-    // which would leave the runtime banner and sampler/scheduler list on the disconnected fallback.
-    const syncRuntimeUntilConnected = async (attempt = 0): Promise<void> => {
-      if (!active) return;
+    // Only poll while ComfyUI is actively starting; when lazily stopped (disconnected), stay quiet.
+    const syncRuntimeWhileStarting = async (attempt = 0): Promise<void> => {
+      if (!active || runtimeStatusRef.current !== "starting") return;
       try {
         const nextRuntime = await window.kirea.getRuntimeState();
         if (!active) return;
+        runtimeStatusRef.current = nextRuntime.status;
         setRuntime(nextRuntime);
         if (nextRuntime.status === "connected") {
           const samplers = await window.kirea.getSamplersAndSchedulers();
           if (active) setSamplersAndSchedulers(samplers);
           return;
         }
+        if (nextRuntime.status !== "starting") {
+          return;
+        }
       } catch {
         // retry below
       }
-      if (active && attempt < 30) {
-        runtimeSyncTimer = setTimeout(() => void syncRuntimeUntilConnected(attempt + 1), 1000);
+      if (active && attempt < 60 && runtimeStatusRef.current === "starting") {
+        runtimeSyncTimer = setTimeout(() => void syncRuntimeWhileStarting(attempt + 1), 1000);
+      }
+    };
+
+    const scheduleHwPoll = (): void => {
+      if (!active) return;
+      if (hwTimer) clearTimeout(hwTimer);
+      const delay = hasActiveWorkRef.current ? 5_000 : 30_000;
+      hwTimer = setTimeout(() => {
+        if (!active) return;
+        if (!document.hidden) {
+          void window.kirea
+            .getHardwareStats()
+            .then((stats) => {
+              if (active) setHardware(stats);
+            })
+            .catch(() => undefined);
+        }
+        scheduleHwPoll();
+      }, delay);
+    };
+
+    const onVisibilityChange = (): void => {
+      if (!document.hidden && active) {
+        void window.kirea
+          .getHardwareStats()
+          .then((stats) => {
+            if (active) setHardware(stats);
+          })
+          .catch(() => undefined);
+        scheduleHwPoll();
       }
     };
 
@@ -244,63 +286,41 @@ export function useAppController() {
           loadedRuntime,
           loadedHardware,
           loadedModels,
-          loadedCatalog,
-          loadedDownloads,
           loadedWorkflows,
-          loadedSamplers,
           loadedJobs,
           loadedImages,
-          loadedCollections,
-          loadedPrompts,
           loadedRecipes,
-          loadedStories,
-          loadedCanvases,
-          loadedUpdate,
         ] = await Promise.all([
           window.kirea.getSettings(),
           window.kirea.getRuntimeState(),
           window.kirea.getHardwareStats(),
           window.kirea.listModels(),
-          window.kirea.getCuratedCatalog(),
-          window.kirea.listDownloads(),
           window.kirea.listWorkflows(),
-          window.kirea.getSamplersAndSchedulers(),
           window.kirea.listJobs(),
-          window.kirea.listImages(),
-          window.kirea.listCollections(),
-          window.kirea.listPrompts(),
+          window.kirea.listImages({ limit: 60 }),
           window.kirea.listLoraRecipes(),
-          window.kirea.listStories(),
-          window.kirea.listCanvases(),
-          window.kirea.getUpdateState(),
         ]);
 
         if (!active) return;
+        runtimeStatusRef.current = loadedRuntime.status;
         setSettings(loadedSettings);
         setResolvedTheme(commitPersistedTheme(loadedSettings.theme));
         setRuntime(loadedRuntime);
         setHardware(loadedHardware);
         setModels(loadedModels);
-        setCatalog(loadedCatalog);
-        setDownloads(loadedDownloads);
         setWorkflows(loadedWorkflows);
-        setSamplersAndSchedulers(loadedSamplers);
         setJobs(loadedJobs);
         setImages(loadedImages);
-        setCollections(loadedCollections);
-        setPrompts(loadedPrompts);
         setRecipes(loadedRecipes);
-        setCharacters([]);
-        setStories(loadedStories);
-        setCanvases(loadedCanvases);
-        setUpdateState(loadedUpdate);
 
-        void window.kirea
-          .listCivitaiDownloads()
-          .then((tasks) => {
-            if (active) setCivitaiDownloads(tasks);
-          })
-          .catch(() => undefined);
+        if (loadedRuntime.status === "connected") {
+          void window.kirea
+            .getSamplersAndSchedulers()
+            .then((samplers) => {
+              if (active) setSamplersAndSchedulers(samplers);
+            })
+            .catch(() => undefined);
+        }
 
         setDraft((prev) => ({
           ...prev,
@@ -321,13 +341,29 @@ export function useAppController() {
           }
         }
 
-        // Trigger fresh non-blocking model scan in case files changed while app was closed
-        void window.kirea.scanModels().then((fresh) => {
-          if (active) setModels(fresh);
-        });
+        // Defer non-critical background checks until the first frame is settled.
+        updateTimer = setTimeout(() => {
+          if (!active) return;
+          void window.kirea
+            .getUpdateState()
+            .then((nextUpdate) => {
+              if (active) setUpdateState(nextUpdate);
+            })
+            .catch(() => undefined);
+        }, 2_500);
 
-        if (loadedRuntime.status !== "connected") {
-          runtimeSyncTimer = setTimeout(() => void syncRuntimeUntilConnected(), 1000);
+        scanTimer = setTimeout(() => {
+          if (!active) return;
+          void window.kirea
+            .scanModels()
+            .then((fresh) => {
+              if (active) setModels(fresh);
+            })
+            .catch(() => undefined);
+        }, 5_000);
+
+        if (loadedRuntime.status === "starting") {
+          runtimeSyncTimer = setTimeout(() => void syncRuntimeWhileStarting(), 1000);
         }
       } catch (err) {
         document.documentElement.removeAttribute("data-theme-pending");
@@ -338,12 +374,18 @@ export function useAppController() {
     };
 
     void loadInitial();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    scheduleHwPoll();
 
     const unsubRuntime = window.kirea.onRuntimeChanged((nextRuntime) => {
+      runtimeStatusRef.current = nextRuntime.status;
       setRuntime(nextRuntime);
       if (nextRuntime.status === "connected") {
         void window.kirea.getSamplersAndSchedulers().then(setSamplersAndSchedulers);
         void window.kirea.listModels().then(setModels);
+      } else if (nextRuntime.status === "starting") {
+        if (runtimeSyncTimer) clearTimeout(runtimeSyncTimer);
+        runtimeSyncTimer = setTimeout(() => void syncRuntimeWhileStarting(), 1000);
       }
     });
 
@@ -419,15 +461,13 @@ export function useAppController() {
       setUpdateState(nextState);
     });
 
-    // Periodic lightweight GPU VRAM refresh
-    const hwInterval = setInterval(() => {
-      void window.kirea.getHardwareStats().then(setHardware).catch(() => undefined);
-    }, 15_000);
-
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (runtimeSyncTimer) clearTimeout(runtimeSyncTimer);
-      clearInterval(hwInterval);
+      if (updateTimer) clearTimeout(updateTimer);
+      if (scanTimer) clearTimeout(scanTimer);
+      if (hwTimer) clearTimeout(hwTimer);
       unsubRuntime();
       unsubJob();
       unsubDownload();
@@ -436,6 +476,51 @@ export function useAppController() {
       unsubUpdate();
     };
   }, [pushToast]);
+
+  // Lazy-load secondary workspace data once per slice when first visited.
+  useEffect(() => {
+    const loaded = loadedSlicesRef.current;
+    if (activePage === "models" && !loaded.has("models")) {
+      loaded.add("models");
+      void window.kirea
+        .getCuratedCatalog()
+        .then(setCatalog)
+        .catch(() => loaded.delete("models"));
+    }
+    if ((activePage === "models" || activePage === "queue") && !loaded.has("downloads")) {
+      loaded.add("downloads");
+      void Promise.all([
+        window.kirea.listDownloads(),
+        window.kirea.listCivitaiDownloads(),
+      ])
+        .then(([dl, cdl]) => {
+          setDownloads(dl);
+          setCivitaiDownloads(cdl);
+        })
+        .catch(() => loaded.delete("downloads"));
+    }
+    if (activePage === "stories" && !loaded.has("stories")) {
+      loaded.add("stories");
+      void Promise.all([window.kirea.listStories(), window.kirea.listCanvases()])
+        .then(([st, cv]) => {
+          setStories(st);
+          setCanvases(cv);
+        })
+        .catch(() => loaded.delete("stories"));
+    }
+    if (
+      (activePage === "library" || activePage === "explore" || inspectedImage !== null) &&
+      !loaded.has("collections_prompts")
+    ) {
+      loaded.add("collections_prompts");
+      void Promise.all([window.kirea.listCollections(), window.kirea.listPrompts()])
+        .then(([cols, prm]) => {
+          setCollections(cols);
+          setPrompts(prm);
+        })
+        .catch(() => loaded.delete("collections_prompts"));
+    }
+  }, [activePage, inspectedImage]);
 
   const handleUpdateSettings = async (partial: Partial<AppSettings>): Promise<void> => {
     const previousTheme = settings.theme;
@@ -447,8 +532,16 @@ export function useAppController() {
     try {
       const saved = await window.kirea.updateSettings(partial);
       setSettings(saved);
-      const refreshedModels = await window.kirea.listModels();
-      setModels(refreshedModels);
+      const affectsModels =
+        "runtimeMode" in partial ||
+        "externalComfyPath" in partial ||
+        "managedComfyPath" in partial ||
+        "extraModelDirs" in partial ||
+        "downloadDirectory" in partial;
+      if (affectsModels) {
+        const refreshedModels = await window.kirea.listModels();
+        setModels(refreshedModels);
+      }
     } catch (err) {
       if (partial.theme && partial.theme !== previousTheme) {
         setSettings((prev) => ({ ...prev, theme: previousTheme }));
@@ -1122,6 +1215,9 @@ export function useAppController() {
         d.status === "verifying" ||
         d.status === "extracting"
     ).length;
+
+  hasActiveWorkRef.current = activeWorkCount > 0 || startingRuntime || runtime.status === "starting";
+  runtimeStatusRef.current = runtime.status;
 
   return {
     activePage,

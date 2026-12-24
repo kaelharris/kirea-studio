@@ -17,7 +17,7 @@ import type {
   CharacterTrainingTelemetry,
   TrainingPreflightResult,
 } from "../../shared/types";
-import { Badge, Button, Input, Select } from "../components/ui/Primitives";
+import { Badge, Button, Input, SectionHeader, Select } from "../components/ui/Primitives";
 
 const MAX_TRAIN_LOG_LINES = 1000;
 
@@ -44,7 +44,7 @@ function LiveLossGraph({
 
   if (history.length === 0) {
     return (
-      <div className="w-full h-44 border border-border rounded-lg bg-[#0B0C10] flex flex-col items-center justify-center text-fg-subtle font-mono text-xs space-y-1.5 p-4">
+      <div className="w-full h-44 border border-border rounded-lg bg-well flex flex-col items-center justify-center text-fg-subtle font-mono text-xs space-y-1.5 p-4">
         <Activity className="w-6 h-6 text-accent/50 animate-pulse" />
         <span className="text-fg font-semibold">Live Training Telemetry Graph</span>
         <span className="text-[11px] text-fg-subtle text-center">
@@ -83,7 +83,7 @@ function LiveLossGraph({
     .join(" ");
 
   return (
-    <div className="border border-border rounded-lg bg-[#0B0C10] p-3 space-y-2">
+    <div className="border border-border rounded-lg bg-well p-3 space-y-2">
       <div className="flex items-center justify-between text-xs font-mono border-b border-border/40 pb-2">
         <span className="flex items-center gap-1.5 font-bold text-fg">
           <Activity className="w-3.5 h-3.5 text-accent" /> Live Loss Curves
@@ -258,17 +258,16 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ onToast }) => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold text-fg">Training</h1>
-          <p className="text-xs text-fg-muted">
-            Local SDXL / Illustrious / Pony LoRA training via kohya sd-scripts. Existing datasets and adapters remain preserved.
-          </p>
-        </div>
-        <Button size="sm" variant="secondary" loading={checkingPreflight} onClick={() => void handleRunPreflight()}>
-          Preflight Check
-        </Button>
-      </div>
+      <SectionHeader
+        compact
+        title="Training"
+        subtitle="Local SDXL, Illustrious, and Pony LoRA training via kohya sd-scripts. Datasets and adapters stay preserved."
+        actions={
+          <Button size="sm" variant="secondary" loading={checkingPreflight} onClick={() => void handleRunPreflight()}>
+            Preflight Check
+          </Button>
+        }
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="p-4 rounded-xl border border-border bg-surface space-y-3">
@@ -429,14 +428,14 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ onToast }) => {
         </div>
       </div>
 
-      <div className="rounded-xl border border-border bg-[#0B0C10] p-3 space-y-2">
-        <div className="flex items-center justify-between text-xs font-mono text-[#F2F2EE]/70 border-b border-border/40 pb-1">
+      <div className="rounded-lg border border-border bg-well p-3 space-y-2">
+        <div className="flex items-center justify-between text-xs font-mono text-fg-muted border-b border-border pb-1.5">
           <span className="flex items-center gap-1.5">
             <Terminal className="w-3.5 h-3.5 text-accent" /> Training Logs
           </span>
           <span className="text-[10px]">{trainLogs.length} lines</span>
         </div>
-        <div className="h-36 overflow-y-auto font-mono text-[11px] text-[#F2F2EE]/90 space-y-0.5 leading-relaxed">
+        <div className="h-36 overflow-y-auto font-mono text-[11px] text-fg space-y-0.5 leading-relaxed">
           {trainLogs.length === 0 ? (
             <span className="text-fg-subtle italic">No active training logs.</span>
           ) : (

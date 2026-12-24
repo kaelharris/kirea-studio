@@ -1076,11 +1076,12 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const isEmptyLibrary = result.counts.all === 0 && !debouncedSearch;
 
   return (
-    <div className="relative space-y-3.5 pb-16" onContextMenu={handleEmptyAreaContextMenu}>
-      <div className="sticky -top-6 z-10 -mx-6 space-y-2.5 border-b border-border bg-bg px-5 pb-2.5 pt-4">
+    <div className="relative space-y-3 pb-14" onContextMenu={handleEmptyAreaContextMenu}>
+      <div className="sticky -top-4 z-10 -mx-4 space-y-2 border-b border-border bg-bg/95 backdrop-blur-sm px-4 pb-2 pt-3">
         <SectionHeader
-          title="Media Library"
-          subtitle="Every image and video created in Kirea — inspect, organize, batch export, and jump back into Create or Motion."
+          compact
+          title="Library"
+          subtitle="All images and videos — inspect, organize, batch export, and send back to Create or Motion."
           actions={
             <div className="flex items-center gap-2">
               <Button
@@ -1191,7 +1192,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-2">
           <div className="flex min-w-[260px] flex-1 flex-wrap items-center gap-2">
             <div className="relative min-w-[200px] max-w-sm flex-1">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-fg-subtle" />
@@ -1782,7 +1783,7 @@ const MediaCard: React.FC<{
   onDelete: () => void;
   onLoadFailure: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
-}> = ({
+}> = React.memo(({
   item,
   available,
   isSelected,
@@ -1812,15 +1813,15 @@ const MediaCard: React.FC<{
           onInspect?.(item);
         }
       }}
-      className={`group relative flex flex-col overflow-hidden rounded-xl border bg-surface transition-all ${
+      className={`atelier-card-vis group relative flex flex-col overflow-hidden rounded-lg border bg-surface transition-[border-color,background-color] duration-150 ${
         isSelected
-          ? "border-accent ring-2 ring-accent/60 bg-accent/5 shadow-md"
+          ? "border-accent ring-1 ring-accent/60 bg-accent/5"
           : isFocused
-            ? "border-accent ring-2 ring-accent/60 shadow-lg"
+            ? "border-accent ring-1 ring-accent/60"
             : isSelectMode
-              ? "border-border hover:border-accent hover:bg-surface-hover shadow-sm cursor-pointer"
+              ? "border-border hover:border-border-strong cursor-pointer"
               : available
-                ? "border-border hover:border-accent hover:shadow-md"
+                ? "border-border hover:border-border-strong"
                 : "border-dashed border-border-strong opacity-80"
       }`}
     >
@@ -1862,7 +1863,7 @@ const MediaCard: React.FC<{
                   : "1 / 1",
             maxHeight: galleryMode === "square" ? undefined : "540px",
           }}
-          className="relative w-full cursor-pointer overflow-hidden bg-surface-subtle flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="relative w-full cursor-pointer overflow-hidden bg-well flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           aria-label={`Inspect ${item.title}`}
         >
           <MediaPreview
@@ -1974,7 +1975,7 @@ const MediaCard: React.FC<{
       </div>
     </div>
   );
-};
+});
 
 const MediaRow: React.FC<{
   item: LibraryMediaItem;
@@ -1990,7 +1991,7 @@ const MediaRow: React.FC<{
   onDelete: () => void;
   onLoadFailure: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
-}> = ({
+}> = React.memo(({
   item,
   available,
   isSelected,
@@ -2015,7 +2016,7 @@ const MediaRow: React.FC<{
         onInspect?.(item);
       }
     }}
-    className={`flex items-center gap-3 border-b border-border px-3 py-2 last:border-b-0 transition-colors ${
+    className={`atelier-card-vis flex items-center gap-3 border-b border-border px-3 py-2 last:border-b-0 transition-colors ${
       isSelectMode ? "cursor-pointer hover:bg-surface-subtle" : "hover:bg-surface-subtle/60"
     } ${
       isSelected
@@ -2113,7 +2114,7 @@ const MediaRow: React.FC<{
       </button>
     </div>
   </div>
-);
+));
 
 const MediaPreview: React.FC<{
   item: LibraryMediaItem;

@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-d9c9a8?style=flat-square&labelColor=17171a" /></a>
   <img alt="Tauri 2 + Rust" src="https://img.shields.io/badge/Tauri%202-Rust-d9c9a8?style=flat-square&labelColor=17171a" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-4f7bfc?style=flat-square&labelColor=17171a" />
-  <img alt="248 JS + 156 Rust tests" src="https://img.shields.io/badge/tests-248%20JS%20%2B%20156%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
+  <img alt="249 JS + 165 Rust tests" src="https://img.shields.io/badge/tests-249%20JS%20%2B%20165%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
   <img alt="Local first, no telemetry" src="https://img.shields.io/badge/local--first-no%20telemetry-8b877e?style=flat-square&labelColor=17171a" />
 </p>
 
@@ -55,7 +55,7 @@ flowchart LR
     Bridge["window.kirea<br/>141 bridged methods"]
   end
   subgraph Native["Tauri 2 + Rust (src-tauri)"]
-    ACL["130 ACL-gated commands"]
+    ACL["133 ACL-gated commands"]
     Media["kirea-media protocol<br/>Range streaming · 4 MiB chunks"]
     DB[("SQLite · WAL<br/>kirea-studio.db")]
   end
@@ -101,7 +101,7 @@ No accounts, no analytics, and no telemetry. Outbound traffic occurs only when y
 | [Electron Retirement Plan](docs/migration/ELECTRON_RETIREMENT_PLAN.md) | Cutover gates and removal checklist for `src/main/` |
 | [Baseline Benchmarks](docs/migration/BASELINE_BENCHMARKS.md) | Electron vs Tauri startup, RAM, CPU, and Library measurements |
 | [Migration Progress](docs/migration/MIGRATION_PROGRESS.md) | Milestone checkpoints and verification limitations |
-| [UI System Design](docs/UI_SYSTEM_DESIGN.md) | Tokens, typography, theme model, component rules |
+| [UI System Design](docs/UI_SYSTEM_DESIGN.md) | KIREA Atelier tokens, typography, theme model, performance & layout rules |
 | [Third-Party Notices](THIRD_PARTY_NOTICES.md) | Dependencies, licenses, and integration boundaries |
 
 ## License
