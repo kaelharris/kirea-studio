@@ -4,15 +4,15 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-mod character_store;
+mod canvas_export;
 mod civitai;
 mod civitai_downloads;
 mod comfy_client;
@@ -25,15 +25,15 @@ mod library_store;
 mod model_vault;
 mod native_generation;
 mod native_runtime;
+mod ordered_map;
 mod path_safety;
-mod pixel_recipe;
-mod pixel_store;
-mod pixelbolt;
 mod runtime_lifecycle;
 pub mod settings_store;
 mod story_planner;
 mod story_store;
+mod time_util;
 mod training_manager;
+mod training_store;
 mod update_service;
 mod video_store;
 mod workflow_archive;
@@ -50,9 +50,102 @@ use settings_store::{default_settings, AppSettings, SettingsPatch, SettingsStore
 
 const MAX_APPROVED_INPUT_FILES: usize = 4096;
 const MAX_IMAGE_DATA_URL_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_MEDIA_RANGE_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
+const MEDIA_ROOTS_CACHE_TTL: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct ApprovedInputFiles(Mutex<HashSet<PathBuf>>);
+
+#[derive(Default)]
+struct MediaCacheState {
+    roots: Vec<PathBuf>,
+    loaded_at: Option<Instant>,
+    ro_db: Option<rusqlite::Connection>,
+}
+
+#[derive(Default)]
+struct MediaAccessCache(Mutex<MediaCacheState>);
+
+impl MediaAccessCache {
+    fn invalidate(&self) {
+        if let Ok(mut guard) = self.0.lock() {
+            guard.loaded_at = None;
+            guard.roots.clear();
+        }
+    }
+
+    fn media_roots(&self, app: &tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
+        {
+            let guard = self
+                .0
+                .lock()
+                .map_err(|_| "Media cache unavailable.".to_string())?;
+            if let Some(loaded_at) = guard.loaded_at {
+                if loaded_at.elapsed() < MEDIA_ROOTS_CACHE_TTL && !guard.roots.is_empty() {
+                    return Ok(guard.roots.clone());
+                }
+            }
+        }
+        let (store, defaults, _) = settings_context(app)?;
+        let settings = store.load(&defaults).map_err(|error| error.to_string())?;
+        let user_data_dir = resolve_legacy_user_data_dir()?;
+        let pictures_dir = app
+            .path()
+            .picture_dir()
+            .map_err(|error| format!("Could not resolve the Pictures directory: {error}"))?;
+        let roots = vec![
+            PathBuf::from(&settings.output_directory),
+            pictures_dir.join("Kirea Studio"),
+            user_data_dir.join("cache").join("inputs"),
+            user_data_dir.join("cache"),
+            user_data_dir.join("characters"),
+            user_data_dir.join("model-previews"),
+            user_data_dir.join("models"),
+            PathBuf::from(&settings.external_comfy_path),
+            PathBuf::from(&settings.managed_comfy_path),
+        ];
+        if let Ok(mut guard) = self.0.lock() {
+            guard.roots = roots.clone();
+            guard.loaded_at = Some(Instant::now());
+        }
+        Ok(roots)
+    }
+
+    fn is_registered_generated_image(&self, selected: &Path, plain: &str) -> bool {
+        let Ok(mut guard) = self.0.lock() else {
+            return false;
+        };
+        if guard.ro_db.is_none() {
+            let Ok(user_data_dir) = resolve_legacy_user_data_dir() else {
+                return false;
+            };
+            let Some(parent) = user_data_dir.parent() else {
+                return false;
+            };
+            let db_path = SettingsStore::legacy_database_path(parent);
+            let conn = rusqlite::Connection::open_with_flags(
+                db_path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .ok();
+            if let Some(ref c) = conn {
+                let _ = c.busy_timeout(Duration::from_secs(2));
+            }
+            guard.ro_db = conn;
+        }
+        let Some(ref conn) = guard.ro_db else {
+            return false;
+        };
+        conn.query_row(
+            "SELECT 1 FROM generated_images WHERE LOWER(file_path) = LOWER(?1) OR LOWER(file_path) = LOWER(?2) LIMIT 1",
+            rusqlite::params![selected.to_string_lossy().as_ref(), plain],
+            |row| row.get::<_, i64>(0),
+        )
+        .ok()
+        .is_some()
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -174,6 +267,9 @@ fn update_settings(app: tauri::AppHandle, patch: Value) -> Result<AppSettings, S
         .map_err(|error| error.to_string())?;
     if !settings.output_directory.trim().is_empty() {
         let _ = fs::create_dir_all(&settings.output_directory);
+    }
+    if let Some(cache) = app.try_state::<MediaAccessCache>() {
+        cache.invalidate();
     }
     apply_credential_status(&mut settings, &credentials)?;
     Ok(settings)
@@ -710,10 +806,44 @@ fn media_protocol_content_type(path: &Path) -> Option<&'static str> {
     }
 }
 
+fn parse_http_byte_range(header: &str, total_len: u64) -> Option<(u64, u64)> {
+    let spec = header.trim().strip_prefix("bytes=")?.trim();
+    if spec.contains(',') || total_len == 0 {
+        return None;
+    }
+    let (start_s, end_s) = spec.split_once('-')?;
+    let start_s = start_s.trim();
+    let end_s = end_s.trim();
+    if start_s.is_empty() {
+        let suffix: u64 = end_s.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = total_len.saturating_sub(suffix);
+        let end = (total_len - 1).min(start.saturating_add(MAX_MEDIA_RANGE_CHUNK_BYTES - 1));
+        return Some((start, end));
+    }
+    let start: u64 = start_s.parse().ok()?;
+    if start >= total_len {
+        return None;
+    }
+    let requested_end = if end_s.is_empty() {
+        total_len - 1
+    } else {
+        end_s.parse::<u64>().ok()?.min(total_len - 1)
+    };
+    if requested_end < start {
+        return None;
+    }
+    let capped_end = requested_end.min(start.saturating_add(MAX_MEDIA_RANGE_CHUNK_BYTES - 1));
+    Some((start, capped_end))
+}
+
 fn resolve_servable_media_path(
     requested: &Path,
     approved_roots: &[PathBuf],
     approved_inputs: &HashSet<PathBuf>,
+    media_cache: &MediaAccessCache,
 ) -> Result<PathBuf, String> {
     // A missing, file, or reparse-point configured root must not block the other roots.
     let usable_roots = approved_roots
@@ -734,18 +864,7 @@ fn resolve_servable_media_path(
                 .to_string_lossy()
                 .trim_start_matches(r"\\?\")
                 .to_string();
-            let is_registered = model_vault::open_vault_db()
-                .ok()
-                .and_then(|conn| {
-                    conn.query_row(
-                        "SELECT 1 FROM generated_images WHERE LOWER(file_path) = LOWER(?1) OR LOWER(file_path) = LOWER(?2) LIMIT 1",
-                        rusqlite::params![selected.to_string_lossy().as_ref(), plain],
-                        |row| row.get::<_, i64>(0),
-                    )
-                    .ok()
-                })
-                .is_some();
-            if is_registered {
+            if media_cache.is_registered_generated_image(&selected, &plain) {
                 Ok(selected)
             } else {
                 Err(err)
@@ -776,36 +895,20 @@ fn media_protocol_response(
     if media_protocol_content_type(&requested).is_none() {
         return error_response(400, "Unsupported extension");
     }
-    let Ok((store, defaults, _)) = settings_context(app) else {
-        return error_response(500, "Settings unavailable");
+    let media_cache = app.state::<MediaAccessCache>();
+    let Ok(media_roots) = media_cache.media_roots(app) else {
+        return error_response(500, "Media roots unavailable");
     };
-    let Ok(settings) = store.load(&defaults) else {
-        return error_response(500, "Settings unavailable");
-    };
-    let Ok(user_data_dir) = resolve_legacy_user_data_dir() else {
-        return error_response(500, "Profile unavailable");
-    };
-    let Ok(pictures_dir) = app.path().picture_dir() else {
-        return error_response(500, "Pictures unavailable");
-    };
-    let media_roots = vec![
-        PathBuf::from(&settings.output_directory),
-        pictures_dir.join("Kirea Studio"),
-        user_data_dir.join("cache").join("inputs"),
-        user_data_dir.join("cache"),
-        user_data_dir.join("characters"),
-        user_data_dir.join("pixel-assets"),
-        user_data_dir.join("pixel-exports"),
-        user_data_dir.join("model-previews"),
-        user_data_dir.join("models"),
-        PathBuf::from(&settings.external_comfy_path),
-        PathBuf::from(&settings.managed_comfy_path),
-    ];
     let approved = app.state::<ApprovedInputFiles>();
     let Ok(approved_inputs) = approved.0.lock().map(|paths| paths.clone()) else {
         return error_response(500, "Input registry unavailable");
     };
-    let canonical = match resolve_servable_media_path(&requested, &media_roots, &approved_inputs) {
+    let canonical = match resolve_servable_media_path(
+        &requested,
+        &media_roots,
+        &approved_inputs,
+        media_cache.inner(),
+    ) {
         Ok(path) => path,
         Err(_) => {
             return if fs::symlink_metadata(&requested).is_err() {
@@ -818,13 +921,72 @@ fn media_protocol_response(
     let Some(content_type) = media_protocol_content_type(&canonical) else {
         return error_response(400, "Unsupported extension");
     };
-    match fs::read(&canonical) {
-        Ok(bytes) => tauri::http::Response::builder()
+    let mut file = match OpenOptions::new().read(true).open(&canonical) {
+        Ok(file) => file,
+        Err(_) => return error_response(404, "Not found"),
+    };
+    let Ok(metadata) = file.metadata() else {
+        return error_response(404, "Not found");
+    };
+    if is_reparse_point(&metadata) || !metadata.is_file() {
+        return error_response(403, "Forbidden path");
+    }
+    let total_len = metadata.len();
+
+    if let Some(range_header) = request
+        .headers()
+        .get("range")
+        .and_then(|value| value.to_str().ok())
+    {
+        let Some((start, end)) = parse_http_byte_range(range_header, total_len) else {
+            return tauri::http::Response::builder()
+                .status(416)
+                .header("Content-Range", format!("bytes */{total_len}"))
+                .header("Accept-Ranges", "bytes")
+                .body(Vec::new())
+                .unwrap_or_else(|_| error_response(416, "Range not satisfiable"));
+        };
+        let chunk_len = end - start + 1;
+        if file.seek(SeekFrom::Start(start)).is_err() {
+            return error_response(500, "Read failed");
+        }
+        let mut bytes = Vec::with_capacity(chunk_len as usize);
+        if file.take(chunk_len).read_to_end(&mut bytes).is_err() {
+            return error_response(500, "Read failed");
+        }
+        return tauri::http::Response::builder()
+            .status(206)
+            .header("Content-Type", content_type)
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Range", format!("bytes {start}-{end}/{total_len}"))
+            .header("Content-Length", bytes.len().to_string())
+            .header("Cache-Control", "private, max-age=3600")
+            .body(bytes)
+            .unwrap_or_else(|_| error_response(500, "Response error"));
+    }
+
+    if total_len > MAX_IMAGE_DATA_URL_BYTES {
+        return tauri::http::Response::builder()
+            .status(413)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .header("Accept-Ranges", "bytes")
+            .body(b"Media file exceeds full-response limit; use Range requests.".to_vec())
+            .unwrap_or_else(|_| error_response(413, "Payload too large"));
+    }
+    let mut bytes = Vec::with_capacity(total_len as usize);
+    match file
+        .take(MAX_IMAGE_DATA_URL_BYTES + 1)
+        .read_to_end(&mut bytes)
+    {
+        Ok(read) if (read as u64) <= MAX_IMAGE_DATA_URL_BYTES => tauri::http::Response::builder()
             .status(200)
             .header("Content-Type", content_type)
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Length", bytes.len().to_string())
             .header("Cache-Control", "private, max-age=3600")
             .body(bytes)
             .unwrap_or_else(|_| error_response(500, "Response error")),
+        Ok(_) => error_response(413, "Payload too large"),
         Err(_) => error_response(404, "Not found"),
     }
 }
@@ -840,6 +1002,7 @@ pub fn run() {
             });
         })
         .manage(ApprovedInputFiles::default())
+        .manage(MediaAccessCache::default())
         .manage(native_runtime::RuntimeProcess::default())
         .manage(runtime_lifecycle::ManagedInstallState::default())
         .manage(native_generation::GenerationOrchestrator::default())
@@ -856,6 +1019,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Hidden storyboard-export windows share the main window's app state;
+            // destroying one must not tear down the runtime or download managers.
+            if window.label().starts_with("kirea-canvas-export-") {
+                return;
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 training_manager::dispose_training(window.app_handle());
                 if let Some(process) = window.try_state::<native_runtime::RuntimeProcess>() {
@@ -960,25 +1128,10 @@ pub fn run() {
             video_store::toggle_video_favorite,
             video_store::delete_video,
             video_store::export_video,
-            character_store::list_characters,
-            character_store::save_character,
-            character_store::delete_character,
-            character_store::pick_character_reference,
-            character_store::add_character_reference_from_image,
-            character_store::update_character_reference,
-            character_store::remove_character_reference,
-            character_store::get_character_preview,
-            character_store::save_character_dna,
-            character_store::list_character_outfits,
-            character_store::save_character_outfit,
-            character_store::delete_character_outfit,
-            character_store::list_character_adapters,
-            character_store::save_character_adapter,
-            character_store::delete_character_adapter,
-            character_store::crop_character_reference,
-            character_store::validate_character_dataset,
-            character_store::export_character_dataset,
-            character_store::list_character_training_jobs,
+            training_store::list_training_datasets,
+            training_store::list_training_jobs,
+            training_store::list_training_adapters,
+            training_store::delete_training_adapter,
             training_manager::preflight_character_training,
             training_manager::start_character_training,
             training_manager::cancel_character_training,
@@ -1000,34 +1153,11 @@ pub fn run() {
             story_store::sync_canvas,
             story_store::list_story_exports,
             story_store::open_canvas_export_folder,
+            canvas_export::export_canvas_png,
+            canvas_export::export_canvas_pdf,
             story_planner::plan_story_scene,
             story_planner::generate_story_scene,
             story_planner::generate_story,
-            pixel_store::list_pixel_projects,
-            pixel_store::save_pixel_project,
-            pixel_store::delete_pixel_project,
-            pixel_store::list_pixel_characters,
-            pixel_store::save_pixel_character,
-            pixel_store::delete_pixel_character,
-            pixel_store::list_pixel_assets,
-            pixel_store::get_pixel_asset,
-            pixel_store::generate_pixel_asset,
-            pixel_store::import_pixel_asset,
-            pixel_store::save_pixel_asset_frames,
-            pixel_store::save_pixel_asset_animations,
-            pixel_store::save_pixel_asset_palette,
-            pixel_store::list_pixel_asset_versions,
-            pixel_store::get_pixel_asset_version,
-            pixel_store::restore_pixel_asset_version,
-            pixel_store::list_pixel_palettes,
-            pixel_store::save_pixel_palette,
-            pixel_store::delete_pixel_palette,
-            pixel_store::rename_pixel_asset,
-            pixel_store::duplicate_pixel_asset,
-            pixel_store::delete_pixel_asset,
-            pixel_store::export_pixel_asset,
-            pixel_store::open_pixel_export_folder,
-            pixel_store::pick_pixel_reference_image,
             workflow_import::analyze_workflow_url,
             workflow_import::analyze_workflow_file,
             workflow_import::analyze_workflow_archive_file,
@@ -1220,18 +1350,35 @@ mod tests {
             approved_root.clone(),
         ];
 
+        let cache = super::MediaAccessCache::default();
         assert_eq!(
-            resolve_servable_media_path(&media, &roots, &HashSet::new())
+            resolve_servable_media_path(&media, &roots, &HashSet::new(), &cache)
                 .expect("resolve approved media"),
             fs::canonicalize(&media).expect("canonical media fixture")
         );
         assert_eq!(
             media_protocol_content_type(
-                &resolve_servable_media_path(&media, &roots, &HashSet::new())
+                &resolve_servable_media_path(&media, &roots, &HashSet::new(), &cache)
                     .expect("resolve approved media")
             ),
             Some("image/png")
         );
         fs::remove_dir_all(directory).expect("remove media protocol fixtures");
+    }
+
+    #[test]
+    fn parses_bounded_http_byte_ranges() {
+        let parse = super::parse_http_byte_range;
+        let max_chunk = super::MAX_MEDIA_RANGE_CHUNK_BYTES;
+        assert_eq!(parse("bytes=0-1023", 10_000), Some((0, 1023)));
+        assert_eq!(
+            parse("bytes=0-", 10 * 1024 * 1024),
+            Some((0, max_chunk - 1))
+        );
+        assert_eq!(parse("bytes=-512", 2048), Some((1536, 2047)));
+        assert_eq!(parse("bytes=5000-100", 10_000), None);
+        assert_eq!(parse("bytes=10000-", 10_000), None);
+        assert_eq!(parse("bytes=0-1,2-3", 10_000), None);
+        assert_eq!(parse("items=0-10", 10_000), None);
     }
 }

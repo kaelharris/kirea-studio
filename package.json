@@ -1,7 +1,7 @@
 {
   "name": "ai-image-studio-desktop",
   "version": "1.1.1",
-  "description": "Kirea Studio â€” Native Windows AI image-generation desktop studio powered by local ComfyUI",
+  "description": "Kirea Studio — Native Windows AI creative studio powered by local ComfyUI",
   "main": "dist-electron/main/index.js",
   "author": "kaellabsstudio",
   "license": "MIT",

@@ -253,7 +253,6 @@ export function useAppController() {
           loadedCollections,
           loadedPrompts,
           loadedRecipes,
-          loadedCharacters,
           loadedStories,
           loadedCanvases,
           loadedUpdate,
@@ -271,7 +270,6 @@ export function useAppController() {
           window.kirea.listCollections(),
           window.kirea.listPrompts(),
           window.kirea.listLoraRecipes(),
-          window.kirea.listCharacters(),
           window.kirea.listStories(),
           window.kirea.listCanvases(),
           window.kirea.getUpdateState(),
@@ -292,7 +290,7 @@ export function useAppController() {
         setCollections(loadedCollections);
         setPrompts(loadedPrompts);
         setRecipes(loadedRecipes);
-        setCharacters(loadedCharacters);
+        setCharacters([]);
         setStories(loadedStories);
         setCanvases(loadedCanvases);
         setUpdateState(loadedUpdate);
@@ -315,7 +313,12 @@ export function useAppController() {
 
         if (!appliedStartupPageRef.current) {
           appliedStartupPageRef.current = true;
-          setActivePage(loadedSettings.startupPage);
+          const startup = loadedSettings.startupPage as string;
+          if (startup === "home" || startup === "explore" || startup === "characters" || startup === "pixel") {
+            setActivePage("create");
+          } else {
+            setActivePage(loadedSettings.startupPage);
+          }
         }
 
         // Trigger fresh non-blocking model scan in case files changed while app was closed
@@ -883,8 +886,6 @@ export function useAppController() {
     await window.kirea.deleteLoraRecipe(id);
     setRecipes((prev) => prev.filter((r) => r.id !== id));
     setActiveRecipeId((prev) => (prev === id ? null : prev));
-    // characters.lora_recipe_id is ON DELETE SET NULL, so refresh link state
-    setCharacters(await window.kirea.listCharacters());
   };
 
   const handleLoadRecipe = (recipe: LoraRecipe): void => {
@@ -932,56 +933,29 @@ export function useAppController() {
   };
 
   const handleSaveCharacter = async (
-    input: CharacterProfileInput
+    _input: CharacterProfileInput
   ): Promise<CharacterProfile> => {
-    const saved = await window.kirea.saveCharacter(input);
-    setCharacters((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
-    return saved;
+    throw new Error("Character Studio has been retired.");
   };
 
-  const handleDeleteCharacter = async (id: string): Promise<boolean> => {
-    const deleted = await window.kirea.deleteCharacter(id);
-    if (deleted) {
-      setCharacters((prev) => prev.filter((c) => c.id !== id));
-      setActiveCharacterId((prev) => (prev === id ? null : prev));
-      setDraft((prev) =>
-        prev.characterId === id ? { ...prev, characterId: null } : prev
-      );
-    }
-    return deleted;
+  const handleDeleteCharacter = async (_id: string): Promise<boolean> => {
+    return false;
   };
 
-  const applyCharacterUpdate = (updated: CharacterProfile | null): void => {
-    if (!updated) return;
-    setCharacters((prev) =>
-      prev.map((c) => (c.id === updated.id ? updated : c))
-    );
+  const applyCharacterUpdate = (_updated: CharacterProfile | null): void => {
+    return;
   };
 
-  const handleUseCharacter = (character: CharacterProfile): void => {
-    setActiveCharacterId(character.id);
-    setActivePage("create");
-    pushToast(
-      `Character '${character.name}' is active in Create Studio.`
-    );
+  const handleUseCharacter = (_character: CharacterProfile): void => {
+    return;
   };
 
   const handleAddImageToCharacter = async (
-    image: GeneratedImageRecord,
-    characterId: string,
-    role: CharacterReferenceRole
+    _image: GeneratedImageRecord,
+    _characterId: string,
+    _role: CharacterReferenceRole
   ): Promise<void> => {
-    const updated = await window.kirea.addCharacterReferenceFromImage(
-      characterId,
-      image.id,
-      role
-    );
-    if (updated) {
-      applyCharacterUpdate(updated);
-      pushToast(
-        `Added '${image.fileName}' to ${updated.name} as a ${role} reference.`
-      );
-    }
+    return;
   };
 
   const applyStoryUpdate = (updated: Story | null): Story | null => {

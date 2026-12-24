@@ -61,54 +61,18 @@ const api: KireaDesktopApi = {
   saveLoraRecipe: (input) => ipcRenderer.invoke("recipes:save", input),
   deleteLoraRecipe: (id) => ipcRenderer.invoke("recipes:delete", id),
 
-  // Characters
-  listCharacters: () => ipcRenderer.invoke("characters:list"),
-  saveCharacter: (input) => ipcRenderer.invoke("characters:save", input),
-  deleteCharacter: (id) => ipcRenderer.invoke("characters:delete", id),
-  pickCharacterReference: (characterId, role) =>
-    ipcRenderer.invoke("characters:pickReference", characterId, role),
-  addCharacterReferenceFromImage: (characterId, imageId, role, caption) =>
-    ipcRenderer.invoke("characters:addLibraryReference", characterId, imageId, role, caption),
-  updateCharacterReference: (characterId, referenceId, patch) =>
-    ipcRenderer.invoke("characters:updateReference", characterId, referenceId, patch),
-  removeCharacterReference: (characterId, referenceId) =>
-    ipcRenderer.invoke("characters:removeReference", characterId, referenceId),
-  getCharacterPreview: (characterId) =>
-    ipcRenderer.invoke("characters:getPreview", characterId),
-  saveCharacterDna: (characterId, dna, knowledge) =>
-    ipcRenderer.invoke("characters:saveDNA", characterId, dna, knowledge),
-  listCharacterOutfits: (characterId) =>
-    ipcRenderer.invoke("characters:listOutfits", characterId),
-  saveCharacterOutfit: (outfit) =>
-    ipcRenderer.invoke("characters:saveOutfit", outfit),
-  deleteCharacterOutfit: (characterId, outfitId) =>
-    ipcRenderer.invoke("characters:deleteOutfit", characterId, outfitId),
-  listCharacterAdapters: (characterId) =>
-    ipcRenderer.invoke("characters:listAdapters", characterId),
-  saveCharacterAdapter: (adapter) =>
-    ipcRenderer.invoke("characters:saveAdapter", adapter),
-  deleteCharacterAdapter: (characterId, adapterId) =>
-    ipcRenderer.invoke("characters:deleteAdapter", characterId, adapterId),
-  cropCharacterReference: (characterId, referenceId, crop) =>
-    ipcRenderer.invoke("characters:cropReference", characterId, referenceId, crop),
-  validateCharacterDataset: (characterId) =>
-    ipcRenderer.invoke("characters:validateDataset", characterId),
-  exportCharacterDataset: (characterId, exportDir) =>
-    ipcRenderer.invoke("characters:exportDataset", characterId, exportDir),
+  // Training (preserved from retired Character Studio)
+  listTrainingDatasets: () => ipcRenderer.invoke("training:listDatasets"),
+  listTrainingJobs: (characterId) => ipcRenderer.invoke("training:listJobs", characterId),
+  listTrainingAdapters: (characterId) => ipcRenderer.invoke("training:listAdapters", characterId),
+  deleteTrainingAdapter: (characterId, adapterId) =>
+    ipcRenderer.invoke("training:deleteAdapter", characterId, adapterId),
   preflightCharacterTraining: (characterId, config) =>
     ipcRenderer.invoke("characters:preflightTraining", characterId, config),
   startCharacterTraining: (characterId, config) =>
     ipcRenderer.invoke("characters:startTraining", characterId, config),
   cancelCharacterTraining: (jobId) =>
     ipcRenderer.invoke("characters:cancelTraining", jobId),
-  listCharacterTrainingJobs: (characterId) =>
-    ipcRenderer.invoke("characters:listTrainingJobs", characterId),
-  interrogateCharacterReferenceTags: (characterId, referenceIds) =>
-    ipcRenderer.invoke("characters:visionInterrogate", characterId, referenceIds),
-  updateCharacterReferenceTags: (characterId, referenceId, tags) =>
-    ipcRenderer.invoke("characters:visionTagsUpdate", characterId, referenceId, tags),
-  getVisionModelStatus: () =>
-    ipcRenderer.invoke("characters:visionModelStatus"),
 
   // Stories
   listStories: () => ipcRenderer.invoke("stories:list"),
@@ -245,45 +209,6 @@ const api: KireaDesktopApi = {
   savePrompt: (record) => ipcRenderer.invoke("prompts:save", record),
   deletePrompt: (id) => ipcRenderer.invoke("prompts:delete", id),
 
-  // Pixel Studio
-  listPixelProjects: () => ipcRenderer.invoke("pixel:listProjects"),
-  savePixelProject: (input) => ipcRenderer.invoke("pixel:saveProject", input),
-  deletePixelProject: (id) => ipcRenderer.invoke("pixel:deleteProject", id),
-  listPixelCharacters: (projectId) => ipcRenderer.invoke("pixel:listCharacters", projectId),
-  savePixelCharacter: (input) => ipcRenderer.invoke("pixel:saveCharacter", input),
-  deletePixelCharacter: (id) => ipcRenderer.invoke("pixel:deleteCharacter", id),
-  listPixelAssets: (filters) => ipcRenderer.invoke("pixel:listAssets", filters),
-  getPixelAsset: (id) => ipcRenderer.invoke("pixel:getAsset", id),
-  generatePixelAsset: (input) => ipcRenderer.invoke("pixel:generateAsset", input),
-  importPixelAsset: (input) => ipcRenderer.invoke("pixel:importAsset", input),
-  savePixelAssetFrames: (assetId, frames, dimensions, palette) =>
-    ipcRenderer.invoke("pixel:saveFrames", {
-      assetId,
-      frames,
-      ...(dimensions ?? {}),
-      ...(palette ? { palette } : {}),
-    }),
-  savePixelAssetAnimations: (assetId, animations) =>
-    ipcRenderer.invoke("pixel:saveAnimations", { assetId, animations }),
-  savePixelAssetPalette: (assetId, palette) =>
-    ipcRenderer.invoke("pixel:savePalette", { assetId, palette }),
-  listPixelAssetVersions: (assetId) => ipcRenderer.invoke("pixel:listVersions", assetId),
-  getPixelAssetVersion: (assetId, version) =>
-    ipcRenderer.invoke("pixel:getVersion", { assetId, version }),
-  restorePixelAssetVersion: (assetId, version) =>
-    ipcRenderer.invoke("pixel:restoreVersion", { assetId, version }),
-  listPixelPalettes: () => ipcRenderer.invoke("pixel:listPalettes"),
-  savePixelPalette: (input) => ipcRenderer.invoke("pixel:savePaletteRecord", input),
-  deletePixelPalette: (id) => ipcRenderer.invoke("pixel:deletePaletteRecord", id),
-  renamePixelAsset: (id, name) => ipcRenderer.invoke("pixel:renameAsset", id, name),
-  duplicatePixelAsset: (id, name) => ipcRenderer.invoke("pixel:duplicateAsset", id, name),
-  deletePixelAsset: (id) => ipcRenderer.invoke("pixel:deleteAsset", id),
-  exportPixelAsset: (id, format, options) =>
-    ipcRenderer.invoke("pixel:exportAsset", { assetId: id, format, options }),
-  openPixelExportFolder: (assetId) =>
-    ipcRenderer.invoke("pixel:openExportFolder", assetId),
-  pickPixelReferenceImage: () => ipcRenderer.invoke("pixel:pickImage"),
-
   // Push events
   onRuntimeChanged: (cb) => subscribe("event:runtimeChanged", cb),
   onJobUpdated: (cb) => subscribe("event:jobUpdated", cb),
@@ -297,7 +222,6 @@ const api: KireaDesktopApi = {
   onTrainingLog: (cb) => subscribe("event:trainingLog", cb),
   onTrainingCompleted: (cb) => subscribe("event:trainingCompleted", cb),
   onTrainingTelemetry: (cb) => subscribe("event:trainingTelemetry", cb),
-  onVisionTaggingProgress: (cb) => subscribe("event:visionTaggingProgress", cb),
 };
 
 contextBridge.exposeInMainWorld("kirea", api);

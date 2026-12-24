@@ -1,31 +1,10 @@
-import type {
-  CharacterProfile,
-  GeneratedImageRecord,
-  GeneratedVideoRecord,
-} from "./types";
-import type {
-  PixelAssetRecord,
-  PixelDirection,
-  PixelKind,
-} from "./pixel-types";
+import type { GeneratedImageRecord, GeneratedVideoRecord } from "./types";
 
-export type LibraryMediaType =
-  | "image"
-  | "video"
-  | "pixel"
-  | "character"
-  | "animation";
+export type LibraryMediaType = "image" | "video";
 
 export type LibraryMediaFilter = "all" | LibraryMediaType;
 
-export type LibraryWorkspace = "create" | "video" | "pixel" | "characters";
-
-export interface LibraryPixelAnimationSummary {
-  name: string;
-  frameCount: number;
-  durationMs: number;
-  loop: boolean;
-}
+export type LibraryWorkspace = "create" | "video";
 
 interface LibraryMediaBase {
   /** Stable, namespaced identity (`image:<id>`) so repository IDs can never collide. */
@@ -65,43 +44,7 @@ export interface LibraryVideoItem extends LibraryMediaBase {
   frameCount: number;
 }
 
-export interface LibraryPixelItem extends LibraryMediaBase {
-  mediaType: "pixel";
-  pixel: PixelAssetRecord;
-  pixelKind: PixelKind;
-  characterId: string | null;
-  characterName: string | null;
-  direction: PixelDirection | null;
-  version: number;
-  frameCount: number;
-  animations: LibraryPixelAnimationSummary[];
-}
-
-export interface LibraryAnimationItem extends LibraryMediaBase {
-  mediaType: "animation";
-  pixel: PixelAssetRecord;
-  animationName: string;
-  pixelKind: PixelKind;
-  characterId: string | null;
-  characterName: string | null;
-  frameCount: number;
-  durationMs: number;
-  loop: boolean;
-}
-
-export interface LibraryCharacterItem extends LibraryMediaBase {
-  mediaType: "character";
-  character: CharacterProfile;
-  referenceCount: number;
-  architecture: string;
-}
-
-export type LibraryMediaItem =
-  | LibraryImageItem
-  | LibraryVideoItem
-  | LibraryPixelItem
-  | LibraryAnimationItem
-  | LibraryCharacterItem;
+export type LibraryMediaItem = LibraryImageItem | LibraryVideoItem;
 
 export type LibraryAspectRatioFilter = "all" | "landscape" | "portrait" | "square";
 
@@ -143,16 +86,10 @@ export const LIBRARY_MEDIA_LABELS: Record<LibraryMediaFilter, string> = {
   all: "All",
   image: "Images",
   video: "Videos",
-  pixel: "Pixel Art",
-  character: "Characters",
-  animation: "Animations",
 };
 
 export const LIBRARY_MEDIA_TYPES: LibraryMediaFilter[] = [
   "all",
   "image",
   "video",
-  "pixel",
-  "character",
-  "animation",
 ];

@@ -4,15 +4,15 @@
 // telemetry events to the renderer. User-visible error strings mirror the
 // Electron implementation verbatim.
 
-use crate::character_store::{
-    build_dataset_items, chrono_now, export_dataset_to_disk, get_character_from_db,
-    get_training_job, is_inside_any_root, list_all_training_jobs, save_character_adapter,
-    save_training_job,
-};
 use crate::hardware_stats::{detect_hardware_stats, drive_root_key, get_disk_free_gb_map};
 use crate::huggingface::js_to_fixed;
 use crate::model_vault::open_vault_db;
 use crate::resolve_legacy_user_data_dir;
+use crate::time_util::chrono_now;
+use crate::training_store::{
+    build_dataset_items, export_dataset_to_disk, get_character_from_db, get_training_job,
+    is_inside_any_root, list_all_training_jobs, save_character_adapter, save_training_job,
+};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -1830,6 +1830,8 @@ async fn start_flow(
     let mut command = Command::new(&python_exe);
     command
         .args(&args)
+        .env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

@@ -2,12 +2,12 @@
 //! `src/shared/story-utils.ts` plus the `buildStoryPlan`/`planToRequest` flows
 //! from `src/main/ipc/handlers/stories-handlers.ts`.
 
-use crate::character_store::list_characters;
 use crate::civitai_downloads::{architecture_label, evaluate_lora_compatibility};
 use crate::library_store::list_lora_recipes;
 use crate::model_vault::{
     infer_model_architecture, list_models_from_db, open_vault_db, ModelRecord,
 };
+use crate::training_store::list_legacy_characters_readonly as list_characters;
 use serde_json::{json, Value};
 
 // ---------------------------------------------------------------------------

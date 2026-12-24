@@ -1,22 +1,15 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { KireaDesktopApi, LibraryFilters, RuntimeReleaseInfo } from "../../shared/api";
+import type { KireaDesktopApi, LibraryFilters, RuntimeReleaseInfo, TrainingDatasetSummary } from "../../shared/api";
 import { CURATED_MODEL_CATALOG } from "../../shared/presets";
 import type {
   AppDiagnostics,
   AppSettings,
   CharacterAdapter,
-  CharacterIdentityCore,
-  CharacterKnowledge,
-  CharacterOutfit,
-  CharacterProfile,
-  CharacterProfileInput,
-  CharacterReferenceRole,
   CharacterTrainingConfig,
   CharacterTrainingJob,
   CharacterTrainingTelemetry,
   CollectionRecord,
-  DatasetValidationReport,
   DownloadTask,
   GeneratedImageRecord,
   GenerationJob,
@@ -36,6 +29,7 @@ import type {
   StoryCanvasInput,
   StoryCanvasItemInput,
   StoryExportRecord,
+  StoryExportResult,
   StoryInput,
   StorySceneCastInput,
   StorySceneInput,
@@ -58,25 +52,6 @@ import type {
   CivitaiSearchQuery,
   CivitaiSearchResult,
 } from "../../shared/civitai";
-import type {
-  PixelAnimationInput,
-  PixelAssetDetail,
-  PixelAssetFilters,
-  PixelAssetRecord,
-  PixelAssetVersion,
-  PixelCharacter,
-  PixelCharacterInput,
-  PixelExportFormat,
-  PixelExportOptions,
-  PixelExportResult,
-  PixelFrameInput,
-  PixelGenerateInput,
-  PixelImportInput,
-  PixelProject,
-  PixelProjectInput,
-  PixelSavedPalette,
-  PixelSavedPaletteInput,
-} from "../../shared/pixel-types";
 import type {
   HuggingFaceCompatibilityReport,
   HuggingFaceCompatibilityRequest,
@@ -347,86 +322,19 @@ export function installNativeImageStudioBridge(): void {
       invoke<PromptRecord>("save_prompt", { record }),
     deletePrompt: (id: string) => invoke<void>("delete_prompt", { id }),
 
-    // Characters
-    listCharacters: () => invoke<CharacterProfile[]>("list_characters"),
-    saveCharacter: (input: CharacterProfileInput) =>
-      invoke<CharacterProfile>("save_character", { input }),
-    deleteCharacter: (id: string) => invoke<boolean>("delete_character", { id }),
-    pickCharacterReference: (characterId: string, role?: CharacterReferenceRole) =>
-      invoke<CharacterProfile | null>("pick_character_reference", {
-        characterId,
-        role: role ?? null,
+    // LoRA Training (preserved from retired Character Studio)
+    listTrainingDatasets: () =>
+      invoke<TrainingDatasetSummary[]>("list_training_datasets"),
+    listTrainingJobs: (characterId?: string) =>
+      invoke<CharacterTrainingJob[]>("list_training_jobs", {
+        characterId: characterId ?? null,
       }),
-    addCharacterReferenceFromImage: (
-      characterId: string,
-      imageId: string,
-      role?: CharacterReferenceRole,
-      caption?: string
-    ) =>
-      invoke<CharacterProfile | null>("add_character_reference_from_image", {
-        characterId,
-        imageId,
-        role: role ?? null,
-        caption: caption ?? null,
+    listTrainingAdapters: (characterId?: string) =>
+      invoke<CharacterAdapter[]>("list_training_adapters", {
+        characterId: characterId ?? null,
       }),
-    updateCharacterReference: (
-      characterId: string,
-      referenceId: string,
-      patch: Parameters<KireaDesktopApi["updateCharacterReference"]>[2]
-    ) =>
-      invoke<CharacterProfile | null>("update_character_reference", {
-        characterId,
-        referenceId,
-        patch,
-      }),
-    removeCharacterReference: (characterId: string, referenceId: string) =>
-      invoke<CharacterProfile | null>("remove_character_reference", {
-        characterId,
-        referenceId,
-      }),
-    getCharacterPreview: (characterId: string) =>
-      invoke<string | null>("get_character_preview", { id: characterId }),
-    saveCharacterDna: (
-      characterId: string,
-      dna: Partial<CharacterIdentityCore>,
-      knowledge?: Partial<CharacterKnowledge>
-    ) =>
-      invoke<CharacterProfile>("save_character_dna", {
-        characterId,
-        dna,
-        knowledge: knowledge ?? null,
-      }),
-    listCharacterOutfits: (characterId: string) =>
-      invoke<CharacterOutfit[]>("list_character_outfits", { characterId }),
-    saveCharacterOutfit: (outfit: Omit<CharacterOutfit, "createdAt" | "updatedAt">) =>
-      invoke<CharacterOutfit>("save_character_outfit", { outfit }),
-    deleteCharacterOutfit: (characterId: string, outfitId: string) =>
-      invoke<boolean>("delete_character_outfit", { characterId, outfitId }),
-    listCharacterAdapters: (characterId: string) =>
-      invoke<CharacterAdapter[]>("list_character_adapters", { characterId }),
-    saveCharacterAdapter: (adapter: Omit<CharacterAdapter, "createdAt" | "updatedAt">) =>
-      invoke<CharacterAdapter>("save_character_adapter", { adapter }),
-    deleteCharacterAdapter: (characterId: string, adapterId: string) =>
-      invoke<boolean>("delete_character_adapter", { characterId, adapterId }),
-    cropCharacterReference: (
-      characterId: string,
-      referenceId: string,
-      crop: Parameters<KireaDesktopApi["cropCharacterReference"]>[2]
-    ) =>
-      invoke<CharacterProfile | null>("crop_character_reference", {
-        characterId,
-        referenceId,
-        crop,
-      }),
-    validateCharacterDataset: (characterId: string) =>
-      invoke<DatasetValidationReport>("validate_character_dataset", { characterId }),
-    exportCharacterDataset: (characterId: string, exportDir?: string) =>
-      invoke<{ success: boolean; exportPath: string; count: number }>(
-        "export_character_dataset",
-        { characterId, exportDir: exportDir ?? null }
-      ),
-    listCharacterTrainingJobs: (characterId: string) =>
-      invoke<CharacterTrainingJob[]>("list_character_training_jobs", { characterId }),
+    deleteTrainingAdapter: (characterId: string, adapterId: string) =>
+      invoke<boolean>("delete_training_adapter", { characterId, adapterId }),
     preflightCharacterTraining: (characterId: string, config?: Partial<CharacterTrainingConfig>) =>
       invoke<TrainingPreflightResult>("preflight_character_training", {
         characterId,
@@ -437,7 +345,7 @@ export function installNativeImageStudioBridge(): void {
     cancelCharacterTraining: (jobId: string) =>
       invoke<boolean>("cancel_character_training", { jobId }),
 
-    // Stories & Story Canvas (PNG/PDF canvas export stays Electron-only)
+    // Canvas (Stories & Storyboard Canvas with native PNG/PDF export)
     listStories: () => invoke<Story[]>("list_stories"),
     getStory: (id: string) => invoke<Story | null>("get_story", { id }),
     saveStory: (input: StoryInput) => invoke<Story>("save_story", { input }),
@@ -479,62 +387,10 @@ export function installNativeImageStudioBridge(): void {
       invoke<StoryExportRecord[]>("list_story_exports", { storyId: storyId ?? null }),
     openCanvasExportFolder: (storyId: string) =>
       invoke<string>("open_canvas_export_folder", { storyId }),
-
-    // Pixel Studio (sprite packages, pixel-AI backends and sprite-kiln were retired
-    // product-wide on 2026-12-21; the editor channels mirror the Electron surface).
-    listPixelProjects: () => invoke<PixelProject[]>("list_pixel_projects"),
-    savePixelProject: (input: PixelProjectInput) =>
-      invoke<PixelProject>("save_pixel_project", { input }),
-    deletePixelProject: (id: string) => invoke<boolean>("delete_pixel_project", { id }),
-    listPixelCharacters: (projectId?: string) =>
-      invoke<PixelCharacter[]>("list_pixel_characters", { projectId: projectId ?? null }),
-    savePixelCharacter: (input: PixelCharacterInput) =>
-      invoke<PixelCharacter>("save_pixel_character", { input }),
-    deletePixelCharacter: (id: string) => invoke<boolean>("delete_pixel_character", { id }),
-    listPixelAssets: (filters?: PixelAssetFilters) =>
-      invoke<PixelAssetRecord[]>("list_pixel_assets", { filters: filters ?? null }),
-    getPixelAsset: (id: string) => invoke<PixelAssetDetail>("get_pixel_asset", { id }),
-    generatePixelAsset: (input: PixelGenerateInput) =>
-      invoke<PixelAssetDetail>("generate_pixel_asset", { input }),
-    importPixelAsset: (input: PixelImportInput) =>
-      invoke<PixelAssetDetail>("import_pixel_asset", { input }),
-    savePixelAssetFrames: (
-      assetId: string,
-      frames: PixelFrameInput[],
-      dimensions?: { width: number; height: number },
-      palette?: string[]
-    ) =>
-      invoke<PixelAssetDetail>("save_pixel_asset_frames", {
-        input: { assetId, frames, ...(dimensions ?? {}), ...(palette ? { palette } : {}) },
-      }),
-    savePixelAssetAnimations: (assetId: string, animations: PixelAnimationInput[]) =>
-      invoke<PixelAssetDetail>("save_pixel_asset_animations", {
-        input: { assetId, animations },
-      }),
-    savePixelAssetPalette: (assetId: string, palette: string[]) =>
-      invoke<PixelAssetDetail>("save_pixel_asset_palette", { input: { assetId, palette } }),
-    listPixelAssetVersions: (assetId: string) =>
-      invoke<PixelAssetVersion[]>("list_pixel_asset_versions", { id: assetId }),
-    getPixelAssetVersion: (assetId: string, version: number) =>
-      invoke<PixelAssetDetail>("get_pixel_asset_version", { input: { assetId, version } }),
-    restorePixelAssetVersion: (assetId: string, version: number) =>
-      invoke<PixelAssetDetail>("restore_pixel_asset_version", { input: { assetId, version } }),
-    listPixelPalettes: () => invoke<PixelSavedPalette[]>("list_pixel_palettes"),
-    savePixelPalette: (input: PixelSavedPaletteInput) =>
-      invoke<PixelSavedPalette>("save_pixel_palette", { input }),
-    deletePixelPalette: (id: string) => invoke<boolean>("delete_pixel_palette", { id }),
-    renamePixelAsset: (id: string, name: string) =>
-      invoke<PixelAssetRecord>("rename_pixel_asset", { id, name }),
-    duplicatePixelAsset: (id: string, name?: string) =>
-      invoke<PixelAssetDetail>("duplicate_pixel_asset", { id, name: name ?? null }),
-    deletePixelAsset: (id: string) => invoke<boolean>("delete_pixel_asset", { id }),
-    exportPixelAsset: (id: string, format: PixelExportFormat, options?: PixelExportOptions) =>
-      invoke<PixelExportResult>("export_pixel_asset", {
-        input: { assetId: id, format, options: options ?? null },
-      }),
-    openPixelExportFolder: (assetId: string) =>
-      invoke<string>("open_pixel_export_folder", { assetId }),
-    pickPixelReferenceImage: () => invoke<string | null>("pick_pixel_reference_image"),
+    exportCanvasPng: (canvasId: string) =>
+      invoke<StoryExportResult | null>("export_canvas_png", { canvasId }),
+    exportCanvasPdf: (canvasId: string) =>
+      invoke<StoryExportResult | null>("export_canvas_pdf", { canvasId }),
 
     // Workflow import (the file dialogs need a real click, so analyzeWorkflowFile /
     // analyzeWorkflowArchiveFile are live-verified only by contract, not CDP flow).
@@ -635,7 +491,7 @@ export function installNativeImageStudioBridge(): void {
       }
       return async () => {
         throw new Error(
-          `window.kirea.${name} is outside the current Tauri Image Studio parity scope.`
+          `window.kirea.${name} is not available in this desktop build.`
         );
       };
     },

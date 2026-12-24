@@ -3,8 +3,21 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: "kirea-dev-csp",
+      transformIndexHtml(html) {
+        if (mode === "production") return html;
+        return html.replace(
+          "connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*;",
+          "connect-src 'self' ipc: http://ipc.localhost http://localhost:5173 ws://localhost:5173 http://127.0.0.1:* ws://127.0.0.1:*;"
+        );
+      },
+    },
+  ],
   base: "./",
   resolve: {
     alias: {
@@ -21,5 +34,5 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
-});
+}));
 

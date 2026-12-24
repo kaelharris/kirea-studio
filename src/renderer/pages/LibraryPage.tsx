@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Boxes,
   Brush,
   Check,
   ChevronLeft,
@@ -27,15 +26,12 @@ import {
   Search,
   Sparkles,
   Trash2,
-  Users,
   Volume2,
   VolumeX,
   Wand2,
   X,
 } from "lucide-react";
 import type {
-  CharacterProfile,
-  CharacterProfileInput,
   CollectionRecord,
   GeneratedImageRecord,
   NavSection,
@@ -90,20 +86,16 @@ interface LibraryPageProps {
   onDeleteImage: (id: string) => Promise<void>;
   /** Removes library entries whose files can no longer be loaded. */
   onRemoveMissing: (ids: string[]) => Promise<void>;
-  onDeleteCharacter: (id: string) => Promise<boolean>;
-  onSaveCharacter: (input: CharacterProfileInput) => Promise<CharacterProfile>;
   onCreateCollection: (name: string, desc: string) => Promise<void>;
   onDeleteCollection: (id: string) => Promise<void>;
   onOpenVideo: (videoId: string) => void;
-  onOpenPixelAsset: (assetId: string, tab: "editor" | "animation") => void;
-  onOpenCharacter: (characterId: string) => void;
   onNavigate: (page: NavSection) => void;
   onToast: (message: string, tone?: "info" | "error") => void;
 }
 
 const EMPTY_RESULT: LibraryMediaResult = {
   items: [],
-  counts: { all: 0, image: 0, video: 0, pixel: 0, character: 0, animation: 0 },
+  counts: { all: 0, image: 0, video: 0 },
   models: [],
 };
 
@@ -111,9 +103,6 @@ const VIEW_STORAGE_KEY = "kirea.library.view";
 const TYPE_ICONS: Record<LibraryMediaType, React.ReactNode> = {
   image: <ImageIcon className="h-3 w-3" />,
   video: <Film className="h-3 w-3" />,
-  pixel: <Boxes className="h-3 w-3" />,
-  character: <Users className="h-3 w-3" />,
-  animation: <Play className="h-3 w-3" />,
 };
 const TYPE_TONES: Record<
   LibraryMediaType,
@@ -121,9 +110,6 @@ const TYPE_TONES: Record<
 > = {
   image: "accent",
   video: "creative",
-  pixel: "success",
-  character: "sand",
-  animation: "warning",
 };
 
 export const LibraryPage: React.FC<LibraryPageProps> = ({
@@ -136,13 +122,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onToggleFavorite,
   onDeleteImage,
   onRemoveMissing,
-  onDeleteCharacter,
-  onSaveCharacter,
   onCreateCollection,
   onDeleteCollection,
   onOpenVideo,
-  onOpenPixelAsset,
-  onOpenCharacter,
   onNavigate,
   onToast,
 }) => {
@@ -266,10 +248,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   }, []);
 
   const missingItems = useMemo(
-    () =>
-      result.items.filter(
-        (item) => item.mediaType !== "animation" && !isAvailable(item)
-      ),
+    () => result.items.filter((item) => !isAvailable(item)),
     [result.items, isAvailable]
   );
 
@@ -517,7 +496,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         } else if (focusedIndex >= 0 && focusedIndex < result.items.length) {
           e.preventDefault();
           const item = result.items[focusedIndex];
-          if (item && item.mediaType !== "animation") {
+          if (item) {
             setDeleteTarget(item);
           }
           return;
@@ -664,15 +643,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const selectedBreakdown = useMemo(() => {
     let imageCount = 0;
     let videoCount = 0;
-    let pixelCount = 0;
-    let characterCount = 0;
     for (const id of selectedIds) {
       if (id.startsWith("image:")) imageCount++;
       else if (id.startsWith("video:")) videoCount++;
-      else if (id.startsWith("pixel:")) pixelCount++;
-      else if (id.startsWith("character:")) characterCount++;
     }
-    return { imageCount, videoCount, pixelCount, characterCount, total: selectedIds.size };
+    return { imageCount, videoCount, total: selectedIds.size };
   }, [selectedIds]);
 
   const closeInspector = (): void => setSelected(null);
@@ -685,15 +660,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       case "video":
         onOpenVideo(item.sourceId);
         break;
-      case "pixel":
-        onOpenPixelAsset(item.sourceId, "editor");
-        break;
-      case "animation":
-        onOpenPixelAsset(item.sourceId, "animation");
-        break;
-      case "character":
-        onOpenCharacter(item.sourceId);
-        break;
     }
     closeInspector();
   };
@@ -704,8 +670,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         await onToggleFavorite(item.sourceId);
       } else if (item.mediaType === "video") {
         await window.kirea.toggleVideoFavorite(item.sourceId);
-      } else if (item.mediaType === "character") {
-        await onSaveCharacter(characterInputWithFavorite(item.character));
       } else {
         return;
       }
@@ -726,14 +690,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       case "video":
         await window.kirea.deleteVideo(item.sourceId);
         break;
-      case "pixel":
-        await window.kirea.deletePixelAsset(item.sourceId);
-        break;
-      case "character":
-        await onDeleteCharacter(item.sourceId);
-        break;
-      case "animation":
-        return;
     }
     onToast("Removed from the library. The workspace repository was updated.");
     refresh();
@@ -761,24 +717,12 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     try {
       const images = missingItems.filter((item) => item.mediaType === "image");
       const videos = missingItems.filter((item) => item.mediaType === "video");
-      const pixels = new Set(
-        missingItems
-          .filter((item) => item.mediaType === "pixel")
-          .map((item) => item.sourceId)
-      );
-      const characters = missingItems.filter((item) => item.mediaType === "character");
 
       if (images.length > 0) {
         await onRemoveMissing(images.map((item) => item.sourceId));
       }
       for (const item of videos) {
         await window.kirea.deleteVideo(item.sourceId);
-      }
-      for (const assetId of pixels) {
-        await window.kirea.deletePixelAsset(assetId);
-      }
-      for (const item of characters) {
-        await onDeleteCharacter(item.sourceId);
       }
       onToast(
         `Cleared ${missingItems.length} missing ${
@@ -1023,19 +967,17 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           onClick: () => {
             void window.kirea.openPath(item.mediaPath!);
           },
-          separator: item.mediaType !== "animation",
+          separator: true,
         });
       }
 
-      if (item.mediaType !== "animation") {
-        menuItems.push({
-          id: "delete-item",
-          label: "Delete Asset",
-          icon: <Trash2 className="w-3.5 h-3.5" />,
-          destructive: true,
-          onClick: () => setDeleteTarget(item),
-        });
-      }
+      menuItems.push({
+        id: "delete-item",
+        label: "Delete Asset",
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        destructive: true,
+        onClick: () => setDeleteTarget(item),
+      });
 
       showContextMenu({
         x: e.clientX,
@@ -1107,15 +1049,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     [refresh, result.items.length, selectedIds.size, handleSelectAll, handleDeselectAll, showContextMenu]
   );
 
-  const isEmptyLibrary =
-    result.counts.all === 0 && result.counts.animation === 0 && !debouncedSearch;
+  const isEmptyLibrary = result.counts.all === 0 && !debouncedSearch;
 
   return (
     <div className="relative space-y-3.5 pb-16" onContextMenu={handleEmptyAreaContextMenu}>
       <div className="sticky -top-6 z-10 -mx-6 space-y-2.5 border-b border-border bg-bg px-5 pb-2.5 pt-4">
         <SectionHeader
           title="Media Library"
-          subtitle="Every image, video, pixel asset, character and animation created in Kirea — inspect, organize, batch export, and jump back into the studio that owns it."
+          subtitle="Every image and video created in Kirea — inspect, organize, batch export, and jump back into Create or Motion."
           actions={
             <div className="flex items-center gap-2">
               <Button
@@ -1234,7 +1175,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 aria-label="Search media library"
-                placeholder="Search prompts, models, tags, characters…"
+                placeholder="Search prompts, models, tags…"
                 className="pl-9"
               />
             </div>
@@ -1358,10 +1299,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           icon={
             mediaType === "video" ? (
               <Film className="h-5 w-5" />
-            ) : mediaType === "character" ? (
-              <Users className="h-5 w-5" />
-            ) : mediaType === "pixel" || mediaType === "animation" ? (
-              <Boxes className="h-5 w-5" />
             ) : (
               <ImageIcon className="h-5 w-5" />
             )
@@ -1369,7 +1306,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           title={isEmptyLibrary ? "Your media library is empty" : "No matching media found"}
           description={
             isEmptyLibrary
-              ? "Images, videos, pixel art, characters and animations are indexed here automatically, with their original metadata intact."
+              ? "Images and videos are indexed here automatically, with their original metadata intact."
               : "Adjust the media type, search query, favorites toggle, model or orientation filter."
           }
           action={
@@ -1583,24 +1520,16 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           if (!deleting) setDeleteTarget(null);
         }}
         title={
-          deleteTarget?.mediaType === "character"
-            ? "Delete character?"
-            : deleteTarget?.mediaType === "pixel"
-              ? "Delete pixel asset?"
-              : deleteTarget?.mediaType === "video"
-                ? "Delete video?"
-                : "Delete image?"
+          deleteTarget?.mediaType === "video"
+            ? "Delete video?"
+            : "Delete image?"
         }
       >
         <div className="space-y-4">
           <p className="text-small text-fg-muted">
-            {deleteTarget?.mediaType === "character"
-              ? "This removes the character profile and its references from Character Studio. Generated images are not deleted."
-              : deleteTarget?.mediaType === "pixel"
-                ? "This removes the pixel asset, its frames and its version history from Pixel Studio. Exported files are not deleted."
-                : deleteTarget?.mediaType === "video"
-                  ? "This removes the video and its metadata sidecar from Video Studio history and deletes the file. Other media is unaffected."
-                  : "This removes the image from the library and deletes its file, along with its metadata history. Other media is unaffected."}
+            {deleteTarget?.mediaType === "video"
+              ? "This removes the video and its metadata sidecar from Motion history and deletes the file. Other media is unaffected."
+              : "This removes the image from the library and deletes its file, along with its metadata history. Other media is unaffected."}
           </p>
           <p className="truncate rounded-md border border-border bg-surface-subtle px-3 py-2 font-mono text-[11px] text-fg-muted">
             {deleteTarget?.title}
@@ -1651,22 +1580,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 <Film className="h-3.5 w-3.5 text-creative" />
                 <span>
                   <strong>{selectedBreakdown.videoCount}</strong> video{selectedBreakdown.videoCount === 1 ? "" : "s"} (video files and sidecars deleted)
-                </span>
-              </li>
-            )}
-            {selectedBreakdown.pixelCount > 0 && (
-              <li className="flex items-center gap-2">
-                <Boxes className="h-3.5 w-3.5 text-success" />
-                <span>
-                  <strong>{selectedBreakdown.pixelCount}</strong> pixel asset{selectedBreakdown.pixelCount === 1 ? "" : "s"} (assets and frames deleted)
-                </span>
-              </li>
-            )}
-            {selectedBreakdown.characterCount > 0 && (
-              <li className="flex items-center gap-2">
-                <Users className="h-3.5 w-3.5 text-sand" />
-                <span>
-                  <strong>{selectedBreakdown.characterCount}</strong> character profile{selectedBreakdown.characterCount === 1 ? "" : "s"} deleted
                 </span>
               </li>
             )}
@@ -1797,8 +1710,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             />
           </div>
           <p className="text-caption text-fg-subtle">
-            Collections organize generated images. Videos, pixel assets, characters and
-            animations keep their own workspace grouping.
+            Collections organize generated images. Videos keep their own workspace
+            grouping.
           </p>
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="secondary" onClick={() => setNewColOpen(false)}>
@@ -1850,7 +1763,6 @@ const MediaCard: React.FC<{
   onContextMenu,
 }) => {
   const canFavorite = item.favoriteSupported;
-  const canDelete = item.mediaType !== "animation";
 
   return (
     <div
@@ -1936,11 +1848,6 @@ const MediaCard: React.FC<{
               {formatDurationSeconds(item.durationSeconds)}
             </span>
           )}
-          {item.mediaType === "animation" && (
-            <span className="absolute bottom-2 right-2 rounded bg-black/65 px-1.5 py-0.5 font-mono text-[10px] text-white">
-              {item.animationName}
-            </span>
-          )}
         </button>
       ) : (
         <div className="relative flex aspect-square flex-col items-center justify-center gap-2 bg-surface-subtle p-3 text-center">
@@ -1951,7 +1858,7 @@ const MediaCard: React.FC<{
             <Button size="sm" variant="secondary" onClick={(e) => onOpen(e)}>
               Details
             </Button>
-            {canDelete && (
+            {!isSelectMode && (
               <Button size="sm" variant="ghost" onClick={onDelete}>
                 <Trash2 className="h-3.5 w-3.5" />
                 Remove
@@ -2159,16 +2066,14 @@ const MediaRow: React.FC<{
       <Button size="sm" variant="secondary" onClick={onOpenWorkspace}>
         {workspaceActionLabel(item)}
       </Button>
-      {item.mediaType !== "animation" && (
-        <button
-          type="button"
-          onClick={onDelete}
-          aria-label="Delete"
-          className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-subtle hover:text-danger"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={onDelete}
+        aria-label="Delete"
+        className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-subtle hover:text-danger"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
     </div>
   </div>
 );
@@ -2214,10 +2119,8 @@ const MediaPreview: React.FC<{
       compact={compact}
       onLoadFailure={onLoadFailure}
       className={`h-full w-full ${fitMode === "cover" ? "object-cover object-center" : "object-contain object-center"} ${
-        item.mediaType === "pixel" || item.mediaType === "animation"
-          ? "[image-rendering:pixelated]"
-          : ""
-      } ${compact ? "" : "transition-transform duration-200 group-hover:scale-[1.03]"}`}
+        compact ? "" : "transition-transform duration-200 group-hover:scale-[1.03]"
+      }`}
     />
   );
 };
@@ -2320,10 +2223,6 @@ const MediaInspector: React.FC<{
               mediaPath={item.mediaPath}
               durationSeconds={item.durationSeconds}
             />
-          ) : item.mediaType === "pixel" || item.mediaType === "animation" ? (
-            <InspectorPixelViewer item={item} />
-          ) : item.mediaType === "character" ? (
-            <InspectorCharacterViewer character={item.character} onToast={onToast} />
           ) : item.mediaType === "image" ? (
             <InspectorImageViewer image={item.image} onToast={onToast} />
           ) : (
@@ -2373,12 +2272,10 @@ const MediaInspector: React.FC<{
               Reveal in folder
             </Button>
           )}
-          {item.mediaType !== "animation" && (
-            <Button variant="danger" onClick={onDelete}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete
-            </Button>
-          )}
+          <Button variant="danger" onClick={onDelete}>
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete
+          </Button>
         </div>
 
         {/* METADATA DETAILS */}
@@ -2398,65 +2295,6 @@ const MediaInspector: React.FC<{
               <DetailRow label="Frame rate" value={`${item.fps} FPS`} />
               <DetailRow label="Frames" value={`${item.frameCount}`} />
               <DetailRow label="Workflow" value={item.workflowId ?? "Not recorded"} />
-            </>
-          )}
-          {item.mediaType === "pixel" && (
-            <>
-              <DetailRow label="Pixel kind" value={item.pixelKind} />
-              <DetailRow
-                label="Character"
-                value={item.characterName ?? "Not linked"}
-              />
-              <DetailRow label="Direction" value={item.direction ?? "Not recorded"} />
-              <DetailRow label="Frames" value={`${item.frameCount}`} />
-              <DetailRow label="Version" value={`v${item.version}`} />
-              <DetailRow
-                label="Animation clips"
-                value={
-                  item.animations.length > 0
-                    ? item.animations.map((animation) => animation.name).join(", ")
-                    : "None"
-                }
-              />
-            </>
-          )}
-          {item.mediaType === "animation" && (
-            <>
-              <DetailRow label="Animation clip" value={item.animationName} />
-              <DetailRow
-                label="Character"
-                value={item.characterName ?? "Not linked"}
-              />
-              <DetailRow label="Pixel kind" value={item.pixelKind} />
-              <DetailRow label="Frames" value={`${item.frameCount}`} />
-              <DetailRow
-                label="Clip duration"
-                value={formatClipDuration(item.durationMs)}
-              />
-              <DetailRow label="Loop" value={item.loop ? "Yes" : "No"} />
-              <DetailRow label="Asset version" value={`v${item.pixel.version}`} />
-            </>
-          )}
-          {item.mediaType === "character" && (
-            <>
-              <DetailRow label="Architecture" value={item.architecture} />
-              <DetailRow label="References" value={`${item.referenceCount}`} />
-              <DetailRow
-                label="Checkpoint"
-                value={
-                  item.character.checkpointName
-                    ? shortModelLabel(item.character.checkpointName)
-                    : "Not set"
-                }
-              />
-              <DetailRow
-                label="Trigger words"
-                value={
-                  item.character.triggerWords.length > 0
-                    ? item.character.triggerWords.join(", ")
-                    : "None"
-                }
-              />
             </>
           )}
           {item.mediaType === "image" && (
@@ -2480,7 +2318,7 @@ const MediaInspector: React.FC<{
         {item.description && (
           <div className="space-y-1">
             <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle">
-              {item.mediaType === "character" ? "Description" : "Prompt"}
+              Prompt
             </p>
             <p className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface-subtle p-3 text-xs text-fg-muted">
               {item.description}
@@ -2633,140 +2471,6 @@ const InspectorVideoPlayer: React.FC<{
   );
 };
 
-const InspectorPixelViewer: React.FC<{
-  item: LibraryMediaItem;
-}> = ({ item }) => {
-  const [zoom, setZoom] = useState<number>(2);
-  const [checkerboard, setCheckerboard] = useState<boolean>(true);
-
-  const mediaSource = item.mediaPath || item.thumbnailPath;
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div
-        className={`relative flex min-h-[300px] max-h-[52vh] items-center justify-center overflow-auto rounded-xl border border-border p-6 transition-colors ${
-          checkerboard
-            ? "bg-[repeating-conic-gradient(#262626_0%_25%,#171717_0%_50%)] [background-size:16px_16px]"
-            : "bg-well"
-        }`}
-      >
-        {mediaSource ? (
-          <MediaImage
-            src={toMediaUrl(mediaSource)}
-            alt={item.title}
-            style={{ transform: `scale(${zoom})`, transformOrigin: "center" }}
-            className="transition-transform duration-100 ease-out [image-rendering:pixelated]"
-          />
-        ) : (
-          <div className="flex flex-col items-center gap-2 text-fg-muted">
-            <ImageOff className="h-6 w-6" />
-            <p className="text-small">No preview available</p>
-          </div>
-        )}
-      </div>
-
-      <div className="flex items-center justify-between gap-2 px-1 text-xs">
-        <div className="flex items-center gap-1">
-          <span className="text-[11px] font-medium text-fg-muted mr-1">Zoom:</span>
-          {[1, 2, 4, 8].map((z) => (
-            <button
-              key={z}
-              type="button"
-              onClick={() => setZoom(z)}
-              className={`rounded px-2 py-0.5 font-mono text-[11px] border transition-colors ${
-                zoom === z
-                  ? "border-accent bg-accent-soft text-accent-hover font-bold"
-                  : "border-border text-fg-muted hover:text-fg"
-              }`}
-            >
-              {z}x
-            </button>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setCheckerboard(!checkerboard)}
-          className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-colors ${
-            checkerboard ? "border-accent bg-accent-soft text-accent-hover" : "border-border text-fg-muted hover:text-fg"
-          }`}
-        >
-          <Grid className="h-3 w-3" />
-          {checkerboard ? "Checkerboard" : "Solid"}
-        </button>
-      </div>
-    </div>
-  );
-};
-
-const InspectorCharacterViewer: React.FC<{
-  character: CharacterProfile;
-  onToast: (msg: string, tone?: "info" | "error") => void;
-}> = ({ character, onToast }) => {
-  const [copiedWords, setCopiedWords] = useState(false);
-  const [copiedPrefix, setCopiedPrefix] = useState(false);
-
-  const copyTriggerWords = async () => {
-    if (character.triggerWords.length === 0) return;
-    await navigator.clipboard.writeText(character.triggerWords.join(", "));
-    setCopiedWords(true);
-    onToast("Trigger words copied to clipboard.");
-    setTimeout(() => setCopiedWords(false), 2000);
-  };
-
-  const copyPrefix = async () => {
-    if (!character.promptPrefix) return;
-    await navigator.clipboard.writeText(character.promptPrefix);
-    setCopiedPrefix(true);
-    onToast("Prompt prefix copied to clipboard.");
-    setTimeout(() => setCopiedPrefix(false), 2000);
-  };
-
-  return (
-    <div className="space-y-3">
-      {character.references.length > 0 && (
-        <div className="space-y-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle">
-            Reference Images ({character.references.length})
-          </span>
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
-            {character.references.map((ref) => (
-              <div
-                key={ref.id}
-                className="group relative aspect-square overflow-hidden rounded-lg border border-border bg-well flex items-center justify-center p-1"
-              >
-                <MediaImage
-                  src={toMediaUrl(ref.filePath)}
-                  alt={ref.caption || character.name}
-                  className="h-full w-full object-contain object-center transition-transform group-hover:scale-105"
-                />
-                <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 py-0.5 text-[9px] font-medium text-white uppercase">
-                  {ref.role}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        {character.promptPrefix && (
-          <Button size="sm" variant="secondary" onClick={() => void copyPrefix()}>
-            {copiedPrefix ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-            Copy Prefix
-          </Button>
-        )}
-        {character.triggerWords.length > 0 && (
-          <Button size="sm" variant="secondary" onClick={() => void copyTriggerWords()}>
-            {copiedWords ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-            Copy Trigger Words
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-};
-
 const InspectorImageViewer: React.FC<{
   image: GeneratedImageRecord;
   onToast: (msg: string, tone?: "info" | "error") => void;
@@ -2817,53 +2521,20 @@ const DetailRow: React.FC<{ label: string; value: string }> = ({ label, value })
 /* ------------------------------- Helpers ------------------------------ */
 
 function cardPrimaryText(item: LibraryMediaItem): string {
-  if (item.mediaType === "character") {
-    return item.title;
-  }
-  if (item.mediaType === "pixel") {
-    return item.title;
-  }
-  if (item.mediaType === "animation") {
-    return `${item.pixel.name} · ${item.animationName}`;
-  }
   return item.title;
 }
 
 function cardSecondaryText(item: LibraryMediaItem): string {
-  if (item.mediaType === "character") {
-    return item.description || `${item.referenceCount} reference${item.referenceCount === 1 ? "" : "s"}`;
-  }
-  if (item.mediaType === "pixel") {
-    return [item.characterName, item.pixelKind, `${item.frameCount} frame${item.frameCount === 1 ? "" : "s"}`]
-      .filter(Boolean)
-      .join(" · ");
-  }
-  if (item.mediaType === "animation") {
-    return [item.characterName, item.pixelKind, `${item.frameCount} frames`, formatClipDuration(item.durationMs)]
-      .filter(Boolean)
-      .join(" · ");
-  }
   return item.description || "No prompt recorded";
 }
 
 function cardModelText(item: LibraryMediaItem): string {
-  if (item.mediaType === "character") {
-    return item.character.checkpointName
-      ? shortModelLabel(item.character.checkpointName)
-      : item.architecture;
-  }
-  if (item.mediaType === "pixel" || item.mediaType === "animation") {
-    return `${item.pixel.engine} · v${item.pixel.version}`;
-  }
   return item.model ? shortModelLabel(item.model) : "Model not recorded";
 }
 
 function cardMetaText(item: LibraryMediaItem): string {
   if (item.mediaType === "video") {
     return `${item.fps} FPS · ${formatDurationSeconds(item.durationSeconds)} · ${formatRelativeTime(item.createdAt)}`;
-  }
-  if (item.mediaType === "animation") {
-    return `${item.loop ? "Loop" : "One-shot"} · ${formatRelativeTime(item.createdAt)}`;
   }
   const dimensions =
     item.width && item.height ? `${item.width}×${item.height} · ` : "";
@@ -2875,47 +2546,12 @@ function workspaceActionLabel(item: LibraryMediaItem): string {
     case "image":
       return "Open in Create";
     case "video":
-      return "Open in Video Studio";
-    case "pixel":
-      return "Open in Pixel Studio";
-    case "animation":
-      return "Open animation";
-    case "character":
-      return "Open in Character Studio";
+      return "Open in Motion";
   }
-}
-
-function formatClipDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "—";
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  return `${(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1)} s`;
 }
 
 function pathBasename(filePath: string): string {
   const normalized = filePath.replace(/\\/g, "/");
   const parts = normalized.split("/");
   return parts[parts.length - 1] || filePath;
-}
-
-function characterInputWithFavorite(character: CharacterProfile): CharacterProfileInput {
-  return {
-    id: character.id,
-    name: character.name,
-    description: character.description,
-    appearance: character.appearance,
-    clothing: character.clothing,
-    promptPrefix: character.promptPrefix,
-    negativePrompt: character.negativePrompt,
-    triggerWords: character.triggerWords,
-    architecture: character.architecture,
-    checkpointPath: character.checkpointPath,
-    checkpointName: character.checkpointName,
-    loraRecipeId: character.loraRecipeId,
-    referenceMode: character.referenceMode,
-    referenceWeight: character.referenceWeight,
-    referenceStart: character.referenceStart,
-    referenceEnd: character.referenceEnd,
-    tags: character.tags,
-    favorite: !character.favorite,
-  };
 }

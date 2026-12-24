@@ -1,16 +1,11 @@
 import {
-  BookOpen,
+  Activity,
   Clapperboard,
-  Compass,
   FolderKanban,
-  Grid3X3,
-  Home,
   Layers,
-  ListChecks,
+  LayoutGrid,
   Settings,
-  Users,
   Wand2,
-  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import type {
@@ -39,7 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   enableMemoryWarnings: true,
   theme: "dark",
   galleryLayout: "comfortable",
-  startupPage: "home",
+  startupPage: "create",
   defaultSampler: "dpmpp_2m",
   defaultScheduler: "karras",
   defaultSteps: 24,
@@ -125,24 +120,18 @@ export const NAV_ITEMS: Array<{
   label: string;
   icon: LucideIcon;
 }> = [
-  { id: "home", label: "Home", icon: Home },
   { id: "create", label: "Create", icon: Wand2 },
-  { id: "video", label: "Video Studio", icon: Clapperboard },
-  { id: "explore", label: "Explore", icon: Compass },
+  { id: "stories", label: "Canvas", icon: LayoutGrid },
+  { id: "video", label: "Motion", icon: Clapperboard },
+  { id: "models", label: "Model Hub", icon: Layers },
   { id: "library", label: "Library", icon: FolderKanban },
-  { id: "characters", label: "Characters", icon: Users },
-  { id: "pixel", label: "Pixel Studio", icon: Grid3X3 },
-  { id: "stories", label: "Stories", icon: BookOpen },
-  { id: "models", label: "Models", icon: Layers },
-  { id: "workflows", label: "Workflows", icon: Workflow },
-  { id: "queue", label: "Queue", icon: ListChecks },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "training", label: "Training", icon: Activity },
+  { id: "settings", label: "System", icon: Settings },
 ];
 
 export const NAV_GROUPS: Array<{ label: string; items: NavSection[] }> = [
-  { label: "Workspace", items: ["home", "create", "video", "explore", "library"] },
-  { label: "Studio", items: ["characters", "pixel", "stories", "models", "workflows"] },
-  { label: "System", items: ["queue"] },
+  { label: "Workspace", items: ["create", "stories", "video", "library"] },
+  { label: "Studio", items: ["models", "training"] },
 ];
 
 export const PINNED_NAV_IDS: NavSection[] = ["settings"];

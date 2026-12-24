@@ -25,7 +25,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: kirea-media: http://kirea-media.localhost https://civitai.com https://*.civitai.com; media-src 'self' asset: blob: kirea-media: http://kirea-media.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:5173 ws://localhost:5173 http://127.0.0.1:* ws://127.0.0.1:*;"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: kirea-media: http://kirea-media.localhost https://civitai.com https://*.civitai.com; media-src 'self' asset: blob: kirea-media: http://kirea-media.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*;",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: kirea-media: http://kirea-media.localhost https://civitai.com https://*.civitai.com; media-src 'self' asset: blob: kirea-media: http://kirea-media.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:5173 ws://localhost:5173 http://127.0.0.1:* ws://127.0.0.1:*;"
     }
   },
   "bundle": {

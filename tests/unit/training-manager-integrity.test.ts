@@ -109,8 +109,6 @@ describe("TrainingManager integrity", () => {
       inputUploadCacheDir: path.join(root, "inputs"),
       modelPreviewCacheDir: path.join(root, "previews"),
       charactersDir,
-      pixelAssetsDir: path.join(root, "pixel-assets"),
-      pixelExportsDir: path.join(root, "pixel-exports"),
     };
     fs.mkdirSync(modelsDir, { recursive: true });
     fs.mkdirSync(charactersDir, { recursive: true });

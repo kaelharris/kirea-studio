@@ -164,13 +164,25 @@ pub(crate) fn normalize_release_notes(raw: &Value, max_length: usize) -> Option<
     if text.trim().is_empty() {
         return None;
     }
-    let re_br = regex::Regex::new(r"(?i)<\s*br\s*/?>").unwrap();
-    let re_li = regex::Regex::new(r"(?i)<\s*li[^>]*>").unwrap();
-    let re_close = regex::Regex::new(r"(?i)<\s*/\s*(p|div|h[1-6]|ul|ol)\s*>").unwrap();
-    let re_tags = regex::Regex::new(r"<[^>]+>").unwrap();
-    let re_entities = regex::Regex::new(r"&(amp|lt|gt|quot|#39|nbsp);").unwrap();
-    let re_trailing_ws = regex::Regex::new(r"[ \t]+\n").unwrap();
-    let re_blank_runs = regex::Regex::new(r"\n{3,}").unwrap();
+    static RE_BR: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_LI: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_CLOSE: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_TAGS: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_ENTITIES: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_TRAILING_WS: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_BLANK_RUNS: OnceLock<regex::Regex> = OnceLock::new();
+    let re_br = RE_BR.get_or_init(|| regex::Regex::new(r"(?i)<\s*br\s*/?>").expect("valid regex"));
+    let re_li = RE_LI.get_or_init(|| regex::Regex::new(r"(?i)<\s*li[^>]*>").expect("valid regex"));
+    let re_close = RE_CLOSE.get_or_init(|| {
+        regex::Regex::new(r"(?i)<\s*/\s*(p|div|h[1-6]|ul|ol)\s*>").expect("valid regex")
+    });
+    let re_tags = RE_TAGS.get_or_init(|| regex::Regex::new(r"<[^>]+>").expect("valid regex"));
+    let re_entities = RE_ENTITIES
+        .get_or_init(|| regex::Regex::new(r"&(amp|lt|gt|quot|#39|nbsp);").expect("valid regex"));
+    let re_trailing_ws =
+        RE_TRAILING_WS.get_or_init(|| regex::Regex::new(r"[ \t]+\n").expect("valid regex"));
+    let re_blank_runs =
+        RE_BLANK_RUNS.get_or_init(|| regex::Regex::new(r"\n{3,}").expect("valid regex"));
     let plain = re_br.replace_all(&text, "\n");
     let plain = re_li.replace_all(&plain, "\n• ");
     let plain = re_close.replace_all(&plain, "\n");
@@ -276,14 +288,24 @@ pub(crate) fn to_update_progress(raw: &Value) -> UpdateProgress {
 
 /// Port of `describeError`: the four canned buckets plus trim/fallback.
 pub(crate) fn describe_error(raw: &str) -> String {
-    let re_network = regex::Regex::new(
-        r"(?i)net::|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up|network",
-    )
-    .unwrap();
-    let re_missing =
-        regex::Regex::new(r"(?i)404|cannot find latest|latest\.yml|no published builds").unwrap();
-    let re_no_feed = regex::Regex::new(r"(?i)app-update\.yml|ENOENT").unwrap();
-    let re_integrity = regex::Regex::new(r"(?i)sha512|checksum|integrity").unwrap();
+    static RE_NETWORK: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_MISSING: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_NO_FEED: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_INTEGRITY: OnceLock<regex::Regex> = OnceLock::new();
+    let re_network = RE_NETWORK.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)net::|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up|network",
+        )
+        .expect("valid regex")
+    });
+    let re_missing = RE_MISSING.get_or_init(|| {
+        regex::Regex::new(r"(?i)404|cannot find latest|latest\.yml|no published builds")
+            .expect("valid regex")
+    });
+    let re_no_feed = RE_NO_FEED
+        .get_or_init(|| regex::Regex::new(r"(?i)app-update\.yml|ENOENT").expect("valid regex"));
+    let re_integrity = RE_INTEGRITY
+        .get_or_init(|| regex::Regex::new(r"(?i)sha512|checksum|integrity").expect("valid regex"));
     if re_network.is_match(raw) {
         return "Could not reach the update server. Check your connection and try again.".into();
     }

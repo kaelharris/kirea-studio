@@ -205,11 +205,13 @@ def main():
 
     sys.stderr.write(f"[ADAPTER] Spawning: {' '.join(cmd)}\n")
 
-    # Set PYTHONPATH so sd-scripts finds its library and networks modules
+    # Set PYTHONPATH and UTF-8 stdio so sd-scripts finds its modules and never crashes on cp1252 warnings
     env = os.environ.copy()
     current_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{sd_scripts_dir}{os.pathsep}{current_pythonpath}"
     env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
 
     last_step = 0
     total_steps = 1
@@ -230,6 +232,8 @@ def main():
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
             env=env,
             cwd=sd_scripts_dir

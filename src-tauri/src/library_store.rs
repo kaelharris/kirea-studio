@@ -522,10 +522,7 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
         "counts": {
             "all": image_count + video_count,
             "image": image_count,
-            "video": video_count,
-            "pixel": 0,
-            "character": 0,
-            "animation": 0
+            "video": video_count
         },
         "models": models
     }))

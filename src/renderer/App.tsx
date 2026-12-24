@@ -13,7 +13,6 @@ import type { GeneratedImageRecord, PerformanceProfile } from "../shared/types";
 import { ImagePreviewModal } from "./components/ImagePreviewModal";
 import { RuntimeSetupBanner } from "./components/RuntimeSetupBanner";
 import { Badge, Button, ContextMenuProvider } from "./components/ui/Primitives";
-import { CharactersPage } from "./pages/CharactersPage";
 import { CreatePage } from "./pages/CreatePage";
 import { ExplorePage } from "./pages/ExplorePage";
 import { HomePage } from "./pages/HomePage";
@@ -22,8 +21,8 @@ import { ModelsPage } from "./pages/ModelsPage";
 import { QueuePage } from "./pages/QueuePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StoryStudioPage } from "./pages/StoryStudioPage";
+import { TrainingPage } from "./pages/TrainingPage";
 import { VideoStudioPage } from "./pages/VideoStudioPage";
-import { PixelStudioPage } from "./pages/PixelStudioPage";
 import { WorkflowsPage } from "./pages/WorkflowsPage";
 import { SidebarNav } from "./app/SidebarNav";
 import { JobStatusAnnouncer } from "./app/JobStatusAnnouncer";
@@ -94,11 +93,6 @@ export const App: React.FC = () => {
     handleSaveRecipe,
     handleDeleteRecipe,
     handleLoadRecipe,
-    handleSaveCharacter,
-    handleDeleteCharacter,
-    applyCharacterUpdate,
-    handleUseCharacter,
-    handleAddImageToCharacter,
     handleSaveStory,
     handleDeleteStory,
     handleSaveStoryScene,
@@ -120,9 +114,6 @@ export const App: React.FC = () => {
 
   const [libraryFocus, setLibraryFocus] = React.useState<{
     videoId?: string;
-    pixelAssetId?: string;
-    pixelAssetTab?: "editor" | "animation";
-    characterId?: string;
   } | null>(null);
   const clearLibraryFocus = React.useCallback(() => setLibraryFocus(null), []);
 
@@ -337,10 +328,10 @@ export const App: React.FC = () => {
               jobs={jobs}
               images={images}
               recipes={recipes}
-              characters={characters}
-              activeCharacterId={activeCharacterId}
-              onSelectCharacter={setActiveCharacterId}
-              onOpenCharacters={() => setActivePage("characters")}
+              characters={[]}
+              activeCharacterId={null}
+              onSelectCharacter={() => undefined}
+              onOpenCharacters={() => setActivePage("training")}
               activeRecipeId={activeRecipeId}
               onSelectRecipe={setActiveRecipeId}
               onSaveRecipe={handleSaveRecipe}
@@ -388,8 +379,6 @@ export const App: React.FC = () => {
               onToggleFavorite={handleToggleFavorite}
               onDeleteImage={handleDeleteImage}
               onRemoveMissing={handleRemoveMissingImages}
-              onDeleteCharacter={handleDeleteCharacter}
-              onSaveCharacter={handleSaveCharacter}
               onCreateCollection={async (name, desc) => {
                 const col = await window.kirea.createCollection(name, desc);
                 setCollections((prev) => [...prev, col]);
@@ -405,56 +394,13 @@ export const App: React.FC = () => {
                 setLibraryFocus({ videoId });
                 setActivePage("video");
               }}
-              onOpenPixelAsset={(pixelAssetId, pixelAssetTab) => {
-                setLibraryFocus({ pixelAssetId, pixelAssetTab });
-                setActivePage("pixel");
-              }}
-              onOpenCharacter={(characterId) => {
-                setLibraryFocus({ characterId });
-                setActivePage("characters");
-              }}
               onNavigate={setActivePage}
               onToast={pushToast}
             />
           )}
 
-          {activePage === "characters" && (
-              <CharactersPage
-                characters={characters}
-                models={models}
-                recipes={recipes}
-                initialCharacterId={libraryFocus?.characterId}
-                onFocusApplied={clearLibraryFocus}
-                onSaveCharacter={handleSaveCharacter}
-                onDeleteCharacter={handleDeleteCharacter}
-                onPickReference={async (characterId, role) => {
-                  const updated = await window.kirea.pickCharacterReference(
-                    characterId,
-                    role
-                  );
-                  applyCharacterUpdate(updated);
-                  return updated;
-                }}
-                onUpdateReference={async (characterId, referenceId, patch) => {
-                  const updated = await window.kirea.updateCharacterReference(
-                    characterId,
-                    referenceId,
-                    patch
-                  );
-                  applyCharacterUpdate(updated);
-                  return updated;
-                }}
-                onRemoveReference={async (characterId, referenceId) => {
-                  const updated = await window.kirea.removeCharacterReference(
-                    characterId,
-                    referenceId
-                  );
-                  applyCharacterUpdate(updated);
-                  return updated;
-                }}
-                onUseCharacter={handleUseCharacter}
-                onToast={pushToast}
-              />
+          {activePage === "training" && (
+            <TrainingPage onToast={pushToast} />
           )}
 
           {activePage === "stories" && (
@@ -485,15 +431,6 @@ export const App: React.FC = () => {
               onExportCanvasPdf={handleExportCanvasPdf}
               onOpenCanvasExportFolder={handleOpenCanvasExportFolder}
               onInspectImage={openImageInspector}
-              onToast={pushToast}
-            />
-          )}
-
-          {activePage === "pixel" && (
-            <PixelStudioPage
-              initialAssetId={libraryFocus?.pixelAssetId}
-              initialAssetTab={libraryFocus?.pixelAssetTab}
-              onFocusApplied={clearLibraryFocus}
               onToast={pushToast}
             />
           )}
@@ -730,7 +667,7 @@ export const App: React.FC = () => {
         images={viewerImages ?? images}
         onSelectImage={setInspectedImage}
         collections={collections}
-        characters={characters}
+        characters={[]}
         models={models}
         onClose={closeImageInspector}
         onReuseSettings={handleReuseImageSettings}
@@ -738,7 +675,7 @@ export const App: React.FC = () => {
         onSendToWorkflow={handleSendImageToWorkflow}
         onToggleFavorite={handleToggleFavorite}
         onUpdateMeta={handleUpdateImageMeta}
-        onAddToCharacter={handleAddImageToCharacter}
+        onAddToCharacter={async () => undefined}
         onDelete={handleDeleteImage}
         onToast={pushToast}
       />

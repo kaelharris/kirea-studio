@@ -1,8 +1,9 @@
 # Feature Parity Matrix
 
-**Baseline:** Kirea Studio 1.1.1
-**Current implementation:** Electron / Node.js
-**Target:** Tauri 2 / Rust with the existing React, TypeScript, and Tailwind renderer
+**Baseline:** Kirea Studio 1.1.1 (updated 2026-12-24 — Milestone 00: Foundation Reset)
+**Current fallback:** Electron 45 / Node.js (`src/main/`, retained buildable until cutover)
+**Primary runtime:** Tauri 2 / Rust (`src-tauri/`) with the existing React, TypeScript, and Tailwind renderer
+**Milestone 00 note:** Pixel Studio, Pixelbolt, sprite production, and Character Studio were **retired** product-wide (user data and legacy SQLite tables preserved). Canvas PNG/PDF export is now natively implemented (`canvas_export.rs`), `KireaDesktopApi` has **141 methods (100% bridged)** across **130 triple-registered Tauri commands**, and `kirea-media` uses bounded HTTP `Range` streaming + `MediaAccessCache`. See [Electron Retirement Plan](ELECTRON_RETIREMENT_PLAN.md) and [Migration Progress](MIGRATION_PROGRESS.md) for full details.
 **Status convention:** `Baseline inventoried` means current behavior was found in source/docs; it does not mean Rust parity exists.
 
 | Capability | Baseline contract/evidence | Rust status | Qualification required |

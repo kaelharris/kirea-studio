@@ -1,170 +1,82 @@
 # Architecture
 
-Kirea Studio is an Electron desktop application with a strict split between a presentation-only renderer and a privileged main process. This document describes the process model, the data path of a generation, how persistence and security are enforced, and where to make changes.
+Kirea Studio is a local-first Windows desktop AI creative studio built on **Tauri 2 + Rust** (`src-tauri/`) with a **React 19 + TypeScript + Tailwind 4** renderer (`src/renderer/`). An Electron 45 fallback (`src/main/`) remains buildable on disk until formal cutover; see [Electron Retirement Plan](migration/ELECTRON_RETIREMENT_PLAN.md).
 
 ## Design constraints
 
-- **Local only.** Inference happens in a ComfyUI process on loopback. There is no hosted backend, no account, and no telemetry.
-- **Non-destructive.** Existing ComfyUI installations and model folders are read, never rewritten.
-- **Boring persistence.** SQLite with versioned migrations; no schema drift between releases.
-- **One typed boundary.** The renderer talks to the main process through one validated API, not through ad-hoc channels.
+- **Local only.** Inference runs in a local ComfyUI process on loopback (`127.0.0.1` / `localhost` / `::1`). No hosted backend, no account, no telemetry.
+- **Non-destructive.** Existing ComfyUI installs, model directories, datasets, and legacy SQLite tables are preserved and never overwritten or dropped.
+- **Resource intelligence.** On-demand ComfyUI startup (instead of unconditional spawn), bounded HTTP `Range` media streaming, cached root allowlists, and reusable read-only SQLite handles keep idle footprint small and prevent unbounded memory spikes.
+- **One typed boundary.** The renderer has no direct filesystem, database, or network access; every call goes through `window.kirea` (`src/renderer/app/nativeDesktop.ts` under Tauri, `src/main/preload.ts` under Electron).
 
 ## Process model
 
 ```mermaid
-flowchart TB
-  subgraph Main["Main process (Node, full privileges)"]
-    Boot["Bootstrap & lifecycle"]
-    Win["BrowserWindow · splash"]
-    IPC["IPC handlers"]
-    Services["Runtime · Jobs · Scanner · Downloads · Export"]
-    Store[("SQLite · WAL")]
+flowchart LR
+  subgraph Renderer["Renderer — React 19 + Tailwind 4 (WebView2)"]
+    UI["Create · Canvas · Motion · Model Hub · Library · Training · System"]
+    Bridge["window.kirea (nativeDesktop.ts)"]
   end
-  subgraph Renderer["Renderer (sandboxed, contextIsolation)"]
-    React["React pages"]
-    API["window.kirea"]
+  subgraph Rust["Tauri 2 / Rust backend (src-tauri)"]
+    ACL["130 ACL-gated commands<br/>lib.rs · build.rs · capabilities"]
+    Media["kirea-media protocol<br/>MediaAccessCache · 4 MiB Range chunks"]
+    Services["ComfyUI · Vault · Downloads · Hub<br/>Library · Stories · Canvas Export · Training · Updater"]
+    DB[("SQLite · WAL<br/>kirea-studio.db")]
   end
-  Boot --> Win --> React
-  React -->|"invoke(channel, payload)"| API
-  API -->|"contextBridge"| IPC
-  IPC --> Services --> Store
+  UI --> Bridge --> ACL
+  UI -->|"img / video Range"| Media
+  ACL --> Services --> DB
+  Services -->|"loopback only"| Engine["ComfyUI (127.0.0.1:8188)"]
+  Services -->|"PYTHONUTF8=1"| Train["sd_scripts_adapter.py"]
 ```
 
-- `src/main/index.ts` owns app startup, the splash window, window creation, the runtime manager, the job orchestrator, and service wiring.
-- `src/main/preload.ts` exposes `window.kirea` with `contextBridge`. It is deliberately sandbox-compatible: no runtime relative `require` calls, and its channel list is kept in sync with `src/shared/ipc-channels.ts` by a test.
-- The renderer (`src/renderer`) is a Vite + React 19 + Tailwind 4 application. It holds no Node access and no database handle.
+## Core workspaces
 
-### Startup sequence
+1. **Create** — txt2img, img2img, inpaint, outpaint, upscale, hires-fix, multi-LoRA stacking, sampling controls, reference-image workflows, and live WebSocket step previews.
+2. **Canvas** — story sequences, scenes, cast assignments, panel layouts, overlays, and native offscreen WebView2 PNG/PDF export (`src-tauri/src/canvas_export.rs`).
+3. **Motion** — Wan 2.1 / LTX-Video t2v and i2v workflows, frame-grid snapping, sidecar outputs, and playback.
+4. **Model Hub** — non-destructive local vault (safetensors header classification, duplicates, previews), curated catalog, Civitai Hub, and Hugging Face Hub with verified resumable downloads.
+5. **Library** — SQLite-indexed images and videos (`generated_images`, `generated_videos`) with search, filtering, favorites, collections, metadata inspection, and batch export/delete/collection operations.
+6. **Training** — local SDXL / Illustrious / Pony LoRA training via `training_manager.rs` and `external/training/sd_scripts_adapter.py`, backed by `training_store.rs` (read-only access to preserved legacy datasets plus training job/adapter CRUD).
+7. **System** — ComfyUI runtime controls (external/managed), hardware/VRAM telemetry, storage paths, performance profiles, DPAPI-encrypted provider credentials, updater (`latest.yml`), and diagnostics.
 
-1. Electron starts hidden with the theme pre-resolved from `localStorage` (`kirea.theme`) so the first paint never flashes the wrong palette.
-2. The splash window loads `src/splash.html` with the bundled key art, and stays up for a minimum hold.
-3. The main window loads `dist/index.html` (production) or `VITE_DEV_SERVER_URL` (development).
-4. The database opens, migrations run, settings load, model scanning starts, and the splash cross-fades out over the already-rendered window.
-5. On boot the job orchestrator reconciles jobs left in a non-terminal state by marking them failed, so a crash never leaves a job running forever.
+Retired in Milestone 00: **Pixel Studio**, **Pixelbolt**, sprite production, and **Character Studio**. Existing SQLite tables (migrations 1–17) and user assets on disk are preserved without schema drops.
 
-## IPC boundary
+## Security & media boundary
 
-All renderer-to-main calls go through channels declared in `src/shared/ipc-channels.ts`. Handlers live in `src/main/ipc/handlers`, registered by `register-handlers.ts`.
-
-Every handler call passes through the same guards in `src/main/security.ts`:
-
-| Guard | Rule |
+| Layer | Enforcement |
 |---|---|
-| Trusted sender | The `IpcMainInvokeEvent` must come from the main window's `webContents` and a URL equal to the packaged `dist/index.html` or the dev-server origin. |
-| Schema validation | Payloads are parsed with Zod (`src/main/ipc/schemas.ts`) before any service sees them. |
-| Loopback hosts | ComfyUI hosts are limited to `127.0.0.1`, `localhost`, and `::1`; anything else is rejected. |
-| Path containment | File operations are resolved and must stay inside approved roots (output folder, model roots, app data). |
-| External URLs | Only `https:` links are opened externally, and never file paths. |
-
-The renderer content security policy in `index.html` restricts scripts to `'self'`, styles to `'self'` plus inline (Tailwind runtime), images to `self`, `data:`, `blob:`, the custom `kirea-media:` protocol, and Civitai previews. Connections are limited to `self` and localhost.
+| Production CSP | `src-tauri/tauri.conf.json` `csp` and built `dist/index.html` prohibit `localhost:5173`/`ws://localhost:5173`; dev origins live exclusively in `devCsp` and Vite's dev-only `kirea-dev-csp` plugin. |
+| Command ACL | Every Tauri command must be registered identically in `src-tauri/src/lib.rs`, `src-tauri/build.rs`, and `src-tauri/capabilities/default.json` (130 commands). |
+| Path containment | Approved roots, canonicalization, and Windows reparse-point/junction ancestor checks guard file reads, writes, opens, and deletions. |
+| `kirea-media` streaming | `MediaAccessCache` caches approved roots (10s TTL, invalidated on `update_settings`) and holds a persistent lazy read-only SQLite connection for `generated_images` fallback. Full reads are capped at 64 MiB (`413` above); HTTP `Range` requests return `206 Partial Content` capped at 4 MiB chunks (`416` on invalid ranges). |
+| Credentials | Windows DPAPI + Chromium `os_crypt` AES-256-GCM decryption opens legacy Electron `safeStorage` envelopes (`secrets/civitai.json`, `secrets/huggingface.json`) read-only without exposing secrets to the renderer. |
+| External URLs | Credential-free `https:` only (bounded length, SSRF checks on workflow URLs blocking loopback/RFC1918/link-local/ULA). |
+| Training subprocess | `training_manager.rs` and `external/training/sd_scripts_adapter.py` enforce `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` with `encoding="utf-8", errors="replace"` so non-ASCII sd-scripts output cannot terminate the reader thread. |
+| Canvas export | Offscreen WebView2 window locked to `about:blank` via `on_navigation` guard, HTML-escaped template rendering, and sanitized colors before PNG/PDF capture. |
 
 ## Persistence
 
-SQLite through `better-sqlite3` in WAL mode, opened by `src/main/db/database.ts`. If the file is unreadable, the database service quarantines it and starts a clean store instead of crashing the app.
+Both Tauri and the retained Electron fallback share `%APPDATA%\ai-image-studio-desktop\kirea-studio.db` in WAL mode with append-only migrations 1–17 (defined in `src/main/db/migrations.ts`):
 
-Migrations are append-only and live in `src/main/db/migrations.ts`:
-
-| Version | Name | Adds |
+| Version | Name | Scope |
 |---:|---|---|
 | 1 | `initial_schema` | Generations, models, settings, collections, saved prompts, downloads |
 | 2 | `model_metadata_and_lora_recipes` | Model metadata, discovery records, favourites, LoRA recipes |
-| 3 | `character_profiles` | Character identity profiles and reference links |
-| 4 | `story_studio_and_canvas` | Stories, scenes, cast, canvas records and exports |
-| 5 | `canvas_overlays` | Overlay elements for canvas layouts |
-| 6 | `pixel_studio` | Pixel projects, characters, assets, frames, versions and exports |
-| 7 | `pixel_frame_ids` | Stable IDs for pixel animation frames |
-| 8 | `pixel_palette_library` | Saved pixel palettes |
-| 9 | `pixel_version_palette` | Palette snapshots in pixel asset versions |
+| 3 | `character_profiles` | Legacy dataset/profile tables (preserved read-only for Training & Canvas) |
+| 4–5 | `story_studio_and_canvas`, `canvas_overlays` | Stories, scenes, canvas layouts, overlays, exports |
+| 6–9 | `pixel_*` | Legacy retired tables (preserved untouched on disk; unused by app) |
 | 10 | `generated_videos` | Generated video records |
 | 11 | `image_operation_lineage` | Parent-image links and image operation history |
 | 12 | `model_discovery_source_metadata` | Additional source metadata for discovered models |
-| 13 | `character_dna_system` | Character DNA and knowledge data |
-| 14 | `character_archetype` | Character archetype |
-| 15 | `character_gender` | Character gender |
-| 16 | `character_reference_vision_tags` | Vision tags for character references |
+| 13–16 | `character_*` | Legacy DNA/tag columns (preserved untouched) |
 | 17 | `generation_job_startup_interrupted` | Startup-interrupted generation job state |
 
-Repositories in `src/main/db/repos` are the only code that writes SQL: `generations-repo`, `models-repo`, `characters-repo`, and `stories-repo`. Services receive a `StudioRepository` and never open their own connection.
+## Related docs
 
-All paths derive from `src/main/paths.ts`, which resolves `app.getPath("userData")` once and creates the directory tree (`logs`, `cache`, `temp`, `models`, `runtime`, `model-previews`, `characters`, `downloads`).
-
-## The path of a generation
-
-```mermaid
-sequenceDiagram
-  participant UI as Renderer
-  participant J as Job orchestrator
-  participant C as ComfyUI client
-  participant E as ComfyUI engine
-  participant D as SQLite
-  participant X as Image exporter
-  UI->>J: submit (prompt, model, LoRAs, size, seed...)
-  J->>J: VALIDATING — schema + model + workflow checks
-  J->>C: SUBMITTING — compiled API graph
-  C->>E: POST /prompt
-  E-->>C: prompt_id
-  J->>D: QUEUED → RUNNING
-  loop WebSocket events
-    E-->>C: progress, executing node, latent preview
-    C-->>UI: live step state
-  end
-  E-->>C: execution_success
-  J->>C: GET /history, GET /view
-  J->>X: PROCESSING_OUTPUT — write PNG + tEXt metadata
-  J->>D: COMPLETED + generation record
-  J-->>UI: result + library entry
-```
-
-Job lifecycle: `IDLE → VALIDATING → SUBMITTING → QUEUED → RUNNING → PROCESSING_OUTPUT → COMPLETED`, with `FAILED` and `CANCELLED` as terminal exits. The orchestrator runs one active ComfyUI prompt at a time, keeps a pending queue, and supports cancel and retry. Failures are classified (`JobErrorKind`) so the UI can distinguish a disconnected engine from a validation error or an out-of-memory failure.
-
-Workflows are compiled, not hand-written per render. `src/main/comfy` contains:
-
-| Module | Responsibility |
-|---|---|
-| `workflow-registry.ts` | Versioned templates (`t21_sdxl_base`, `t21_sd15_base`, upscale graphs) and their node contracts |
-| `workflow-templates.ts` | Base graph definitions in ComfyUI API format |
-| `workflow-graph-builder.ts` | Injects prompts, models, LoRAs, VAE, dimensions, seeds, and hires/upscale stages |
-| `workflow-validation.ts` | Checks required nodes, dimensions, LoRA compatibility, and model family before submit |
-| `comfy-adapter.ts` | REST client: `/system_stats`, `/prompt`, `/queue`, `/history`, `/view`, `/upload/image`, `/interrupt` |
-| `comfy-ws.ts` | WebSocket client for progress, node execution, and preview frames |
-| `runtime-manager.ts` | Detects, launches, installs, and stops ComfyUI; owns only the process it started |
-
-## Runtime management
-
-**Option A — external install.** The runtime manager scans common locations for `ComfyUI/main.py` and portable builds. When launching one, it passes loopback-only and isolated-path flags (`--output-directory`, `--temp-directory`, `--input-directory`, and `--user-directory` / `--database-url` when the install's `cli_args.py` supports them). It inspects `cli_args.py` read-only first so older versions are not broken by unknown flags. It never stops a process it did not spawn.
-
-**Option B — managed runtime.** It queries the official `Comfy-Org/ComfyUI` GitHub releases, downloads the Windows Portable NVIDIA archive with resumable range requests and disk-space checks, verifies integrity, and extracts it with bundled `7za.exe` into `userData/runtime/comfyui-managed`. Models stay in `userData/models` and are linked in via an `extra_model_paths.yaml` written only inside the managed runtime, so replacing the runtime never touches your models.
-
-## Models and downloads
-
-The model scanner lives in `src/main/models`: it walks the configured model roots plus `extra_model_paths.yaml`, hashes identity (name, size, path), flags duplicates and incomplete files, and reads safetensors tensor headers to classify architectures instead of trusting folder names. This drives the Create model picker, LoRA compatibility warnings, and the vault UI.
-
-Downloads are explicit and verified. `src/main/downloads/download-manager.ts` streams with pause/resume, tracks speed and ETA, checks free disk space before starting, and verifies SHA-256 on completion. The Civitai client (`src/main/civitai`) adds catalogue search, model metadata, and an API key stored through Electron `safeStorage` (DPAPI on Windows).
-
-## Images and exports
-
-`src/main/images/image-exporter.ts` writes generated files and produces exports.
-
-- PNG output receives uncompressed `tEXt` chunks injected before `IEND`: `prompt`, `workflow`, and a structured `kirea_meta` JSON chunk. This keeps ComfyUI compatibility and gives Kirea a reliable way to restore settings.
-- JPEG and WebP export go through `sharp`, with optional metadata stripping for sharing.
-- Story canvases are laid out in `src/shared/canvas-layout.ts` and rendered by `src/main/stories/canvas-exporter.ts` in an offscreen window: `capturePage` for PNG and `printToPDF` for PDF.
-
-## Failure handling
-
-- The database is quarantined and recreated if it cannot be opened.
-- Startup marks interrupted jobs as failed.
-- The runtime banner distinguishes "not connected" from real errors, with raw engine text behind a disclosure.
-- Corrupt or missing library files surface as explicit "File missing" entries with a bulk remove action rather than silent gaps.
-
-## Where to change what
-
-| You want to… | Start here |
-|---|---|
-| Add or change a screen | `src/renderer/pages`, then the nav in `src/renderer/app/app-constants.ts` |
-| Add an API call | `src/shared/ipc-channels.ts`, `src/shared/api.ts`, `src/main/ipc/schemas.ts`, a handler, and `src/main/preload.ts` |
-| Change a workflow | `src/main/comfy/workflow-templates.ts` and `workflow-graph-builder.ts` |
-| Add a migration | Append to `src/main/db/migrations.ts`; never edit an applied migration |
-| Change design tokens | `src/renderer/index.css` (see [UI System Design](UI_SYSTEM_DESIGN.md)) |
-| Change packaging | `electron-builder.yml` |
-
-Related: [Development](DEVELOPMENT.md) · [Runtime Compatibility](RUNTIME_COMPATIBILITY.md) · [UI System Design](UI_SYSTEM_DESIGN.md)
+- [Development](DEVELOPMENT.md)
+- [Runtime Compatibility](RUNTIME_COMPATIBILITY.md)
+- [Installer Packaging](migration/INSTALLER_PACKAGING.md)
+- [Electron Retirement Plan](migration/ELECTRON_RETIREMENT_PLAN.md)
+- [Baseline Benchmarks](migration/BASELINE_BENCHMARKS.md)
+- [Migration Progress](migration/MIGRATION_PROGRESS.md)

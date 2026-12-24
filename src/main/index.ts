@@ -466,8 +466,6 @@ async function bootstrapApplication(): Promise<void> {
           paths.inputUploadCacheDir,
           paths.cacheDir,
           paths.charactersDir,
-          paths.pixelAssetsDir,
-          paths.pixelExportsDir,
           paths.modelPreviewCacheDir,
           paths.defaultManagedModelsDir,
           currentSettings.externalComfyPath,

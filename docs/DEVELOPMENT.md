@@ -1,151 +1,134 @@
 # Development
 
-Everything you need to run, test, and package Kirea Studio. For how the pieces fit together, read [Architecture](ARCHITECTURE.md).
+Everything you need to run, test, and package Kirea Studio. For system architecture, read [Architecture](ARCHITECTURE.md).
 
 ## Prerequisites
 
 | Requirement | Notes |
 |---|---|
-| Windows 10/11 x64 | The app packages for Windows only; the renderer itself is ordinary web code |
-| Node.js 22+ | Node 24 is what the release was built and tested with |
-| npm 10+ | `package-lock.json` is committed |
-| A local ComfyUI install | Optional. You can develop and browse the UI without one; generation needs an engine |
+| Windows 10/11 x64 | Primary desktop target; renderer is standard React/Vite/Tailwind |
+| Node.js 22+ | Node 24/26 tested |
+| Rust toolchain (stable MSVC) | Required for Tauri backend builds and `cargo test` / `cargo clippy` |
+| WebView2 Runtime | Preinstalled on Windows 11; silent bootstrapper embedded in NSIS installer |
+| A local ComfyUI install | Optional for UI/tests; required for image/video generation |
 
-No Python, CUDA, or model weights are required to build the application.
+No Python, CUDA, or model weights are required to build the application. LoRA training uses the local `external/sd-scripts` and `external/sd-scripts-venv` installation when present.
 
-## First run
+## Product Scope (Milestone 00 — Foundation Reset)
+
+Kirea Studio is organized around seven core areas:
+
+- **Create** — text-to-image, image-to-image, inpainting, outpainting, upscaling, high-res fix, and general reference-image workflows
+- **Canvas** — storyboards, scene sequences, layouts, and native PNG/PDF export
+- **Motion** — local Wan 2.1 / LTX-Video workflows and video library playback
+- **Model Hub** — non-destructive local vault, curated catalog, Civitai, and Hugging Face downloads
+- **Library** — SQLite-indexed images and videos with search, filtering, favorites, collections, metadata, and batch actions
+- **Training** — local SDXL / Illustrious / Pony LoRA training via `sd-scripts` using preserved datasets and adapters
+- **System** — ComfyUI runtime controls, storage, performance profiles, provider credentials, updates, and diagnostics
+
+Pixel Studio, Pixelbolt, sprite production, and Character Studio were retired in Milestone 00. Legacy database tables and user files on disk remain preserved.
+
+## Workspace Setup
 
 ```powershell
+cd ai-image-studio-desktop
 npm install
-npm run rebuild:electron
 ```
 
-`better-sqlite3` is a native module. `rebuild:electron` recompiles it against Electron's ABI; skipping it usually shows up as a `NODE_MODULE_VERSION` error when the main process opens the database.
+> **Windows path note:** If the parent directory path contains `&` (for example `AI & Creative Tools`), `npm run` shims fail under `cmd.exe`. Invoke local CLIs directly from PowerShell:
+> - TypeScript: `node .\node_modules\typescript\bin\tsc --noEmit`
+> - Electron main TS: `node .\node_modules\typescript\bin\tsc -p tsconfig.main.json`
+> - Vite build: `node .\node_modules\vite\bin\vite.js build`
+> - Vitest: `node .\node_modules\vitest\vitest.mjs run`
+> - Tauri CLI: `node .\node_modules\@tauri-apps\cli\tauri.js build --no-bundle`
 
 ## Scripts
 
 | Script | What it does |
 |---|---|
-| `npm run dev` | Starts Vite on port 5173 with HMR. Does not launch Electron. |
-| `npm run build:renderer` | Builds the renderer into `dist/` |
-| `npm run build:electron` | Compiles the main and preload processes into `dist-electron/` |
-| `npm run build` | Both of the above |
-| `npm run start` | Builds everything, then runs `electron .` |
-| `npm run typecheck` | `tsc --noEmit` for the renderer and the main project |
-| `npm test` | Full Vitest suite |
-| `npm run test:unit` | Unit tests only |
-| `npm run test:integration` | Integration tests, including the live ComfyUI test when enabled |
-| `npm run pack:win` | Unpacked Windows build (`electron-builder --dir`) |
-| `npm run dist:win` | NSIS installer into `release/` |
-| `npm run rebuild:electron` | Rebuilds `better-sqlite3` for Electron |
+| `npm run dev` | Starts Vite dev server on port 5173 (injects dev-only CSP allowing `localhost:5173`) |
+| `npm run build:renderer` | Builds the renderer into `dist/` with strict production CSP |
+| `npm run build:electron` | Compiles the retained Electron fallback main/preload into `dist-electron/` |
+| `npm run build` | Builds both renderer and Electron fallback |
+| `npm run tauri:dev` | Launches Tauri dev window against Vite |
+| `npm run tauri:build` | Builds the Tauri release binary without bundling (`--no-bundle`) |
+| `npm run typecheck` | Runs `tsc --noEmit` for both renderer/tests and Electron main |
+| `npm test` | Runs the Vitest suite |
+| `npm run test:integration` | Runs integration tests (live ComfyUI test is opt-in via `KIREA_E2E_COMFY_PATH`) |
+| `npm run rebuild:electron` | Rebuilds `better-sqlite3` for Electron ABI (needed only for the Electron fallback) |
+| `npm run dist:win` | Builds the retained Electron NSIS installer |
 
-There is no lint script. TypeScript strictness and the tests are the gate.
-
-## Recommended loop
-
-Run the renderer with hot reload and the main process separately:
-
-```powershell
-# terminal 1
-npm run dev
-
-# terminal 2 — recompile after main-process edits, then launch
-npm run build:electron
-$env:VITE_DEV_SERVER_URL = "http://localhost:5173"
-npx electron .
-```
-
-`VITE_DEV_SERVER_URL` switches the main window to the dev server and accepts that origin in the trusted-sender check. If the variable is absent, the window loads `dist/index.html`.
-
-After changing anything in `src/main`, rerun `npm run build:electron` and restart Electron. Renderer changes only need HMR.
-
-## Repository layout
+## Repository Layout
 
 ```
+src-tauri/
+  src/
+    lib.rs               Tauri app setup, 130 allowlisted commands, MediaAccessCache, kirea-media Range streaming
+    canvas_export.rs     Offscreen WebView2 PNG/PDF canvas export
+    comfy_*.rs           ComfyUI HTTP/WS client, workflow builder, runtime manager
+    library_store.rs     Image + video library queries and batch operations
+    model_*.rs           Vault scanning, safetensors classification, previews
+    civitai_*.rs         Civitai Hub client and download manager
+    hf_*.rs              Hugging Face Hub client and compatibility checks
+    download_manager.rs  Verified resumable downloader + 7za extraction
+    story_store.rs       Stories, scenes, cast, and canvas persistence
+    story_planner.rs     Scene-to-generation request planner
+    training_store.rs    Read-only legacy dataset access + training job/adapter persistence
+    training_manager.rs  sd-scripts adapter runner with UTF-8 env enforcement
+    update_service.rs    GitHub Releases latest.yml updater with OnceLock regexes
+    workflow_*.rs        ComfyUI workflow import, zip inspection, ledger, Civitai browser
+    time_util.rs         Shared UTC timestamp helper
+    ordered_map.rs       Insertion-order JSON map for workflow export parity
+  build.rs               Tauri AppManifest command list (must match lib.rs + capabilities)
+  capabilities/          default.json command permissions (must match lib.rs + build.rs)
 src/
-  main/            Electron main process
-    comfy/         ComfyUI client, runtime manager, workflow registry
-    db/            SQLite, migrations, repositories
-    ipc/           Channel handlers and Zod schemas
-    jobs/          Generation queue and lifecycle
-    models/        Non-destructive model scanning
-    downloads/     Verified download manager
-    civitai/       Civitai client and key store
-    images/        PNG/JPEG/WebP writing and export
-    stories/       Story canvas export
-  preload.ts       contextBridge API
-  renderer/        React 19 + Tailwind 4 application
-    pages/         Home, Create, Explore, Library, Characters, Stories, Models, Workflows, Queue, Settings
-    components/    Shared UI, Create, Models, Story, dialogs
-    app/           Navigation, theme, controller, constants
-  shared/          Types, IPC channels, API contract, presets, layout math
+  renderer/              React 19 + Tailwind 4 UI (Create, Canvas, Motion, Model Hub, Library, Training, System)
+    app/nativeDesktop.ts Full window.kirea Tauri compatibility bridge
+  shared/                Types, API contract, workflow/model metadata, layout math
+  main/                  Retained Electron 45 fallback until cutover (see Electron Retirement Plan)
+external/
+  training/              sd_scripts_adapter.py (UTF-8 enforced)
+  sd-scripts/            Local kohya sd-scripts checkout (preserved)
+  sd-scripts-venv/       Local Python training environment (preserved)
 tests/
-  unit/            Pure logic, repositories, contracts, security
-  integration/     ComfyUI lifecycle and the opt-in live generation test
+  unit/                  Unit, contract, repository, and bridge tests
+  integration/           ComfyUI lifecycle + opt-in live generation test
 ```
 
-## Testing
+## Verification Gates
+
+Run all relevant gates before committing:
 
 ```powershell
-npm run typecheck
-npm test
+# Rust
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+# TypeScript & Frontend
+node .\node_modules\typescript\bin\tsc --noEmit
+node .\node_modules\typescript\bin\tsc -p tsconfig.main.json --noEmit
+node .\node_modules\vitest\vitest.mjs run
+node .\node_modules\vite\bin\vite.js build
 ```
 
-The suite covers database migrations, repository behavior, model scanning and classification, aspect-ratio snapping, workflow compilation and validation, the PNG metadata reader/writer, Civitai requests and downloads, the secure key store, the canvas layout, and the IPC/preload contract.
+Whenever adding or removing a Tauri command, keep all three registration sites in sync:
+1. `src-tauri/src/lib.rs` (`tauri::generate_handler![...]`)
+2. `src-tauri/build.rs` (`AppManifest::commands(&[...])`)
+3. `src-tauri/capabilities/default.json` (`allow-<kebab-case>`)
 
-The live end-to-end test is skipped unless you point it at a real engine:
+## Packaging & Benchmarks
 
-```powershell
-$env:KIREA_E2E_COMFY_PATH = "C:\ComfyUI"
-npm run test:integration
-```
+- **Tauri NSIS bundle:** See [Installer Packaging](migration/INSTALLER_PACKAGING.md) and [Electron Retirement Plan](migration/ELECTRON_RETIREMENT_PLAN.md).
+- **Comparative runtime benchmarks:** Run `scripts/benchmark-runtimes.mjs` against both the release Tauri binary and the Electron build; see [Baseline Benchmarks](migration/BASELINE_BENCHMARKS.md).
 
-It boots that installation in an isolated, read-only configuration on port 18190, generates a 512 px SD 1.5 image, verifies embedded metadata and the database record, then stops the process it started. It never modifies the external installation.
-
-## Packaging
-
-```powershell
-npm run dist:win
-```
-
-Configuration is in `electron-builder.yml`: NSIS x64, per-user install, configurable install directory, Desktop and Start Menu shortcuts, and no app-data deletion on uninstall. The artifact is `release/Kirea-Studio-Setup-<version>-win-x64.exe`.
-
-If a process holds files inside the workspace (antivirus, an editor indexing `node_modules`, or a running dev build), electron-builder can fail with `EBUSY` or `EPERM` while unlinking `default_app.asar`. Build to an output directory outside the repository instead:
-
-```powershell
-npx electron-builder --win nsis --config.directories.output=C:\temp\kirea-build
-```
-
-Release checklist: bump `version` in `package.json` and `package-lock.json`, update the splash version label, write the `RELEASE_NOTES.md` entry, run typecheck and tests, build the installer, install it once, and confirm the exe icon, shortcuts, and a real screen render.
-
-## Local data
+## Local Data
 
 | What | Where |
 |---|---|
-| Database, logs, caches | `%APPDATA%\ai-image-studio-desktop` |
+| Database, logs, caches, secrets | `%APPDATA%\ai-image-studio-desktop` |
 | Managed runtime | `%APPDATA%\ai-image-studio-desktop\runtime\comfyui-managed` |
 | App-managed models | `%APPDATA%\ai-image-studio-desktop\models` |
-| Generated images | `%USERPROFILE%\Pictures\Kirea Studio` |
+| Generated media | `%USERPROFILE%\Pictures\Kirea Studio` (configurable) |
 
-To test a clean first-run experience without touching your real data, close the app, rename `%APPDATA%\ai-image-studio-desktop` to `ai-image-studio-desktop.bak`, and launch again. Rename it back when you are done; the app recreates the folder on first start.
-
-## Troubleshooting
-
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| `NODE_MODULE_VERSION` mismatch | `better-sqlite3` built for Node instead of Electron | `npm run rebuild:electron` |
-| Header says disconnected on 127.0.0.1:8188 | No engine is listening, or it is bound to another port | Start ComfyUI or set the port in Settings |
-| Generate stays disabled | Empty prompt, no checkpoint selected, or a validation error | Read the inline validation message; the engine must be connected to submit |
-| Blank window in development | `VITE_DEV_SERVER_URL` is set but Vite is not running | Start `npm run dev` first |
-| Installer build fails with `EBUSY` | Another process holds `release/` or `node_modules` | Build to an external output directory (see above) |
-| Settings never persist | The database could not open and was quarantined | Check the log in `%APPDATA%\ai-image-studio-desktop\logs` and look for a `.corrupt.*.bak` database |
-
-## Conventions
-
-- Keep the renderer free of filesystem, database, and network access. New capabilities go through the typed IPC boundary.
-- Validate every IPC payload with Zod and extend `src/shared/api.ts` and `ipc-channels.ts` together.
-- Add migrations; never edit a migration that has shipped.
-- Reuse the design tokens in `src/renderer/index.css` instead of hard-coded colors. Both themes must stay legible.
-- Do not add dependencies without a clear reason; the runtime stays small on purpose.
-
-See [Contributing](../CONTRIBUTING.md) for the submission workflow.
+Never drop shipped SQLite migrations (`src/main/db/migrations.ts`, versions 1–17) or delete user data under `%APPDATA%\ai-image-studio-desktop`.

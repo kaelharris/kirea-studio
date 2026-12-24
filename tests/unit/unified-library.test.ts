@@ -7,19 +7,14 @@ import { StudioRepository } from "../../src/main/db/repositories";
 import { UnifiedLibraryService } from "../../src/main/library/library-service";
 import type { StudioPaths } from "../../src/main/paths";
 import type {
-  CharacterProfileInput,
   GeneratedImageRecord,
   GeneratedVideoRecord,
   GenerationJob,
   GenerationRequest,
 } from "../../src/shared/types";
-import type { PixelAssetInsert } from "../../src/main/db/repos/pixel-repo";
-import type { PixelRecipe } from "../../src/shared/pixel-recipe";
 import type {
-  LibraryCharacterItem,
   LibraryImageItem,
   LibraryMediaItem,
-  LibraryPixelItem,
   LibraryVideoItem,
 } from "../../src/shared/library";
 
@@ -30,16 +25,6 @@ function asImage(item: LibraryMediaItem): LibraryImageItem {
 
 function asVideo(item: LibraryMediaItem): LibraryVideoItem {
   if (item.mediaType !== "video") throw new Error(`Expected video, got ${item.mediaType}`);
-  return item;
-}
-
-function asPixel(item: LibraryMediaItem): LibraryPixelItem {
-  if (item.mediaType !== "pixel") throw new Error(`Expected pixel, got ${item.mediaType}`);
-  return item;
-}
-
-function asCharacter(item: LibraryMediaItem): LibraryCharacterItem {
-  if (item.mediaType !== "character") throw new Error(`Expected character, got ${item.mediaType}`);
   return item;
 }
 
@@ -72,8 +57,6 @@ function makePaths(root: string): StudioPaths {
     inputUploadCacheDir: path.join(root, "cache", "inputs"),
     modelPreviewCacheDir: path.join(root, "model-previews"),
     charactersDir: path.join(root, "characters"),
-    pixelAssetsDir: path.join(root, "pixel-assets"),
-    pixelExportsDir: path.join(root, "pixel-exports"),
   };
 }
 
@@ -114,35 +97,12 @@ function makeJob(overrides: Partial<GenerationJob> = {}): GenerationJob {
   };
 }
 
-const ASSET_RECIPE: PixelRecipe = {
-  version: 1,
-  name: "pixie-idle",
-  width: 32,
-  height: 32,
-  palette: { k: "#111111", b: "#4f7bfc" },
-  frames: [
-    { name: "idle_1", duration: 100 },
-    { name: "idle_2", duration: 150 },
-    { name: "walk_1", duration: 200 },
-  ],
-  animations: {
-    idle: { frames: ["idle_1", "idle_2"] },
-    walk: { frames: ["walk_1"], loop: false },
-    empty: { frames: [] },
-  },
-};
-
 interface Fixture {
   repo: StudioRepository;
   db: StudioDatabase;
   service: UnifiedLibraryService;
   root: string;
-  ariaId: string;
-  ghostId: string;
-  ariaRefPath: string;
-  pixelCharacterId: string;
   missingImagePath: string;
-  missingPreviewPath: string;
 }
 
 function makeFixture(): Fixture {
@@ -157,11 +117,7 @@ function makeFixture(): Fixture {
   const imageOnePath = path.join(root, "aria.png");
   const missingImagePath = path.join(root, "missing.png");
   const videoPath = path.join(root, "aria-walk.mp4");
-  const previewPath = path.join(root, "pixie-preview.png");
-  const missingPreviewPath = path.join(root, "missing-preview.png");
-  const ariaRefPath = path.join(root, "aria-ref.png");
-  const missingRefPath = path.join(root, "ghost-ref.png");
-  for (const file of [imageOnePath, videoPath, previewPath, ariaRefPath]) {
+  for (const file of [imageOnePath, videoPath]) {
     fs.writeFileSync(file, "fixture");
   }
 
@@ -241,127 +197,30 @@ function makeFixture(): Fixture {
   );
   repo.recordCompletedVideoTx(makeJob({ id: "job-vid-1", mode: "t2v" }), [video], null);
 
-  const project = repo.pixel.saveProject({ id: "pixel-project", name: "Pixel Demo" });
-  const pixelCharacter = repo.pixel.saveCharacter({
-    id: "pixel-char-1",
-    projectId: project.id,
-    name: "Pixie",
-  });
-  repo.pixel.insertAsset(
-    {
-      id: "asset-1",
-      projectId: project.id,
-      characterId: pixelCharacter.id,
-      name: "Pixie idle",
-      kind: "character",
-      engine: "pixelbolt",
-      width: 32,
-      height: 32,
-      prompt: "tiny knight",
-      seed: 3,
-      paletteId: "kirea",
-      palette: ["#111111", "#4f7bfc"],
-      recipeJson: JSON.stringify(ASSET_RECIPE),
-      previewPath,
-      parentAssetId: null,
-    } satisfies PixelAssetInsert,
-    []
-  );
-  repo.pixel.insertAsset(
-    {
-      id: "asset-2",
-      projectId: project.id,
-      characterId: null,
-      name: "Orphan item",
-      kind: "item",
-      engine: "imported",
-      width: 16,
-      height: 16,
-      prompt: "missing preview",
-      seed: null,
-      paletteId: "kirea",
-      palette: [],
-      recipeJson: "",
-      previewPath: missingPreviewPath,
-      parentAssetId: null,
-    } satisfies PixelAssetInsert,
-    []
-  );
-
-  const characterInput = (
-    overrides: Partial<CharacterProfileInput> = {}
-  ): CharacterProfileInput => ({
-    name: "Aria",
-    description: "Protagonist of the demo",
-    appearance: "silver hair",
-    clothing: "black coat",
-    promptPrefix: "kirea_aria",
-    negativePrompt: "",
-    triggerWords: [],
-    architecture: "sdxl",
-    referenceMode: "none",
-    referenceWeight: 0.5,
-    tags: ["hero"],
-    favorite: true,
-    ...overrides,
-  });
-
-  const aria = repo.saveCharacter(characterInput());
-  repo.addCharacterReference({
-    characterId: aria.id,
-    filePath: ariaRefPath,
-    role: "primary",
-  });
-  const ghost = repo.saveCharacter(
-    characterInput({ name: "Ghost", description: "", tags: [], favorite: false })
-  );
-  repo.addCharacterReference({
-    characterId: ghost.id,
-    filePath: missingRefPath,
-    role: "secondary",
-  });
-
   return {
     repo,
     db,
     service,
     root,
-    ariaId: aria.id,
-    ghostId: ghost.id,
-    ariaRefPath,
-    pixelCharacterId: pixelCharacter.id,
     missingImagePath,
-    missingPreviewPath,
   };
 }
 
 describe("Unified library aggregation", () => {
-  it("returns stable, namespaced IDs and excludes derived animations from All", () => {
-    const { service, ariaId, ghostId } = makeFixture();
+  it("returns stable, namespaced IDs for images and videos", () => {
+    const { service } = makeFixture();
     const result = service.list();
 
     const ids = result.items.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual(
-      expect.arrayContaining([
-        "image:img-1",
-        "image:img-2",
-        "video:vid-1",
-        "pixel:asset-1",
-        "pixel:asset-2",
-        `character:${ariaId}`,
-        `character:${ghostId}`,
-      ])
+      expect.arrayContaining(["image:img-1", "image:img-2", "video:vid-1"])
     );
-    expect(result.items.some((item) => item.mediaType === "animation")).toBe(false);
-    expect(result.items).toHaveLength(7);
+    expect(result.items).toHaveLength(3);
     expect(result.counts).toEqual({
-      all: 7,
+      all: 3,
       image: 2,
       video: 1,
-      pixel: 2,
-      character: 2,
-      animation: 2,
     });
   });
 
@@ -373,104 +232,38 @@ describe("Unified library aggregation", () => {
 
     const videos = service.list({ mediaType: "video" });
     expect(videos.items).toHaveLength(1);
-    const video = videos.items[0]!;
-    expect(video.mediaType).toBe("video");
-    if (video.mediaType === "video") {
-      expect(video.durationSeconds).toBe(4.5);
-      expect(video.fps).toBe(24);
-      expect(video.frameCount).toBe(108);
-      expect(video.video.workflowId).toBe("t2v_wan_base");
-    }
-
-    const pixels = service.list({ mediaType: "pixel" });
-    expect(pixels.items).toHaveLength(2);
-    const pixel = asPixel(mustFind(pixels.items, "pixel:asset-1"));
-    expect(pixel.pixelKind).toBe("character");
-    expect(pixel.characterName).toBe("Pixie");
-    expect(pixel.direction).toBeNull();
-    expect(pixel.version).toBe(1);
-    expect(pixel.animations).toEqual([
-      { name: "idle", frameCount: 2, durationMs: 250, loop: true },
-      { name: "walk", frameCount: 1, durationMs: 200, loop: false },
-    ]);
-
-    const characters = service.list({ mediaType: "character" });
-    expect(characters.items).toHaveLength(2);
-    const aria = asCharacter(characters.items.find((item) => item.title === "Aria")!);
-    expect(aria.workspace).toBe("characters");
-    expect(aria.referenceCount).toBe(1);
-    expect(aria.architecture).toBe("sdxl");
-    expect(aria.favorite).toBe(true);
-    expect(aria.favoriteSupported).toBe(true);
+    const video = asVideo(videos.items[0]!);
+    expect(video.durationSeconds).toBe(4.5);
+    expect(video.fps).toBe(24);
+    expect(video.frameCount).toBe(108);
+    expect(video.video.workflowId).toBe("t2v_wan_base");
   });
 
-  it("derives animations from pixels with durations and loop flags", () => {
-    const { service, pixelCharacterId } = makeFixture();
-    const result = service.list({ mediaType: "animation" });
-
-    expect(result.items).toHaveLength(2);
-    expect(result.items.map((item) => item.id).sort()).toEqual([
-      "animation:asset-1:idle",
-      "animation:asset-1:walk",
-    ]);
-    const idle = result.items.find((item) => item.mediaType === "animation" && item.animationName === "idle")!;
-    if (idle.mediaType === "animation") {
-      expect(idle.title).toBe("Pixie idle — idle");
-      expect(idle.sourceId).toBe("asset-1");
-      expect(idle.frameCount).toBe(2);
-      expect(idle.durationMs).toBe(250);
-      expect(idle.loop).toBe(true);
-      expect(idle.characterId).toBe(pixelCharacterId);
-      expect(idle.characterName).toBe("Pixie");
-      expect(idle.workspace).toBe("pixel");
-    }
-    expect(
-      result.items.find((item) => item.mediaType === "animation" && item.animationName === "walk")
-    ).toMatchObject({ frameCount: 1, durationMs: 200, loop: false });
-  });
-
-  it("searches prompts, models, tags, character names, and animation names", () => {
-    const { service, ariaId } = makeFixture();
+  it("searches prompts, models, and tags", () => {
+    const { service } = makeFixture();
 
     const aria = service.list({ search: " ARIA " });
     expect(aria.items.map((item) => item.id).sort()).toEqual(
-      [`character:${ariaId}`, "image:img-1", "video:vid-1"].sort()
+      ["image:img-1", "video:vid-1"].sort()
     );
-    expect(aria.counts).toMatchObject({ all: 3, image: 1, video: 1, character: 1, pixel: 0, animation: 0 });
+    expect(aria.counts).toMatchObject({ all: 2, image: 1, video: 1 });
 
-    const idle = service.list({ search: "idle" });
-    expect(idle.counts).toMatchObject({ all: 1, pixel: 1, animation: 2 });
-
-    const byTag = service.list({ search: "TINY KNIGHT" });
-    expect(byTag.counts).toMatchObject({ all: 1, pixel: 1, animation: 2 });
+    const byTag = service.list({ search: "ANIME" });
+    expect(byTag.items.map((item) => item.id)).toEqual(["image:img-1"]);
 
     const byModel = service.list({ search: "wan-video" });
     expect(byModel.items.map((item) => item.id)).toEqual(["video:vid-1"]);
-
-    const animationNames = service.list({ mediaType: "animation", search: "walk" });
-    expect(animationNames.items.map((item) => item.id)).toEqual(["animation:asset-1:walk"]);
   });
 
-  it("applies favorites only to media types that support them", () => {
-    const { service, ariaId } = makeFixture();
-    const result = service.list({ favoriteOnly: true });
-
-    expect(result.items.map((item) => item.id).sort()).toEqual(
-      [`character:${ariaId}`, "image:img-1", "video:vid-1"].sort()
-    );
-    expect(result.counts).toMatchObject({
-      all: 3,
-      image: 1,
-      video: 1,
-      character: 1,
-      pixel: 0,
-      animation: 0,
-    });
-    expect(result.items.every((item) => item.favoriteSupported && item.favorite)).toBe(true);
-  });
-
-  it("filters collections and sorts by date or name", () => {
+  it("filters favorites, collections, and sorts by date or name", () => {
     const { service } = makeFixture();
+
+    const favs = service.list({ favoriteOnly: true });
+    expect(favs.items.map((item) => item.id).sort()).toEqual(
+      ["image:img-1", "video:vid-1"].sort()
+    );
+    expect(favs.counts).toMatchObject({ all: 2, image: 1, video: 1 });
+    expect(favs.items.every((item) => item.favoriteSupported && item.favorite)).toBe(true);
 
     const collection = service.list({ collectionId: "col-fav" });
     expect(collection.items.map((item) => item.id)).toEqual(["image:img-1"]);
@@ -491,7 +284,7 @@ describe("Unified library aggregation", () => {
   });
 
   it("marks missing files unavailable without dropping rows", () => {
-    const { service, missingImagePath, missingPreviewPath, ariaRefPath } = makeFixture();
+    const { service, missingImagePath } = makeFixture();
     const result = service.list();
 
     const missingImage = asImage(mustFind(result.items, "image:img-2"));
@@ -503,19 +296,6 @@ describe("Unified library aggregation", () => {
     const presentImage = asImage(mustFind(result.items, "image:img-1"));
     expect(presentImage.available).toBe(true);
     expect(presentImage.thumbnailPath).toBe(presentImage.image.filePath);
-
-    const missingPixel = asPixel(mustFind(result.items, "pixel:asset-2"));
-    expect(missingPixel.available).toBe(false);
-    expect(missingPixel.mediaPath).toBeNull();
-    expect(missingPixel.pixel.previewPath).toBe(missingPreviewPath);
-
-    const aria = asCharacter(result.items.find((item) => item.title === "Aria")!);
-    expect(aria.available).toBe(true);
-    expect(aria.thumbnailPath).toBe(ariaRefPath);
-
-    const ghost = asCharacter(result.items.find((item) => item.title === "Ghost")!);
-    expect(ghost.available).toBe(false);
-    expect(ghost.thumbnailPath).toBeNull();
   });
 
   it("preserves workspace identity and original repository records", () => {
@@ -532,28 +312,11 @@ describe("Unified library aggregation", () => {
     const video = asVideo(mustFind(result.items, "video:vid-1"));
     expect(video.workspace).toBe("video");
     expect(video.video).toEqual(repo.getVideoById("vid-1"));
-
-    const pixel = asPixel(mustFind(result.items, "pixel:asset-1"));
-    expect(pixel.workspace).toBe("pixel");
-    expect(pixel.pixel.id).toBe("asset-1");
-
-    const character = asCharacter(
-      result.items.find((item) => item.title === "Aria")!
-    );
-    expect(character.workspace).toBe("characters");
-    expect(character.character.id).toBe(character.sourceId);
   });
 
-  it("only reads from the existing repositories", () => {
+  it("only reads from the image and video repositories", () => {
     const { service, db } = makeFixture();
-    const tables = [
-      "generated_images",
-      "generated_videos",
-      "pixel_assets",
-      "pixel_frames",
-      "characters",
-      "character_references",
-    ];
+    const tables = ["generated_images", "generated_videos"];
     const snapshot = () =>
       Object.fromEntries(
         tables.map((table) => [
@@ -564,7 +327,8 @@ describe("Unified library aggregation", () => {
 
     const before = snapshot();
     service.list();
-    service.list({ mediaType: "animation" });
+    service.list({ mediaType: "image" });
+    service.list({ mediaType: "video" });
     service.list({ search: "aria", favoriteOnly: true });
     service.list({ collectionId: "col-fav", sortBy: "name" });
     expect(snapshot()).toEqual(before);
@@ -586,9 +350,8 @@ describe("Unified library aggregation", () => {
     expect(landscape.items.map((i) => i.id)).toEqual(["video:vid-1"]);
 
     const square = service.list({ aspectRatio: "square" });
-    expect(square.items).toHaveLength(4);
     expect(new Set(square.items.map((i) => i.id))).toEqual(
-      new Set(["pixel:asset-1", "pixel:asset-2", "image:img-2", "image:img-1"])
+      new Set(["image:img-2", "image:img-1"])
     );
 
     const portrait = service.list({ aspectRatio: "portrait" });
@@ -598,7 +361,7 @@ describe("Unified library aggregation", () => {
   it("performs batch operations: batchDelete, batchExport, batchSetCollection, batchSetFavorite", async () => {
     const { service, repo, root } = makeFixture();
 
-    await service.batchSetFavorite(["image:img-2", "pixel:asset-1"], true);
+    await service.batchSetFavorite(["image:img-2"], true);
     const updatedImg2 = repo.getImageById("img-2");
     expect(updatedImg2?.favorite).toBe(true);
 

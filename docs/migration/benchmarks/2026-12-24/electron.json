@@ -1,0 +1,482 @@
+{
+  "runtime": "electron",
+  "measuredAt": "2026-12-24T19:12:13.568Z",
+  "machine": {
+    "os": "Windows 11 Pro 10.0.26200",
+    "cpuLogical": 16,
+    "appData": "C:\\Users\\Harris\\AppData\\Roaming\\ai-image-studio-desktop"
+  },
+  "methodology": {
+    "startup": "spawn to CDP Runtime.evaluate confirming document.title=Kirea Studio and #root innerText includes Video Studio; warm OS file cache; remote debugging enabled",
+    "memory": "process tree (root + recursive children) sampled after 15s settle; WorkingSet64 and PrivateMemorySize64 summed",
+    "cpu": "summed TotalProcessorTime delta over 10s divided by 16 logical CPUs",
+    "library": "renderer performance.now around window.kirea.listLibraryMedia and Library UI navigation/search-summary"
+  },
+  "samples": [
+    {
+      "run": 1,
+      "readyMs": 3057.5187,
+      "workingSetMiB": 1508.421875,
+      "privateMiB": 2937.4375,
+      "idleCpuPct": 1.9721221204448989,
+      "cpuDeltaSeconds": 3.15625,
+      "cpuElapsed": 10.0027084,
+      "processCount": 7,
+      "processNames": {
+        "electron": 4,
+        "python": 2,
+        "conhost": 1
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 48.1000000089407,
+            "count": 500
+          },
+          {
+            "ms": 49.3999999910593,
+            "count": 500
+          },
+          {
+            "ms": 50.20000000298023,
+            "count": 500
+          },
+          {
+            "ms": 50.29999999701977,
+            "count": 500
+          },
+          {
+            "ms": 62.3999999910593,
+            "count": 500
+          }
+        ],
+        "search": [
+          {
+            "ms": 36.70000000298023,
+            "count": 1
+          },
+          {
+            "ms": 32.79999999701977,
+            "count": 1
+          },
+          {
+            "ms": 36.6000000089407,
+            "count": 1
+          },
+          {
+            "ms": 41.3999999910593,
+            "count": 1
+          },
+          {
+            "ms": 40.29999999701977,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 37.900000005960464,
+            "count": 2
+          },
+          {
+            "ms": 40.20000000298023,
+            "count": 2
+          },
+          {
+            "ms": 37.20000000298023,
+            "count": 2
+          },
+          {
+            "ms": 36.3999999910593,
+            "count": 2
+          },
+          {
+            "ms": 36.1000000089407,
+            "count": 2
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 339.59999999403954,
+        "librarySettledMs": 354.19999998807907,
+        "cards": 500,
+        "filterMs": 304.1000000089407,
+        "filterSettledMs": 412.29999999701977,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 2,
+      "readyMs": 537.6100000000006,
+      "workingSetMiB": 1507.9296875,
+      "privateMiB": 2903.46875,
+      "idleCpuPct": 0.2633286839927259,
+      "cpuDeltaSeconds": 0.421875,
+      "cpuElapsed": 10.013032800000001,
+      "processCount": 7,
+      "processNames": {
+        "electron": 4,
+        "python": 2,
+        "conhost": 1
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 48.099999994039536,
+            "count": 500
+          },
+          {
+            "ms": 49.79999999701977,
+            "count": 500
+          },
+          {
+            "ms": 51.900000005960464,
+            "count": 500
+          },
+          {
+            "ms": 51.900000005960464,
+            "count": 500
+          },
+          {
+            "ms": 55.29999999701977,
+            "count": 500
+          }
+        ],
+        "search": [
+          {
+            "ms": 34.6000000089407,
+            "count": 1
+          },
+          {
+            "ms": 32.900000005960464,
+            "count": 1
+          },
+          {
+            "ms": 33.79999999701977,
+            "count": 1
+          },
+          {
+            "ms": 33.29999999701977,
+            "count": 1
+          },
+          {
+            "ms": 37,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 31.100000008940697,
+            "count": 2
+          },
+          {
+            "ms": 33.599999994039536,
+            "count": 2
+          },
+          {
+            "ms": 35.900000005960464,
+            "count": 2
+          },
+          {
+            "ms": 35.5,
+            "count": 2
+          },
+          {
+            "ms": 35.599999994039536,
+            "count": 2
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 314.79999999701977,
+        "librarySettledMs": 322.29999999701977,
+        "cards": 500,
+        "filterMs": 311,
+        "filterSettledMs": 413.59999999403954,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 3,
+      "readyMs": 538.6315000000031,
+      "workingSetMiB": 1495.2578125,
+      "privateMiB": 2889.1796875,
+      "idleCpuPct": 0.24409981395210528,
+      "cpuDeltaSeconds": 0.390625,
+      "cpuElapsed": 10.001671900000002,
+      "processCount": 7,
+      "processNames": {
+        "electron": 4,
+        "python": 2,
+        "conhost": 1
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 48.099999994039536,
+            "count": 500
+          },
+          {
+            "ms": 49.20000000298023,
+            "count": 500
+          },
+          {
+            "ms": 50.599999994039536,
+            "count": 500
+          },
+          {
+            "ms": 55.3999999910593,
+            "count": 500
+          },
+          {
+            "ms": 57.900000005960464,
+            "count": 500
+          }
+        ],
+        "search": [
+          {
+            "ms": 33.8999999910593,
+            "count": 1
+          },
+          {
+            "ms": 33.5,
+            "count": 1
+          },
+          {
+            "ms": 33.1000000089407,
+            "count": 1
+          },
+          {
+            "ms": 33.599999994039536,
+            "count": 1
+          },
+          {
+            "ms": 33.70000000298023,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 32.5,
+            "count": 2
+          },
+          {
+            "ms": 37.099999994039536,
+            "count": 2
+          },
+          {
+            "ms": 35,
+            "count": 2
+          },
+          {
+            "ms": 33.900000005960464,
+            "count": 2
+          },
+          {
+            "ms": 31.399999991059303,
+            "count": 2
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 356.40000000596046,
+        "librarySettledMs": 364.80000001192093,
+        "cards": 500,
+        "filterMs": 308.20000000298023,
+        "filterSettledMs": 413.09999999403954,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 4,
+      "readyMs": 515.2225999999937,
+      "workingSetMiB": 1493.8046875,
+      "privateMiB": 2889.9296875,
+      "idleCpuPct": 0.20498322801459046,
+      "cpuDeltaSeconds": 0.328125,
+      "cpuElapsed": 10.00462950000001,
+      "processCount": 7,
+      "processNames": {
+        "electron": 4,
+        "python": 2,
+        "conhost": 1
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 49.900000005960464,
+            "count": 500
+          },
+          {
+            "ms": 50.70000000298023,
+            "count": 500
+          },
+          {
+            "ms": 51.099999994039536,
+            "count": 500
+          },
+          {
+            "ms": 51.5,
+            "count": 500
+          },
+          {
+            "ms": 59.8999999910593,
+            "count": 500
+          }
+        ],
+        "search": [
+          {
+            "ms": 34.70000000298023,
+            "count": 1
+          },
+          {
+            "ms": 35.5,
+            "count": 1
+          },
+          {
+            "ms": 34.1000000089407,
+            "count": 1
+          },
+          {
+            "ms": 35.29999999701977,
+            "count": 1
+          },
+          {
+            "ms": 36,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 33.099999994039536,
+            "count": 2
+          },
+          {
+            "ms": 34.1000000089407,
+            "count": 2
+          },
+          {
+            "ms": 33,
+            "count": 2
+          },
+          {
+            "ms": 33,
+            "count": 2
+          },
+          {
+            "ms": 32.3999999910593,
+            "count": 2
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 315.20000000298023,
+        "librarySettledMs": 322.90000000596046,
+        "cards": 500,
+        "filterMs": 302.6000000089407,
+        "filterSettledMs": 408.6000000089407,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    },
+    {
+      "run": 5,
+      "readyMs": 516.4623000000138,
+      "workingSetMiB": 1500.51171875,
+      "privateMiB": 2892.1796875,
+      "idleCpuPct": 0.23407912398728045,
+      "cpuDeltaSeconds": 0.375,
+      "cpuElapsed": 10.012639999999985,
+      "processCount": 7,
+      "processNames": {
+        "electron": 4,
+        "python": 2,
+        "conhost": 1
+      },
+      "api": {
+        "all": [
+          {
+            "ms": 46.20000000298023,
+            "count": 500
+          },
+          {
+            "ms": 47.1000000089407,
+            "count": 500
+          },
+          {
+            "ms": 47.8999999910593,
+            "count": 500
+          },
+          {
+            "ms": 48.400000005960464,
+            "count": 500
+          },
+          {
+            "ms": 53.29999999701977,
+            "count": 500
+          }
+        ],
+        "search": [
+          {
+            "ms": 32.599999994039536,
+            "count": 1
+          },
+          {
+            "ms": 31.299999997019768,
+            "count": 1
+          },
+          {
+            "ms": 34,
+            "count": 1
+          },
+          {
+            "ms": 32.79999999701977,
+            "count": 1
+          },
+          {
+            "ms": 32.5,
+            "count": 1
+          }
+        ],
+        "favorite": [
+          {
+            "ms": 30.900000005960464,
+            "count": 2
+          },
+          {
+            "ms": 30.599999994039536,
+            "count": 2
+          },
+          {
+            "ms": 34.1000000089407,
+            "count": 2
+          },
+          {
+            "ms": 36.20000000298023,
+            "count": 2
+          },
+          {
+            "ms": 33.099999994039536,
+            "count": 2
+          }
+        ]
+      },
+      "ui": {
+        "libraryFirstCardMs": 351.5,
+        "librarySettledMs": 357.5,
+        "cards": 500,
+        "filterMs": 308.70000000298023,
+        "filterSettledMs": 411,
+        "filterCards": 1
+      },
+      "rootAliveAfterClose": false,
+      "residualPids": []
+    }
+  ]
+}

@@ -4,7 +4,6 @@ import { registerAppRuntimeHandlers } from "./handlers/app-runtime-handlers";
 import { registerGenerationHandlers } from "./handlers/generation-handlers";
 import { registerHuggingFaceHandlers } from "./handlers/huggingface-handlers";
 import { registerModelsHandlers } from "./handlers/models-handlers";
-import { registerPixelHandlers } from "./handlers/pixel-handlers";
 import { registerStoriesHandlers } from "./handlers/stories-handlers";
 import { registerUpdateHandlers } from "./handlers/update-handlers";
 import { registerWorkflowsHandlers } from "./handlers/workflows-handlers";
@@ -39,6 +38,5 @@ export function registerIpcHandlers(ctx: HandlerContext): void {
   registerHuggingFaceHandlers(ctx, handle);
   registerStoriesHandlers(ctx, handle);
   registerGenerationHandlers(ctx, handle);
-  registerPixelHandlers(ctx, handle);
   registerUpdateHandlers(ctx, handle);
 }

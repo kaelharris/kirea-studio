@@ -6,23 +6,18 @@ import { isPathInsideAnyRoot } from "../security";
 import type { GeneratedImageRecord, GeneratedVideoRecord } from "../../shared/types";
 import {
   LIBRARY_MEDIA_TYPES,
-  type LibraryAnimationItem,
   type LibraryBatchCollectionResult,
   type LibraryBatchDeleteResult,
   type LibraryBatchExportResult,
   type LibraryBatchFavoriteResult,
-  type LibraryCharacterItem,
   type LibraryImageItem,
   type LibraryMediaFilter,
   type LibraryMediaItem,
   type LibraryMediaQuery,
   type LibraryMediaResult,
   type LibraryMediaType,
-  type LibraryPixelAnimationSummary,
-  type LibraryPixelItem,
   type LibraryVideoItem,
 } from "../../shared/library";
-import type { PixelRecipe } from "../../shared/pixel-recipe";
 
 export type UnifiedLibraryQuery = LibraryMediaQuery;
 export type UnifiedLibraryResult = LibraryMediaResult;
@@ -45,7 +40,7 @@ export class UnifiedLibraryService {
     const requestedType = query.mediaType ?? "all";
     const items =
       requestedType === "all"
-        ? filtered.filter((item) => item.mediaType !== "animation")
+        ? filtered
         : filtered.filter((item) => item.mediaType === requestedType);
     return { items, counts, models };
   }
@@ -108,20 +103,6 @@ export class UnifiedLibraryService {
           } else {
             failedIds.push(id);
           }
-        } else if (mediaType === "pixel") {
-          const deleted = this.repo.pixel.deleteAsset(sourceId);
-          if (deleted) {
-            deletedIds.push(id);
-          } else {
-            failedIds.push(id);
-          }
-        } else if (mediaType === "character") {
-          const deleted = this.repo.deleteCharacter(sourceId);
-          if (deleted) {
-            deletedIds.push(id);
-          } else {
-            failedIds.push(id);
-          }
         } else {
           failedIds.push(id);
         }
@@ -162,27 +143,6 @@ export class UnifiedLibraryService {
             const destPath = getUniqueDestinationPath(destinationDir, video.fileName);
             await fs.promises.copyFile(video.filePath, destPath);
             exportedCount++;
-          }
-        } else if (mediaType === "pixel") {
-          const asset = this.repo.pixel.getAsset(sourceId);
-          if (asset?.previewPath && fs.existsSync(asset.previewPath)) {
-            const base = `${sanitizeFileName(asset.name || "pixel_asset")}.png`;
-            const destPath = getUniqueDestinationPath(destinationDir, base);
-            await fs.promises.copyFile(asset.previewPath, destPath);
-            exportedCount++;
-          }
-        } else if (mediaType === "character") {
-          const char = this.repo.getCharacterById(sourceId);
-          if (char && char.references.length > 0) {
-            const primary =
-              char.references.find((ref) => ref.role === "primary") ?? char.references[0];
-            if (primary && fs.existsSync(primary.filePath)) {
-              const ext = path.extname(primary.filePath) || ".png";
-              const base = `${sanitizeFileName(char.name || "character")}${ext}`;
-              const destPath = getUniqueDestinationPath(destinationDir, base);
-              await fs.promises.copyFile(primary.filePath, destPath);
-              exportedCount++;
-            }
           }
         }
       } catch {
@@ -231,12 +191,6 @@ export class UnifiedLibraryService {
           this.repo.toggleVideoFavorite(sourceId);
           updatedCount++;
         }
-      } else if (mediaType === "character") {
-        const char = this.repo.getCharacterById(sourceId);
-        if (char && char.favorite !== favorite) {
-          this.repo.saveCharacter({ ...char, favorite });
-          updatedCount++;
-        }
       }
     }
     return { updatedCount };
@@ -245,127 +199,7 @@ export class UnifiedLibraryService {
   private collectAll(): LibraryMediaItem[] {
     const images = this.repo.listImages({}).map((image) => this.mapImage(image));
     const videos = this.repo.listVideos(500).map((video) => this.mapVideo(video));
-
-    const pixelCharacters = new Map(
-      this.repo.pixel.listCharacters().map((character) => [character.id, character.name])
-    );
-    const pixelAssets = this.repo.pixel.listAssets();
-    const pixels: LibraryPixelItem[] = [];
-    const animations: LibraryAnimationItem[] = [];
-    for (const asset of pixelAssets) {
-      const characterName = asset.characterId
-        ? pixelCharacters.get(asset.characterId) ?? null
-        : null;
-      const recipe = parseRecipe(asset.recipeJson);
-      const previewAvailable = Boolean(asset.previewPath) && fs.existsSync(asset.previewPath);
-
-      pixels.push({
-        id: `pixel:${asset.id}`,
-        mediaType: "pixel",
-        sourceId: asset.id,
-        title: asset.name,
-        description: asset.prompt,
-        thumbnailPath: previewAvailable ? asset.previewPath : null,
-        mediaPath: previewAvailable ? asset.previewPath : null,
-        width: asset.width,
-        height: asset.height,
-        model: null,
-        workflowId: null,
-        tags: [],
-        favorite: false,
-        favoriteSupported: false,
-        collectionId: null,
-        createdAt: asset.createdAt,
-        updatedAt: asset.updatedAt,
-        available: previewAvailable,
-        workspace: "pixel",
-        pixel: asset,
-        pixelKind: asset.kind,
-        characterId: asset.characterId,
-        characterName,
-        direction: null,
-        version: asset.version,
-        frameCount: asset.frameCount,
-        animations: summarizeAnimations(recipe),
-      });
-
-      if (!recipe) continue;
-      const frameDurations = new Map(
-        recipe.frames.map((frame) => [frame.name, frame.duration] as const)
-      );
-      for (const [name, animation] of Object.entries(recipe.animations ?? {})) {
-        if (!animation || !Array.isArray(animation.frames) || animation.frames.length === 0) {
-          continue;
-        }
-        const durationMs = animation.frames.reduce(
-          (total, frameName) => total + (frameDurations.get(frameName) ?? 0),
-          0
-        );
-        animations.push({
-          id: `animation:${asset.id}:${name}`,
-          mediaType: "animation",
-          sourceId: asset.id,
-          title: `${asset.name} — ${name}`,
-          description: asset.prompt,
-          thumbnailPath: previewAvailable ? asset.previewPath : null,
-          mediaPath: null,
-          width: asset.width,
-          height: asset.height,
-          model: null,
-          workflowId: null,
-          tags: [],
-          favorite: false,
-          favoriteSupported: false,
-          collectionId: null,
-          createdAt: asset.createdAt,
-          updatedAt: asset.updatedAt,
-          available: previewAvailable,
-          workspace: "pixel",
-          pixel: asset,
-          animationName: name,
-          pixelKind: asset.kind,
-          characterId: asset.characterId,
-          characterName,
-          frameCount: animation.frames.length,
-          durationMs,
-          loop: animation.loop !== false,
-        });
-      }
-    }
-
-    const characters: LibraryCharacterItem[] = this.repo.listCharacters().map((character) => {
-      const thumbnail =
-        character.references.find((reference) => reference.role === "primary") ??
-        character.references[0] ??
-        null;
-      const available = Boolean(thumbnail?.filePath) && fs.existsSync(thumbnail!.filePath);
-      return {
-        id: `character:${character.id}`,
-        mediaType: "character",
-        sourceId: character.id,
-        title: character.name,
-        description: character.description,
-        thumbnailPath: available ? thumbnail!.filePath : null,
-        mediaPath: available ? thumbnail!.filePath : null,
-        width: null,
-        height: null,
-        model: character.checkpointName,
-        workflowId: null,
-        tags: character.tags,
-        favorite: character.favorite,
-        favoriteSupported: true,
-        collectionId: null,
-        createdAt: character.createdAt,
-        updatedAt: character.updatedAt,
-        available,
-        workspace: "characters",
-        character,
-        referenceCount: character.references.length,
-        architecture: character.architecture,
-      };
-    });
-
-    return [...images, ...videos, ...pixels, ...characters, ...animations];
+    return [...images, ...videos];
   }
 
   private mapImage(image: GeneratedImageRecord): LibraryImageItem {
@@ -461,7 +295,7 @@ export class UnifiedLibraryService {
     ) as Record<LibraryMediaFilter, number>;
     for (const item of items) {
       counts[item.mediaType] += 1;
-      if (item.mediaType !== "animation") counts.all += 1;
+      counts.all += 1;
     }
     return counts;
   }
@@ -472,8 +306,6 @@ function matchesSearch(item: LibraryMediaItem, search: string): boolean {
     item.title,
     item.description,
     item.model,
-    "characterName" in item ? item.characterName : undefined,
-    item.mediaType === "animation" ? item.animationName : undefined,
     ...item.tags,
   ];
   return haystack.some((value) => value?.toLowerCase().includes(search));
@@ -482,42 +314,6 @@ function matchesSearch(item: LibraryMediaItem, search: string): boolean {
 function summarizePrompt(prompt: string): string {
   const firstLine = prompt.trim().split(/\r?\n/)[0]?.trim() ?? "";
   return firstLine.length > 90 ? `${firstLine.slice(0, 87)}…` : firstLine;
-}
-
-function parseRecipe(recipeJson: string): PixelRecipe | null {
-  if (!recipeJson) return null;
-  try {
-    const parsed = JSON.parse(recipeJson) as Partial<PixelRecipe>;
-    if (!parsed || !Array.isArray(parsed.frames)) return null;
-    return parsed as PixelRecipe;
-  } catch {
-    return null;
-  }
-}
-
-function summarizeAnimations(recipe: PixelRecipe | null): LibraryPixelAnimationSummary[] {
-  if (!recipe) return [];
-  const frameDurations = new Map(recipe.frames.map((frame) => [frame.name, frame.duration] as const));
-  return Object.entries(recipe.animations ?? {}).flatMap(([name, animation]) => {
-    if (!animation || !Array.isArray(animation.frames) || animation.frames.length === 0) {
-      return [];
-    }
-    return [
-      {
-        name,
-        frameCount: animation.frames.length,
-        durationMs: animation.frames.reduce(
-          (total, frameName) => total + (frameDurations.get(frameName) ?? 0),
-          0
-        ),
-        loop: animation.loop !== false,
-      },
-    ];
-  });
-}
-
-function sanitizeFileName(name: string): string {
-  return name.replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").trim() || "asset";
 }
 
 function getUniqueDestinationPath(destDir: string, baseName: string): string {

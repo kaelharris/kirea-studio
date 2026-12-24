@@ -69,24 +69,43 @@ describe("installNativeImageStudioBridge", () => {
     const catalog = await kirea.getCuratedCatalog();
     expect(catalog.length).toBeGreaterThan(0);
 
-    // Characters, Video, and Stories are bridged; canvas PNG/PDF export remains
-    // Electron-only until the export milestone.
-    const mockedListCharacters = vi.mocked(invoke);
-    mockedListCharacters.mockResolvedValueOnce([]);
-    await expect(kirea.listCharacters()).resolves.toEqual([]);
-    expect(mockedInvoke).toHaveBeenCalledWith("list_characters");
+    // Training, Video, Stories, and Canvas export are all bridged in Tauri.
+    mockedInvoke.mockResolvedValueOnce([]);
+    await expect(kirea.listTrainingDatasets()).resolves.toEqual([]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_training_datasets");
+
+    mockedInvoke.mockResolvedValueOnce([]);
+    await expect(kirea.listTrainingJobs("char-1")).resolves.toEqual([]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_training_jobs", {
+      characterId: "char-1",
+    });
+
+    mockedInvoke.mockResolvedValueOnce([]);
+    await expect(kirea.listTrainingAdapters()).resolves.toEqual([]);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_training_adapters", {
+      characterId: null,
+    });
+
+    mockedInvoke.mockResolvedValueOnce(true);
+    await expect(kirea.deleteTrainingAdapter("char-1", "ad-1")).resolves.toBe(true);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_training_adapter", {
+      characterId: "char-1",
+      adapterId: "ad-1",
+    });
 
     mockedInvoke.mockResolvedValueOnce([]);
     await expect(kirea.listVideos()).resolves.toEqual([]);
-    expect(mockedInvoke).toHaveBeenCalledWith("list_videos");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("list_videos");
 
     mockedInvoke.mockResolvedValueOnce([]);
     await expect(kirea.listStories()).resolves.toEqual([]);
     expect(mockedInvoke).toHaveBeenLastCalledWith("list_stories");
 
-    await expect(kirea.exportCanvasPng("canvas-1")).rejects.toThrow(
-      "outside the current Tauri Image Studio parity scope"
-    );
+    mockedInvoke.mockResolvedValueOnce(null);
+    await expect(kirea.exportCanvasPng("canvas-1")).resolves.toBeNull();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("export_canvas_png", {
+      canvasId: "canvas-1",
+    });
   });
 
   it("bridges story, scene planning, and canvas commands to Tauri", async () => {
@@ -210,9 +229,11 @@ describe("installNativeImageStudioBridge", () => {
       storyId: "st1",
     });
 
-    await expect(kirea.exportCanvasPdf("cv1")).rejects.toThrow(
-      "outside the current Tauri Image Studio parity scope"
-    );
+    mockedInvoke.mockResolvedValueOnce(null);
+    await expect(kirea.exportCanvasPdf("cv1")).resolves.toBeNull();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("export_canvas_pdf", {
+      canvasId: "cv1",
+    });
   });
 
   it("rewrites cached model preview URLs for the Tauri custom protocol", async () => {
@@ -448,7 +469,7 @@ describe("installNativeImageStudioBridge", () => {
     unsubTelemetry();
   });
 
-  it("bridges Pixel Studio commands to Tauri and rejects deferred pixel channels", async () => {
+  it("does not expose retired Pixel Studio or Character Studio commands", () => {
     const mockWindow: Record<string, unknown> = {};
     Object.defineProperty(globalThis, "window", {
       value: mockWindow,
@@ -457,165 +478,18 @@ describe("installNativeImageStudioBridge", () => {
     });
 
     installNativeImageStudioBridge();
-    const kirea = mockWindow.kirea as typeof window.kirea;
-    const mockedInvoke = vi.mocked(invoke);
-    mockedInvoke.mockResolvedValue(undefined);
-
-    await kirea.listPixelProjects();
-    expect(mockedInvoke).toHaveBeenLastCalledWith("list_pixel_projects");
-
-    await kirea.savePixelProject({ name: "World" });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("save_pixel_project", {
-      input: { name: "World" },
-    });
-
-    await kirea.deletePixelProject("p1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_pixel_project", { id: "p1" });
-
-    await kirea.listPixelCharacters();
-    expect(mockedInvoke).toHaveBeenLastCalledWith("list_pixel_characters", {
-      projectId: null,
-    });
-    await kirea.listPixelCharacters("p1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("list_pixel_characters", {
-      projectId: "p1",
-    });
-
-    await kirea.savePixelCharacter({ projectId: "p1", name: "Mira" });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("save_pixel_character", {
-      input: { projectId: "p1", name: "Mira" },
-    });
-
-    await kirea.deletePixelCharacter("c1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_pixel_character", { id: "c1" });
-
-    await kirea.listPixelAssets();
-    expect(mockedInvoke).toHaveBeenLastCalledWith("list_pixel_assets", {
-      filters: null,
-    });
-    await kirea.listPixelAssets({ projectId: "p1", kind: "character" });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("list_pixel_assets", {
-      filters: { projectId: "p1", kind: "character" },
-    });
-
-    await kirea.getPixelAsset("a1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("get_pixel_asset", { id: "a1" });
-
-    await kirea.generatePixelAsset({
-      projectId: "p1",
-      kind: "object",
-      name: "Lamp",
-      width: 32,
-      height: 32,
-      paletteId: "kirea",
-      seed: 7,
-    });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("generate_pixel_asset", {
-      input: {
-        projectId: "p1",
-        kind: "object",
-        name: "Lamp",
-        width: 32,
-        height: 32,
-        paletteId: "kirea",
-        seed: 7,
-      },
-    });
-
-    await kirea.importPixelAsset({
-      projectId: "p1",
-      imageId: "img1",
-      name: "Cup",
-      width: 32,
-      height: 32,
-      paletteId: "kirea",
-    });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("import_pixel_asset", {
-      input: {
-        projectId: "p1",
-        imageId: "img1",
-        name: "Cup",
-        width: 32,
-        height: 32,
-        paletteId: "kirea",
-      },
-    });
-
-    const frames = [{ id: "f1", index: 0, name: "Idle", durationMs: 120, dataUrl: "data:image/png;base64,AAA=" }];
-    await kirea.savePixelAssetFrames("a1", frames);
-    expect(mockedInvoke).toHaveBeenLastCalledWith("save_pixel_asset_frames", {
-      input: { assetId: "a1", frames },
-    });
-    await kirea.savePixelAssetFrames("a1", frames, { width: 32, height: 32 }, ["#ffffff"]);
-    expect(mockedInvoke).toHaveBeenLastCalledWith("save_pixel_asset_frames", {
-      input: { assetId: "a1", frames, width: 32, height: 32, palette: ["#ffffff"] },
-    });
-
-    await kirea.savePixelAssetAnimations("a1", [{ name: "Idle", frames: ["Idle"], loop: true }]);
-    expect(mockedInvoke).toHaveBeenLastCalledWith("save_pixel_asset_animations", {
-      input: { assetId: "a1", animations: [{ name: "Idle", frames: ["Idle"], loop: true }] },
-    });
-
-    await kirea.savePixelAssetPalette("a1", ["#000000", "#ffffff"]);
-    expect(mockedInvoke).toHaveBeenLastCalledWith("save_pixel_asset_palette", {
-      input: { assetId: "a1", palette: ["#000000", "#ffffff"] },
-    });
-
-    await kirea.listPixelAssetVersions("a1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("list_pixel_asset_versions", { id: "a1" });
-
-    await kirea.getPixelAssetVersion("a1", 3);
-    expect(mockedInvoke).toHaveBeenLastCalledWith("get_pixel_asset_version", {
-      input: { assetId: "a1", version: 3 },
-    });
-
-    await kirea.restorePixelAssetVersion("a1", 3);
-    expect(mockedInvoke).toHaveBeenLastCalledWith("restore_pixel_asset_version", {
-      input: { assetId: "a1", version: 3 },
-    });
-
-    await kirea.listPixelPalettes();
-    expect(mockedInvoke).toHaveBeenLastCalledWith("list_pixel_palettes");
-
-    await kirea.savePixelPalette({ name: "Dusk", colors: ["#101820"] });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("save_pixel_palette", {
-      input: { name: "Dusk", colors: ["#101820"] },
-    });
-
-    await kirea.deletePixelPalette("pal1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_pixel_palette", { id: "pal1" });
-
-    await kirea.renamePixelAsset("a1", "Lantern");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("rename_pixel_asset", {
-      id: "a1",
-      name: "Lantern",
-    });
-
-    await kirea.duplicatePixelAsset("a1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("duplicate_pixel_asset", {
-      id: "a1",
-      name: null,
-    });
-
-    await kirea.deletePixelAsset("a1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("delete_pixel_asset", { id: "a1" });
-
-    await kirea.exportPixelAsset("a1", "gif", { scale: 2, animation: "Idle" });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("export_pixel_asset", {
-      input: { assetId: "a1", format: "gif", options: { scale: 2, animation: "Idle" } },
-    });
-    await kirea.exportPixelAsset("a1", "png");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("export_pixel_asset", {
-      input: { assetId: "a1", format: "png", options: null },
-    });
-
-    await kirea.openPixelExportFolder("a1");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("open_pixel_export_folder", {
-      assetId: "a1",
-    });
-
-    await kirea.pickPixelReferenceImage();
-    expect(mockedInvoke).toHaveBeenLastCalledWith("pick_pixel_reference_image");
+    const kirea = mockWindow.kirea as Record<string, unknown>;
+    for (const retired of [
+      "listCharacters",
+      "saveCharacter",
+      "deleteCharacter",
+      "listPixelProjects",
+      "listPixelAssets",
+      "generatePixelAsset",
+      "exportPixelAsset",
+    ]) {
+      expect(Object.prototype.hasOwnProperty.call(kirea, retired)).toBe(false);
+    }
   });
 
   it("bridges workflow import and Civitai workflow browser channels", async () => {

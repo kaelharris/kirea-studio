@@ -6,9 +6,9 @@
 //! messages approximated with a stable prefix (same pattern as the training
 //! config validation).
 
-use crate::character_store::chrono_now;
 use crate::library_store::get_image_by_id_from_db;
 use crate::model_vault::open_vault_db;
+use crate::time_util::chrono_now;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -1364,7 +1364,7 @@ fn load_canvas_items(
     Ok(rows)
 }
 
-fn get_canvas_by_id(connection: &Connection, id: &str) -> Result<Option<Value>, String> {
+pub(crate) fn get_canvas_by_id(connection: &Connection, id: &str) -> Result<Option<Value>, String> {
     let base = connection
         .query_row(
             &format!("SELECT {CANVAS_COLUMNS} FROM story_canvases WHERE id = ?"),
@@ -1496,7 +1496,7 @@ fn ordered_ids_for_reorder(
     Ok(ordered)
 }
 
-fn validate_scoped_id(value: &str, prefix: &str, key: &str) -> Result<(), String> {
+pub(crate) fn validate_scoped_id(value: &str, prefix: &str, key: &str) -> Result<(), String> {
     if value.is_empty() || value.chars().count() > 64 {
         return Err(format!(
             "{prefix} {key} must be a string of 1 to 64 characters."

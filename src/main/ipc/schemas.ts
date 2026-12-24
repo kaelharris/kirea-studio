@@ -13,7 +13,6 @@ import type { JobOrchestrator } from "../jobs/job-orchestrator";
 import type { StudioLogger } from "../logger";
 import type { ModelScanner } from "../models/model-scanner";
 import type { StudioPaths } from "../paths";
-import { PIXEL_ASSET_ID_PATTERN } from "../pixel/pixel-export-path";
 import { isAllowedLoopbackHost } from "../security";
 import type { UpdateService } from "../updater/update-service";
 
@@ -27,10 +26,9 @@ export const NavSectionSchema = z.enum([
   "create",
   "video",
   "library",
-  "characters",
   "stories",
-  "pixel",
   "models",
+  "training",
   "workflows",
   "queue",
   "settings",
@@ -265,7 +263,7 @@ export const LibraryFiltersSchema = z
 
 export const LibraryMediaQuerySchema = z
   .object({
-    mediaType: z.enum(["all", "image", "video", "pixel", "character", "animation"]).optional(),
+    mediaType: z.enum(["all", "image", "video"]).optional(),
     search: z.string().max(200).optional(),
     favoriteOnly: z.boolean().optional(),
     collectionId: z.string().max(100).nullable().optional(),
@@ -801,178 +799,6 @@ export const CivitaiWorkflowImportSchema = z
     versionId: z.number().int().positive(),
   })
   .strict();
-
-export const PixelKindSchema = z.enum([
-  "character",
-  "creature",
-  "weapon",
-  "item",
-  "object",
-  "tileset",
-  "environment",
-  "effect",
-]);
-
-export const PixelPaletteIdSchema = z.enum(["kirea", "ember", "forest", "neon", "mono"]);
-export const PixelDirectionSchema = z.enum(["front", "back", "side"]);
-export const PixelExportFormatSchema = z.enum(["png", "gif", "apng"]);
-export const PixelIdSchema = z.string().min(1).max(64);
-export const PixelFrameIdSchema = z
-  .string()
-  .regex(PIXEL_ASSET_ID_PATTERN, "Invalid pixel frame identifier.");
-
-export const PixelProjectInputSchema = z
-  .object({
-    id: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]{1,64}$/, "Invalid pixel project identifier.")
-      .optional(),
-    name: z.string().trim().min(1).max(120),
-    description: z.string().max(2000).optional(),
-    width: z.number().int().min(8).max(256).optional(),
-    height: z.number().int().min(8).max(256).optional(),
-  })
-  .strict();
-
-export const PixelCharacterInputSchema = z
-  .object({
-    id: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]{1,64}$/, "Invalid pixel character identifier.")
-      .optional(),
-    projectId: PixelIdSchema,
-    name: z.string().trim().min(1).max(120),
-    description: z.string().max(4000).optional(),
-    seed: z.number().int().min(-1).max(4294967295).optional(),
-    paletteId: PixelPaletteIdSchema.optional(),
-    referenceAssetId: z.string().max(64).nullable().optional(),
-  })
-  .strict();
-
-export const PixelGenerateSchema = z
-  .object({
-    projectId: PixelIdSchema,
-    characterId: z.string().max(64).nullable().optional(),
-    kind: PixelKindSchema,
-    name: z.string().trim().min(1).max(120),
-    width: z.number().int().min(8).max(256),
-    height: z.number().int().min(8).max(256),
-    paletteId: PixelPaletteIdSchema,
-    seed: z.number().int().min(-1).max(4294967295),
-    direction: PixelDirectionSchema.optional(),
-    prompt: z.string().max(4000).optional(),
-  })
-  .strict();
-
-export const PixelImportSchema = z
-  .object({
-    projectId: PixelIdSchema,
-    imageId: z.string().min(1).max(100),
-    name: z.string().trim().min(1).max(120),
-    width: z.number().int().min(8).max(256),
-    height: z.number().int().min(8).max(256),
-    paletteId: PixelPaletteIdSchema,
-    transparent: z.boolean().optional(),
-  })
-  .strict();
-
-export const PixelFrameInputSchema = z
-  .object({
-    id: PixelFrameIdSchema.optional(),
-    index: z.number().int().min(0).max(255),
-    name: z.string().trim().min(1).max(60),
-    durationMs: z.number().int().min(1).max(60000),
-    dataUrl: z
-      .string()
-      .max(16_000_000)
-      .regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/, "Frame must be a base64 PNG."),
-  })
-  .strict();
-
-export const PixelSaveFramesSchema = z
-  .object({
-    assetId: PixelIdSchema,
-    frames: z.array(PixelFrameInputSchema).min(1).max(256),
-    width: z.number().int().min(8).max(256).optional(),
-    height: z.number().int().min(8).max(256).optional(),
-    palette: z
-      .array(z.string().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/))
-      .min(1)
-      .max(64)
-      .optional(),
-  })
-  .strict();
-
-export const PixelSavePaletteSchema = z
-  .object({
-    assetId: PixelIdSchema,
-    palette: z
-      .array(z.string().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/))
-      .min(1)
-      .max(64),
-  })
-  .strict();
-
-export const PixelPaletteRecordSchema = z
-  .object({
-    id: PixelIdSchema.optional(),
-    name: z.string().trim().min(1).max(80),
-    colors: z
-      .array(z.string().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/))
-      .min(1)
-      .max(64),
-  })
-  .strict();
-
-export const PixelVersionRequestSchema = z
-  .object({
-    assetId: PixelIdSchema,
-    version: z.number().int().min(1).max(100000),
-  })
-  .strict();
-
-export const PixelSaveAnimationsSchema = z
-  .object({
-    assetId: PixelIdSchema,
-    animations: z
-      .array(
-        z
-          .object({
-            name: z.string().trim().min(1).max(60),
-            frames: z.array(z.string().trim().min(1).max(60)).min(1).max(256),
-            loop: z.boolean(),
-          })
-          .strict()
-      )
-      .min(1)
-      .max(64),
-  })
-  .strict();
-
-export const PixelExportRequestSchema = z
-  .object({
-    assetId: PixelIdSchema,
-    format: PixelExportFormatSchema,
-    options: z
-      .object({
-        scale: z.number().int().min(1).max(8).optional(),
-        animation: z.string().max(60).optional(),
-        frameIndex: z.number().int().min(0).max(255).optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-export const PixelAssetFiltersSchema = z
-  .object({
-    projectId: PixelIdSchema.optional(),
-    characterId: PixelIdSchema.optional(),
-    kind: PixelKindSchema.optional(),
-    search: z.string().max(120).optional(),
-  })
-  .strict()
-  .optional();
 
 export interface HandlerContext {
   paths: StudioPaths;

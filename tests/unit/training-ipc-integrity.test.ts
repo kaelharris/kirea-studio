@@ -45,8 +45,6 @@ describe("training IPC path containment and lifecycle", () => {
       inputUploadCacheDir: path.join(root, "inputs"),
       modelPreviewCacheDir: path.join(root, "previews"),
       charactersDir: path.join(root, "characters"),
-      pixelAssetsDir: path.join(root, "pixel-assets"),
-      pixelExportsDir: path.join(root, "pixel-exports"),
     };
     fs.mkdirSync(paths.charactersDir, { recursive: true });
     fs.mkdirSync(paths.defaultOutputDir, { recursive: true });
@@ -86,39 +84,6 @@ describe("training IPC path containment and lifecycle", () => {
     shutdownTraining();
     db.close();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  });
-
-  it.each([
-    ["an unrelated absolute directory", () => path.join(root, "escape")],
-    ["a traversal out of the character root", () => path.join(paths.charactersDir, "..", "escape")],
-  ])("rejects dataset export to %s", async (_label, destination) => {
-    const exportDataset = handlers.get(IPC_CHANNELS.CHARACTERS_EXPORT_DATASET)!;
-    const target = destination();
-
-    await expect(exportDataset({}, characterId, target)).rejects.toThrow(
-      /outside|authorized/i
-    );
-    expect(fs.existsSync(target)).toBe(false);
-  });
-
-  it("exports only approved references into an authorized directory", async () => {
-    const exportDataset = handlers.get(IPC_CHANNELS.CHARACTERS_EXPORT_DATASET)!;
-    const destination = path.join(paths.charactersDir, characterId, "dataset_export");
-
-    const result = await exportDataset({}, characterId, destination);
-
-    expect(result).toEqual({
-      success: true,
-      exportPath: path.resolve(destination),
-      count: 1,
-    });
-    const dataset = repo.listDatasets(characterId)[0]!;
-    expect(dataset.items.map((item) => item.referenceId)).toHaveLength(1);
-    expect(dataset.items[0]?.selected).toBe(true);
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(destination, "dataset_manifest.json"), "utf8")
-    );
-    expect(manifest).toHaveLength(1);
   });
 
   it("disposes the registered training manager on shutdown", async () => {

@@ -93,3 +93,23 @@ Target scoring against the goals above:
 - **Idle CPU / scan / export parity:** Tauri idle CPU measured 0.30% of 16 CPUs while the Electron counter recorded no measurable delta in the idle window; the earlier packaged-Electron baseline measured 0.69% median under a different profile/harness. Treat CPU as unresolved, not as a Tauri win or regression. Library listing/search in Tauri is measurably slower than Electron (see table) despite returning uncapped results.
 - **Inference regression:** no comparative generation benchmark was run. Tauri generation was live-qualified on the RTX 4070 Ti SUPER (txt2img/img2img/inpaint/outpaint/upscale/hires-fix; see Migration Progress), but Electron-vs-Tauri inference overhead was not isolated, so no parity claim is made for inference time. Video/training were out of scope.
 - **Zero orphans:** met in all 10 measured runs — root exited on window close and no sampled descendant (including Electron-owned ComfyUI Python) remained after a 5 s exit grace.
+
+## Milestone 00 — Foundation Reset benchmark (2026-12-24)
+
+Five matched runs per runtime on the shared real profile (`721` `generated_images`, `0` retired pixel/character rows), measured with `scripts/benchmark-runtimes.mjs` (updated to recognize `Motion` in the simplified 7-area sidebar). Raw JSON is in `benchmarks/2026-12-24/tauri.json` and `benchmarks/2026-12-24/electron.json`. Tauri executable: `src-tauri/target/release/kirea-studio-tauri-preview.exe` (`28,122,624` bytes / `26.82 MiB`). Electron launch cleared `ELECTRON_RUN_AS_NODE=1` from the shell environment.
+
+| Metric (median of 5, warm cache) | Tauri | Electron | Notes |
+|---|---:|---:|---|
+| Renderer-ready startup | 424 ms (390–448) | 538 ms (515–3058) | 21.2% faster median; Electron run 1 had a 3058 ms cold outlier |
+| Process-tree working set (all descendants) | 442.3 MiB (440.4–449.4) | 1500.5 MiB (1493.8–1508.4) | Electron spawns ComfyUI Python unconditionally (4 `electron` + 2 `python` + 1 `conhost`); Tauri uses 1 app + 6 `msedgewebview2` |
+| Process-tree private bytes (all descendants) | 278.4 MiB (274.8–282.9) | 2892.2 MiB (2889.2–2937.4) | Same ComfyUI spawn-policy caveat as 2026-12-15 |
+| Idle CPU (% of 16 logical CPUs) | 0.45% (0.39–0.45%) | 0.24% (0.20–1.97%) | Ten-second idle window after 15 s settle |
+| `listLibraryMedia` (`{mediaType: "image"}`) | 145 ms (721 items) | 51 ms (500 items, capped) | Tauri returns all rows; prime Milestone 01 optimization target |
+| Library search API (`lifecycle test card`) | 88 ms (1 item) | 34 ms (1 item) | Tauri slower |
+| Library favorites API | 90 ms (3 items) | 34 ms (2 items, capped) | Electron caps source rows before filtering |
+| Library UI settle | 556 ms (721 cards) | 354 ms (500 cards) | Uncapped vs capped card count |
+| Library UI filter-to-result | 394 ms | 308 ms | Tauri slower |
+| Owned orphans after window close | 0 / 5 runs | 0 / 5 runs | Pass |
+
+**Milestone 01 takeaway:** Tauri's on-demand runtime policy keeps total idle footprint dramatically lower than Electron's eager ComfyUI spawn, and startup improved slightly vs 2026-12-15 (`424 ms` vs `430 ms`), while Library query latency (`88–145 ms` on 721 rows) and WebView2 idle working set (`442 MiB`) remain the primary engineering targets for Milestone 01: KIREA Resource Engine.
+

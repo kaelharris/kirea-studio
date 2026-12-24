@@ -3,11 +3,10 @@ export type NavSection =
   | "explore"
   | "create"
   | "video"
-  | "characters"
   | "stories"
-  | "pixel"
   | "library"
   | "models"
+  | "training"
   | "workflows"
   | "queue"
   | "settings";

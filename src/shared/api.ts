@@ -15,44 +15,15 @@ import type {
   HuggingFaceStartRequest,
 } from "./huggingface";
 import type {
-  PixelAssetDetail,
-  PixelAssetFilters,
-  PixelAnimationInput,
-  PixelAssetRecord,
-  PixelAssetVersion,
-  PixelCharacter,
-  PixelCharacterInput,
-  PixelExportFormat,
-  PixelExportOptions,
-  PixelExportResult,
-  PixelFrameInput,
-  PixelGenerateInput,
-  PixelImportInput,
-  PixelProject,
-  PixelProjectInput,
-  PixelSavedPalette,
-  PixelSavedPaletteInput,
-} from "./pixel-types";
-import type {
   AppDiagnostics,
   AppSettings,
   CharacterAdapter,
-  CharacterIdentityCore,
-  CharacterKnowledge,
-  CharacterOutfit,
-  CharacterProfile,
-  CharacterProfileInput,
-  CharacterReferenceApproval,
-  CharacterReferenceCategory,
-  CharacterReferenceRole,
+  CharacterReference,
   CharacterTrainingConfig,
   CharacterTrainingJob,
   CharacterTrainingTelemetry,
-  VisionModelStatus,
-  VisualTag,
   CollectionRecord,
   CuratedModelCatalogItem,
-  DatasetValidationReport,
   DownloadTask,
   GeneratedImageRecord,
   GeneratedVideoRecord,
@@ -130,6 +101,16 @@ export interface LibraryFilters {
   sortBy?: "newest" | "oldest" | "name";
 }
 
+export interface TrainingDatasetSummary {
+  id: string;
+  name: string;
+  triggerWords: string[];
+  architecture: ModelArchitecture;
+  checkpointName: string | null;
+  referenceCount: number;
+  references: CharacterReference[];
+}
+
 export interface KireaDesktopApi {
   // App & diagnostics
   getDiagnostics(): Promise<AppDiagnostics>;
@@ -179,80 +160,11 @@ export interface KireaDesktopApi {
   saveLoraRecipe(input: LoraRecipeInput): Promise<LoraRecipe>;
   deleteLoraRecipe(id: string): Promise<void>;
 
-  // Characters
-  listCharacters(): Promise<CharacterProfile[]>;
-  saveCharacter(input: CharacterProfileInput): Promise<CharacterProfile>;
-  deleteCharacter(id: string): Promise<boolean>;
-  pickCharacterReference(
-    characterId: string,
-    role?: CharacterReferenceRole
-  ): Promise<CharacterProfile | null>;
-  addCharacterReferenceFromImage(
-    characterId: string,
-    imageId: string,
-    role?: CharacterReferenceRole,
-    caption?: string
-  ): Promise<CharacterProfile | null>;
-  updateCharacterReference(
-    characterId: string,
-    referenceId: string,
-    patch: {
-      role?: CharacterReferenceRole;
-      caption?: string;
-      weight?: number;
-      category?: CharacterReferenceCategory;
-      approvalStatus?: CharacterReferenceApproval;
-      associatedOutfitId?: string | null;
-      includedInTraining?: boolean;
-      suggestedTags?: VisualTag[];
-      imageHash?: string | null;
-    }
-  ): Promise<CharacterProfile | null>;
-  removeCharacterReference(
-    characterId: string,
-    referenceId: string
-  ): Promise<CharacterProfile | null>;
-  getCharacterPreview(characterId: string): Promise<string | null>;
-  saveCharacterDna(
-    characterId: string,
-    dna: Partial<CharacterIdentityCore>,
-    knowledge?: Partial<CharacterKnowledge>
-  ): Promise<CharacterProfile>;
-  listCharacterOutfits(characterId: string): Promise<CharacterOutfit[]>;
-  saveCharacterOutfit(
-    outfit: Omit<CharacterOutfit, "createdAt" | "updatedAt">
-  ): Promise<CharacterOutfit>;
-  deleteCharacterOutfit(
-    characterId: string,
-    outfitId: string
-  ): Promise<boolean>;
-  listCharacterAdapters(characterId: string): Promise<CharacterAdapter[]>;
-  saveCharacterAdapter(
-    adapter: Omit<CharacterAdapter, "createdAt" | "updatedAt">
-  ): Promise<CharacterAdapter>;
-  deleteCharacterAdapter(
-    characterId: string,
-    adapterId: string
-  ): Promise<boolean>;
-  cropCharacterReference(
-    characterId: string,
-    referenceId: string,
-    crop: {
-      left: number;
-      top: number;
-      width: number;
-      height: number;
-      category?: CharacterReferenceCategory;
-      caption?: string;
-    }
-  ): Promise<CharacterProfile | null>;
-  validateCharacterDataset(
-    characterId: string
-  ): Promise<DatasetValidationReport>;
-  exportCharacterDataset(
-    characterId: string,
-    exportDir?: string
-  ): Promise<{ success: boolean; exportPath: string; count: number }>;
+  // LoRA Training (preserved from retired Character Studio)
+  listTrainingDatasets(): Promise<TrainingDatasetSummary[]>;
+  listTrainingJobs(characterId?: string): Promise<CharacterTrainingJob[]>;
+  listTrainingAdapters(characterId?: string): Promise<CharacterAdapter[]>;
+  deleteTrainingAdapter(characterId: string, adapterId: string): Promise<boolean>;
   preflightCharacterTraining(
     characterId: string,
     config?: Partial<CharacterTrainingConfig>
@@ -262,19 +174,6 @@ export interface KireaDesktopApi {
     config: CharacterTrainingConfig
   ): Promise<CharacterTrainingJob>;
   cancelCharacterTraining(jobId: string): Promise<boolean>;
-  listCharacterTrainingJobs(
-    characterId: string
-  ): Promise<CharacterTrainingJob[]>;
-  interrogateCharacterReferenceTags(
-    characterId: string,
-    referenceIds?: string[]
-  ): Promise<CharacterProfile>;
-  updateCharacterReferenceTags(
-    characterId: string,
-    referenceId: string,
-    tags: VisualTag[]
-  ): Promise<CharacterProfile>;
-  getVisionModelStatus(): Promise<VisionModelStatus>;
 
   // Stories
   listStories(): Promise<Story[]>;
@@ -405,45 +304,6 @@ export interface KireaDesktopApi {
   }): Promise<PromptRecord>;
   deletePrompt(id: string): Promise<void>;
 
-  // Pixel Studio
-  listPixelProjects(): Promise<PixelProject[]>;
-  savePixelProject(input: PixelProjectInput): Promise<PixelProject>;
-  deletePixelProject(id: string): Promise<boolean>;
-  listPixelCharacters(projectId?: string): Promise<PixelCharacter[]>;
-  savePixelCharacter(input: PixelCharacterInput): Promise<PixelCharacter>;
-  deletePixelCharacter(id: string): Promise<boolean>;
-  listPixelAssets(filters?: PixelAssetFilters): Promise<PixelAssetRecord[]>;
-  getPixelAsset(id: string): Promise<PixelAssetDetail>;
-  generatePixelAsset(input: PixelGenerateInput): Promise<PixelAssetDetail>;
-  importPixelAsset(input: PixelImportInput): Promise<PixelAssetDetail>;
-  savePixelAssetFrames(
-    assetId: string,
-    frames: PixelFrameInput[],
-    dimensions?: { width: number; height: number },
-    palette?: string[]
-  ): Promise<PixelAssetDetail>;
-  savePixelAssetAnimations(
-    assetId: string,
-    animations: PixelAnimationInput[]
-  ): Promise<PixelAssetDetail>;
-  savePixelAssetPalette(assetId: string, palette: string[]): Promise<PixelAssetDetail>;
-  listPixelAssetVersions(assetId: string): Promise<PixelAssetVersion[]>;
-  getPixelAssetVersion(assetId: string, version: number): Promise<PixelAssetDetail>;
-  restorePixelAssetVersion(assetId: string, version: number): Promise<PixelAssetDetail>;
-  listPixelPalettes(): Promise<PixelSavedPalette[]>;
-  savePixelPalette(input: PixelSavedPaletteInput): Promise<PixelSavedPalette>;
-  deletePixelPalette(id: string): Promise<boolean>;
-  renamePixelAsset(id: string, name: string): Promise<PixelAssetRecord>;
-  duplicatePixelAsset(id: string, name?: string): Promise<PixelAssetDetail>;
-  deletePixelAsset(id: string): Promise<boolean>;
-  exportPixelAsset(
-    id: string,
-    format: PixelExportFormat,
-    options?: PixelExportOptions
-  ): Promise<PixelExportResult>;
-  openPixelExportFolder(assetId: string): Promise<string>;
-  pickPixelReferenceImage(): Promise<string | null>;
-
   // Event listeners (returning unsubscribe function)
   onRuntimeChanged(cb: (state: RuntimeState) => void): () => void;
   onJobUpdated(cb: (job: GenerationJob) => void): () => void;
@@ -460,9 +320,6 @@ export interface KireaDesktopApi {
   ): () => void;
   onTrainingTelemetry(
     cb: (telemetry: CharacterTrainingTelemetry) => void
-  ): () => void;
-  onVisionTaggingProgress(
-    cb: (payload: { current: number; total: number; referenceId: string; status: "analyzing" | "completed" | "error" }) => void
   ): () => void;
 }
 

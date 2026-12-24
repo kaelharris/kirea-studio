@@ -115,7 +115,7 @@ async function waitReady(t0) {
   while (Date.now() < deadline) {
     try {
       if (!conn) conn = await connect(target.webSocketDebuggerUrl);
-      const ok = await conn.evaluate(`(() => { const root = document.querySelector('#root'); return document.title === 'Kirea Studio' && !!root && root.innerText.includes('Video Studio'); })()`);
+      const ok = await conn.evaluate(`(() => { const root = document.querySelector('#root'); return document.title === 'Kirea Studio' && !!root && (root.innerText.includes('Motion') || root.innerText.includes('Video Studio')); })()`);
       if (ok) return { conn, readyMs: performance.now() - t0 };
     } catch { conn = null; }
     await sleep(15);
