@@ -1,10 +1,8 @@
 # Feature Parity Matrix
 
-**Baseline:** Kirea Studio 1.1.1 (updated 2026-12-24 — Milestone 00: Foundation Reset)
-**Current fallback:** Electron 45 / Node.js (`src/main/`, retained buildable until cutover)
-**Primary runtime:** Tauri 2 / Rust (`src-tauri/`) with the existing React, TypeScript, and Tailwind renderer
-**Milestone 00 note:** Pixel Studio, Pixelbolt, sprite production, and Character Studio were **retired** product-wide (user data and legacy SQLite tables preserved). Canvas PNG/PDF export is now natively implemented (`canvas_export.rs`), `KireaDesktopApi` has **141 methods (100% bridged)** across **130 triple-registered Tauri commands**, and `kirea-media` uses bounded HTTP `Range` streaming + `MediaAccessCache`. See [Electron Retirement Plan](ELECTRON_RETIREMENT_PLAN.md) and [Migration Progress](MIGRATION_PROGRESS.md) for full details.
-**Status convention:** `Baseline inventoried` means current behavior was found in source/docs; it does not mean Rust parity exists.
+**Baseline:** Kirea Studio 1.1.1 (updated 2026-12-24 — Milestone 00.5: Permanent Electron Retirement)
+**Sole supported runtime:** Tauri 2 / Rust (`src-tauri/`, `kirea-studio.exe`, `com.kireastudio.desktop`) with the React, TypeScript, and Tailwind renderer
+**Milestone 00.5 note:** Electron (`src/main/`, preload, IPC, packaging, obsolete tests/scripts, and 289 npm packages) has been permanently retired. `release/Kirea-Studio-Setup-1.1.1-win-x64.exe` (`9.18 MiB`, **93.4% smaller** than Electron `140.0 MiB`) bundles both `training/sd_scripts_adapter.py` and `bin/7za.exe`. See [Electron Retirement Plan](ELECTRON_RETIREMENT_PLAN.md) and [Migration Progress](MIGRATION_PROGRESS.md).
 
 | Capability | Baseline contract/evidence | Rust status | Qualification required |
 |---|---|---|---|

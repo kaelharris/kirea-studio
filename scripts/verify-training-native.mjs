@@ -7,7 +7,7 @@ import path from "node:path";
 import process from "node:process";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio-tauri-preview.exe");
+const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio.exe");
 const PORT = 9463;
 const LIVE = process.argv.includes("--live-run");
 const COMPLETE_ONLY = process.argv.includes("--complete-only");

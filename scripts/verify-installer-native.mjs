@@ -164,6 +164,10 @@ async function main() {
     ps(`Get-ChildItem -Path '${INSTALL_DIR.replace(/'/g, "''")}' -Recurse -Filter sd_scripts_adapter.py -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName`)
       .endsWith(path.join("training", "sd_scripts_adapter.py")),
     INSTALL_DIR);
+  expect("7za.exe ships as a bundled resource",
+    ps(`Get-ChildItem -Path '${INSTALL_DIR.replace(/'/g, "''")}' -Recurse -Filter 7za.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName`)
+      .endsWith(path.join("bin", "7za.exe")),
+    INSTALL_DIR);
 
   console.log("launching the installed exe over CDP");
   const { spawn } = await import("node:child_process");

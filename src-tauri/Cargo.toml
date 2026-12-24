@@ -1,12 +1,12 @@
 [package]
-name = "kirea-studio-tauri-preview"
+name = "kirea-studio"
 version = "1.1.1"
-description = "Kirea Studio Tauri migration preview"
+description = "Kirea Studio — Native Windows AI creative studio powered by local ComfyUI"
 authors = ["kaellabsstudio"]
 edition = "2021"
 
 [lib]
-name = "kirea_studio_tauri_preview"
+name = "kirea_studio"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

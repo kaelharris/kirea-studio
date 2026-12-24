@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Kirea Studio Preview",
-  "mainBinaryName": "kirea-studio-tauri-preview",
+  "productName": "Kirea Studio",
+  "mainBinaryName": "kirea-studio",
   "version": "1.1.1",
-  "identifier": "com.kaellabsstudio.kirea.rust-preview",
+  "identifier": "com.kireastudio.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build:renderer",
+    "beforeDevCommand": "node ./node_modules/vite/bin/vite.js",
+    "beforeBuildCommand": "node ./node_modules/vite/bin/vite.js build",
     "devUrl": "http://localhost:5173",
     "frontendDist": "../dist"
   },
@@ -38,7 +38,8 @@
     "license": "MIT",
     "icon": ["icons/icon.ico"],
     "resources": {
-      "../external/training/sd_scripts_adapter.py": "training/sd_scripts_adapter.py"
+      "../external/training/sd_scripts_adapter.py": "training/sd_scripts_adapter.py",
+      "../external/bin/7za.exe": "bin/7za.exe"
     },
     "windows": {
       "webviewInstallMode": {

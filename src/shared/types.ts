@@ -1236,9 +1236,9 @@ export interface ValidationIssue {
 
 export interface AppDiagnostics {
   appVersion: string;
-  electronVersion: string;
-  chromeVersion: string;
-  nodeVersion: string;
+  shellVersion: string;
+  webviewVersion: string;
+  backendVersion: string;
   userDataPath: string;
   logsPath: string;
   dbPath: string;

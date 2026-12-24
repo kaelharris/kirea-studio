@@ -13,7 +13,7 @@ import path from "node:path";
 import process from "node:process";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio-tauri-preview.exe");
+const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio.exe");
 const PORT = 9468;
 const USER_DATA = path.join(process.env.APPDATA ?? "", "ai-image-studio-desktop");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

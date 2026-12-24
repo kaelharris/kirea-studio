@@ -314,9 +314,9 @@ fn get_diagnostics(
     };
     Ok(json!({
         "appVersion": env!("CARGO_PKG_VERSION"),
-        "electronVersion": "Tauri 2 (native)",
-        "chromeVersion": "WebView2",
-        "nodeVersion": "Rust",
+        "shellVersion": "Tauri 2 (native)",
+        "webviewVersion": "WebView2",
+        "backendVersion": "Rust",
         "userDataPath": user_data_dir.to_string_lossy().into_owned(),
         "logsPath": logs_dir.to_string_lossy().into_owned(),
         "dbPath": db_path.to_string_lossy().into_owned(),

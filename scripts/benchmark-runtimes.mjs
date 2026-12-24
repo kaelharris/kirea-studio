@@ -1,17 +1,19 @@
-// Reproducible Kirea Studio Electron vs Tauri benchmark harness.
-// Usage: node bench-runtimes.mjs <electron|tauri> <runs> <out.json>
+// Reproducible Kirea Studio (Tauri 2 / Rust) runtime benchmark harness.
+// Usage: node scripts/benchmark-runtimes.mjs tauri <runs> <out.json>
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const [runtime, runsArg, outFile] = process.argv.slice(2);
-if (!runtime || !["electron", "tauri"].includes(runtime)) throw new Error("runtime must be electron or tauri");
+if (runtime !== "tauri") {
+  throw new Error("Electron was permanently retired in Milestone 00.5; runtime must be 'tauri'.");
+}
 const runs = Number(runsArg || 5);
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appData = path.join(process.env.APPDATA, "ai-image-studio-desktop");
-const tauriExe = path.join(repo, "src-tauri", "target", "release", "kirea-studio-tauri-preview.exe");
-const electronExe = path.join(repo, "node_modules", "electron", "dist", "electron.exe");
+const tauriExe = path.join(repo, "src-tauri", "target", "release", "kirea-studio.exe");
+const electronExe = "";
 const port = runtime === "tauri" ? 9229 : 9230;
 const match = runtime === "tauri" ? "tauri.localhost" : "dist/index.html";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

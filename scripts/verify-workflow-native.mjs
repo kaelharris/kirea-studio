@@ -26,7 +26,7 @@ function ledgerRecords() {
 }
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio-tauri-preview.exe");
+const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio.exe");
 const PORT = 9467;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

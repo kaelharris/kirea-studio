@@ -311,8 +311,8 @@ fn file_len(path: &Path) -> u64 {
     std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
 }
 
-// Mirrors the Electron sevenZipBin.path7za lookup: dev checkouts find the binary in
-// node_modules; packaged builds are expected to bundle it next to the app resources.
+// Resolves the bundled 7za binary next to the Tauri executable (bin/7za.exe)
+// first, falling back to a dev checkout's node_modules/7zip-bin or PATH.
 pub(crate) fn resolve_7za_path() -> PathBuf {
     if let Ok(custom) = std::env::var("KireaStudio_7ZA_PATH") {
         let path = PathBuf::from(custom);
@@ -321,18 +321,28 @@ pub(crate) fn resolve_7za_path() -> PathBuf {
         }
     }
     let file_name = if cfg!(windows) { "7za.exe" } else { "7za" };
-    let platform_dir = if cfg!(windows) {
-        "win/x64"
-    } else if cfg!(target_os = "macos") {
-        if std::env::consts::ARCH == "aarch64" {
-            "mac/arm64"
-        } else {
-            "mac/x64"
-        }
-    } else {
-        "linux/x64"
-    };
     if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let bundled = exe_dir.join("bin").join(file_name);
+            if bundled.is_file() {
+                return bundled;
+            }
+            let sibling = exe_dir.join(file_name);
+            if sibling.is_file() {
+                return sibling;
+            }
+        }
+        let platform_dir = if cfg!(windows) {
+            "win/x64"
+        } else if cfg!(target_os = "macos") {
+            if std::env::consts::ARCH == "aarch64" {
+                "mac/arm64"
+            } else {
+                "mac/x64"
+            }
+        } else {
+            "linux/x64"
+        };
         let mut dir = exe.parent();
         while let Some(current) = dir {
             let candidate = current

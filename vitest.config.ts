@@ -5,7 +5,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@shared": path.resolve(__dirname, "src/shared"),
-      "@main": path.resolve(__dirname, "src/main"),
+      "@renderer": path.resolve(__dirname, "src/renderer"),
     },
   },
   test: {
@@ -14,4 +14,3 @@ export default defineConfig({
     testTimeout: 30000,
   },
 });
-

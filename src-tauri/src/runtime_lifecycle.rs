@@ -126,7 +126,7 @@ pub(crate) fn map_latest_release(data: &Value) -> Result<OfficialComfyReleaseInf
 pub(crate) async fn fetch_latest_official_release() -> Result<OfficialComfyReleaseInfo, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .user_agent("KireaStudio/1.0.1")
+        .user_agent(concat!("KireaStudio/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|error| error.to_string())?;
     let response = client

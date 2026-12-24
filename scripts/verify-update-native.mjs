@@ -23,7 +23,7 @@ import process from "node:process";
 import { buildLatestYml } from "./make-update-feed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio-tauri-preview.exe");
+const EXE = path.join(ROOT, "src-tauri", "target", "release", "kirea-studio.exe");
 const NSIS_DIR = path.join(ROOT, "src-tauri", "target", "release", "bundle", "nsis");
 const UPDATES_DIR = path.join(process.env.APPDATA ?? "", "ai-image-studio-desktop", "updates");
 const PORT = 9469;

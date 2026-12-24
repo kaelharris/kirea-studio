@@ -1,50 +1,43 @@
-# Electron Retirement Plan
+# Electron Retirement Plan — Completed
 
-**Status:** Ready for cutover preparation (Milestone 00 — Foundation Reset, 2026-12-24)  
-**Target runtime:** Tauri 2 + Rust (`src-tauri/`) with the existing React 19 / TypeScript / Tailwind 4 renderer  
-**Retained fallback until cutover:** Electron 45 (`src/main/`, `electron-builder.yml`, `release/win-unpacked`, `release/Kirea-Studio-Setup-1.1.1-win-x64.exe`)
+**Status:** **EXECUTED** — Milestone 00.5 (2026-12-24)  
+**Sole desktop backend:** Tauri 2 + Rust (`src-tauri/`, crate/binary `kirea-studio`, identifier `com.kireastudio.desktop`, productName `Kirea Studio`)  
+**Rollback checkpoint:** Annotated git tag `pre-electron-retirement` → commit `e56b096` (Milestone 00)
 
-## Current readiness
+## Backups preserved outside repository
 
-Milestone 00 closed the remaining product-surface gaps between the Tauri binary and the Electron fallback:
+Location: `C:\Users\Harris\Kirea-Backups\pre-electron-retirement-2026-12-24\`
 
-- **100% of `KireaDesktopApi` methods are bridged** in `src/renderer/app/nativeDesktop.ts` across 130 triple-registered Tauri commands (`src-tauri/src/lib.rs`, `src-tauri/build.rs`, `src-tauri/capabilities/default.json`).
-- **Canvas PNG/PDF export is implemented natively** in `src-tauri/src/canvas_export.rs` (WebView2 offscreen render + `CapturePreview` / `PrintToPdf`), removing the last deferred workspace command.
-- **Retired areas are removed from both runtimes:** Pixel Studio, Pixelbolt, sprite production, and Character Studio UI/commands/tests/dependencies were removed without dropping legacy SQLite tables or deleting user data.
-- **LoRA training, Model Hub (curated/Civitai/Hugging Face), Motion (Video), Canvas/Stories, Create, Library, Workflow Import, Managed Runtime, and Updater** all run natively in Rust/Tauri.
-- **Security & reliability hardening:** production CSP strips `localhost:5173`/`ws://localhost:5173` (moved to `devCsp` and Vite dev-only plugin); `kirea-media` uses bounded HTTP `Range` streaming (4 MiB chunk cap, 64 MiB full-read cap) with a TTL-cached root allowlist and persistent read-only SQLite connection; `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` fix the `sd_scripts_adapter.py` cp1252 crash; `update_service.rs` hoists compiled regexes into `OnceLock`.
-- **Electron remains independently buildable** (`tsc -p tsconfig.main.json --noEmit` green) and rollback artifacts (`release/win-unpacked`, `release/Kirea-Studio-Setup-1.1.1-win-x64.exe`, `release/latest.yml`) are preserved locally.
+- `kirea-studio.db` — SQLite online backup (`PRAGMA quick_check: ok`, `13,475,840` bytes, `sha256: b55f57faf375a6ba5d862b95c695dc737b7d2368d0a5f87252f4580234d1f0c6`, 36 tables, `721` images, `1,289` jobs, `217` models, `4` settings rows)
+- `secrets/` — opaque copy of legacy DPAPI-encrypted provider credential envelopes
+- `runtime-manifest.json` — pre-retirement managed ComfyUI runtime manifest
+- `Kirea-Studio-Setup-1.1.1-win-x64.exe` (`146,851,467` bytes) and `latest.yml` — Electron v1.1.1 rollback installer
 
-## Cutover gates (must pass before deleting `src/main/`)
+## Pre-removal verification completed
 
-1. **Production release identity flip:**
-   - Update `src-tauri/tauri.conf.json` from preview identity (`productName: "Kirea Studio Preview"`, `mainBinaryName: "kirea-studio-tauri-preview"`, `identifier: "com.kaellabsstudio.kirea.rust-preview"`) to production identity (`Kirea Studio`, `kirea-studio`, `com.kireastudio.desktop` or documented successor).
-   - Verify on a disposable Windows profile containing an installed Electron v1.1.1 app that fresh install + upgrade cleanly replaces Desktop/Start Menu `.lnk` targets, preserves `%APPDATA%\ai-image-studio-desktop` untouched, and does not leave confusing dual entries without documentation.
-2. **Code signing & CI release pipeline:**
-   - Configure Windows code signing for the Tauri NSIS installer and executable (or document unsigned release checksum policy).
-   - Add a CI workflow step running `tauri build --bundles nsis`, renaming the output `{productName}_{version}_{arch}-setup.exe` (because pinned Tauri 2.13 has no `bundle.artifactName`), running `scripts/make-update-feed.mjs` to generate `latest.yml`, and uploading both artifacts to a draft GitHub Release.
-3. **Updater end-to-end proof on real feed:**
-   - Publish a signed/checksummed release with `latest.yml` to a staging/prerelease tag and execute one real upgrade (`v1.1.x` → `v1.2.0`) through the in-app updater (beyond the existing loopback seam and `/UPDATE /S` replay).
-4. **Live qualification gaps closed:**
-   - Verify `deleteModel` on a sacrificial model copy.
-   - Verify bundled `7za.exe` resource resolution inside a packaged Tauri install (currently resolves `node_modules/7zip-bin` from exe ancestors in dev layout).
-   - Verify multi-GB Hugging Face download completion with SHA-256 verification across restart.
-   - Run an extended soak session (zero memory leak / orphaned WebView2 or Python processes).
-5. **User-data backup & rollback rehearsal:**
-   - Snapshot `%APPDATA%\ai-image-studio-desktop\kirea-studio.db` via SQLite backup API and confirm rollback to Electron 1.1.1 still opens the database cleanly (`PRAGMA quick_check`).
+- Built `1.1.1` and `1.1.2` preview NSIS installers (**9.19 MiB** each, down **93.4%** from the `140.0 MiB` Electron installer) with bundled `training/sd_scripts_adapter.py` and `bin/7za.exe`.
+- **`scripts/verify-installer-native.mjs`: 23/23 checks passed** (silent install, layout/registry/shortcuts, bundled `sd_scripts_adapter.py` + `bin/7za.exe`, live CDP boot, `/UPDATE /S` upgrade `1.1.1` → `1.1.2`, shortcut target + preference preservation, silent uninstall, legacy `%APPDATA%\ai-image-studio-desktop` survival, zero residue).
+- **`scripts/verify-update-native.mjs`: 31/31 checks passed** (real GitHub Releases feed check, `KIREA_DISABLE_UPDATES=1` gate, startup timer seam, loopback `latest.yml` download + SHA-512 verify, tampered-payload discard + integrity error, zero residue).
 
-## Removal steps (executed only after cutover gates pass)
+## What was permanently removed
 
-1. Remove Electron-only entry points and services:
-   - Delete `src/main/` (including `src/main/index.ts`, `preload.ts`, `db/`, `comfy/`, `ipc/`, `characters/`, `training/`, `stories/`, `library/`, `models/`, `downloads/`, `civitai/`, `huggingface/`, `workflows/`, `images/`, `video/`, `update/`).
-   - Delete `tsconfig.main.json`, `electron-builder.yml`, `src/splash.html` (if replaced by Tauri splash/window boot).
-2. Remove Electron-only npm dependencies:
-   - `electron`, `electron-builder`, `electron-updater`, `@electron/rebuild`, `better-sqlite3`, `@types/better-sqlite3`, `sharp`, `ws`, `@types/ws`.
-   - Keep `@tauri-apps/api`, `@tauri-apps/plugin-dialog`, `@tauri-apps/cli`, `react`, `react-dom`, `tailwindcss`, `vite`, `vitest`, `typescript`, `zod`, `lucide-react`, `sonner`.
-3. Update `package.json` scripts so `start`, `build`, `pack:win`, and `dist:win` invoke Tauri directly; delete `rebuild:electron` and `build:electron`.
-4. Migrate or retire Node-only unit/integration tests under `tests/` that import `src/main/**`, keeping pure `src/shared/**`, renderer, bridge-contract, and `cargo test` coverage as the single gate.
-5. Delete Electron rollback binaries from `release/` once the first Tauri production release has soaked cleanly.
+- `src/main/` (entire Electron main process, preload, IPC handlers, Node DB/Comfy/services)
+- `src/splash.html`, `src/shared/ipc-channels.ts`, `tsconfig.main.json`, `electron-builder.yml`, `dist-electron/`, `build/`
+- Electron rollback build artifacts removed from workspace `release/` (preserved in external backup above)
+- 44 obsolete `src/main`-dependent test files + `tests/helpers/workflow-zip.ts` (22 pure frontend/shared/bridge/Python tests retained alongside Rust `cargo test --lib`)
+- 18 obsolete Electron-only / Node-differential / `sharp`-dependent scripts under `scripts/`
+- Electron npm packages pruned (**289 packages removed** from `node_modules`): `electron`, `electron-builder`, `electron-updater`, `@electron/rebuild`, `better-sqlite3`, `@types/better-sqlite3`, `sharp`, `ws`, `@types/ws`, `7zip-bin`
 
-## Immediate rollback rule
+## What replaced Electron
 
-Until step 1 of **Removal steps** completes, follow [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md): close Tauri cleanly and relaunch the packaged Electron 1.1.1 build (`release/win-unpacked/Kirea Studio.exe` or `release/Kirea-Studio-Setup-1.1.1-win-x64.exe`). Never delete or alter `%APPDATA%\ai-image-studio-desktop` or user model/output directories during rollback.
+- Production Tauri identity flipped from `Kirea Studio Preview` to `Kirea Studio` (`kirea-studio.exe`, `com.kireastudio.desktop`) while continuing to read `%APPDATA%\ai-image-studio-desktop` without data migration or loss.
+- `external/bin/7za.exe` bundled as `bin/7za.exe` resource; `src-tauri/src/download_manager.rs::resolve_7za_path()` checks `exe_dir/bin/7za.exe` first.
+- Diagnostics API fields renamed from `electronVersion`/`chromeVersion`/`nodeVersion` to `shellVersion`/`webviewVersion`/`backendVersion`.
+- `package.json` scripts and `.github/workflows/release.yml` converted to pure Tauri 2 + Rust CI/NSIS/`latest.yml` release pipeline.
+- `scripts/verify-release-version.mjs` validates `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/src/civitai.rs`, `site/index.html`, `README.md`, `RELEASE_NOTES.md`, and `CHANGELOG.md`.
+
+## Remaining post-cutover items
+
+- Windows code signing secrets for CI NSIS builds (unsigned releases still verify via SHA-512 in `latest.yml`).
+- First real published GitHub Release carrying `latest.yml` (exercised end-to-end via loopback feed + `/UPDATE /S` replay so far).
+- Note: the user's pre-existing Electron install under `%LOCALAPPDATA%\Programs\Kirea Studio` was intentionally left untouched during automated verification; installing the new native `Kirea Studio` setup replaces shortcuts cleanly while retaining `%APPDATA%\ai-image-studio-desktop`.

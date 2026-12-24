@@ -54,6 +54,19 @@ export function verifyReleaseVersion(root = ROOT) {
   expectValue("package-lock.json", "root version", lock?.version, version);
   expectValue("package-lock.json", 'packages[""].version', lock?.packages?.[""]?.version, version);
 
+  const tauriConf = parseJson(read("src-tauri/tauri.conf.json"), "src-tauri/tauri.conf.json", errors);
+  expectValue("src-tauri/tauri.conf.json", "version", tauriConf?.version, version);
+
+  const cargoToml = read("src-tauri/Cargo.toml");
+  const cargoVersion = cargoToml.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1] ?? null;
+  expectValue("src-tauri/Cargo.toml", "package version", cargoVersion, version);
+
+  const civitaiRs = read("src-tauri/src/civitai.rs");
+  const userAgent =
+    civitaiRs.match(/CIVITAI_USER_AGENT:\s*&str\s*=\s*"KireaStudio\/([^"]+) \(Windows Desktop\)";/)?.[1] ??
+    null;
+  expectValue("src-tauri/src/civitai.rs", "CIVITAI_USER_AGENT version", userAgent, version);
+
   const site = read("site/index.html");
   const expectedDownloadUrl = `https://github.com/${RELEASE_REPOSITORY}/releases/download/v${version}/Kirea-Studio-Setup-${version}-win-x64.exe`;
   const downloadUrls = Array.from(
@@ -91,17 +104,7 @@ export function verifyReleaseVersion(root = ROOT) {
     expectValue("site/index.html", "JSON-LD downloadUrl", app.downloadUrl, expectedDownloadUrl);
   }
 
-  const splash = read("src/splash.html");
-  const splashEdition = splash.match(/<p\s+class=["']edition["'][^>]*>([\s\S]*?)<\/p>/i)?.[1] ?? "";
-  const splashVersion = splashEdition.match(/\bv(\d+\.\d+\.\d+)\b/)?.[1] ?? null;
-  expectValue("src/splash.html", "edition label version", splashVersion, version);
-
   const readme = read("README.md");
-  const readmeHeading = readme.match(/^## Status — v(\d+\.\d+\.\d+)\s*$/m)?.[1] ?? null;
-  expectValue("README.md", "current status heading version", readmeHeading, version);
-  if (!readme.includes(`Version **${version}**`)) {
-    errors.push(`README.md: current "Version **${version}**" status not found`);
-  }
   const readmeDownloadVersions = Array.from(
     readme.matchAll(/Download Kirea Studio (\d+\.\d+\.\d+)/g),
     (match) => match[1]
@@ -120,12 +123,6 @@ export function verifyReleaseVersion(root = ROOT) {
   const changelog = read("CHANGELOG.md");
   const changelogHeading = changelog.match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1] ?? null;
   expectValue("CHANGELOG.md", "latest changelog heading version", changelogHeading, version);
-
-  const civitaiClient = read("src/main/civitai/civitai-client.ts");
-  const userAgent = civitaiClient.match(
-    /const\s+USER_AGENT\s*=\s*["']KireaStudio\/([^"']+) \(Windows Desktop\)["'];/
-  )?.[1] ?? null;
-  expectValue("src/main/civitai/civitai-client.ts", "CivitAI User-Agent version", userAgent, version);
 
   return errors;
 }

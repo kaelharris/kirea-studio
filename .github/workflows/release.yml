@@ -21,6 +21,16 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - name: Install dependencies
         run: npm ci
 
@@ -40,21 +50,41 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Unit and integration tests
+      - name: Frontend and bridge tests
         run: npm test
 
-      - name: Build renderer and main process
-        run: npm run build
+      - name: Rust formatting, Clippy, and unit tests
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml --lib
 
-      - name: Upload installer, blockmap and latest.yml as a draft release
+      - name: Build Tauri NSIS installer
+        run: npx tauri build --bundles nsis
+
+      - name: Prepare updater artifacts
+        shell: pwsh
+        run: |
+          $version = node -p "require('./package.json').version"
+          $nsisDir = "src-tauri/target/release/bundle/nsis"
+          $raw = Get-ChildItem $nsisDir -Filter "*_${version}_*-setup.exe" | Select-Object -First 1
+          if (-not $raw) { throw "No NSIS setup executable found in $nsisDir for v$version" }
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $finalName = "Kirea-Studio-Setup-${version}-win-x64.exe"
+          $finalPath = Join-Path "release" $finalName
+          Copy-Item $raw.FullName $finalPath -Force
+          node scripts/make-update-feed.mjs --file $finalPath --version $version --out release/latest.yml
+          Get-ChildItem release | Select-Object Name, Length
+
+      - name: Upload installer and latest.yml as a draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Signing is used automatically when CSC_LINK / CSC_KEY_PASSWORD
-          # secrets are configured; otherwise the build ships unsigned.
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder --win nsis --publish always
-
-      - name: Verify updater artifacts exist
-        shell: bash
+        shell: pwsh
         run: |
-          ls -l release/latest.yml release/*.blockmap release/*-Setup-*.exe
+          $version = node -p "require('./package.json').version"
+          gh release create "$env:GITHUB_REF_NAME" `
+            "release/Kirea-Studio-Setup-${version}-win-x64.exe" `
+            "release/latest.yml" `
+            --draft `
+            --title "Kirea Studio ${{ github.ref_name }}" `
+            --generate-notes

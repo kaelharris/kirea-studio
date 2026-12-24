@@ -1,13 +1,13 @@
 # Architecture
 
-Kirea Studio is a local-first Windows desktop AI creative studio built on **Tauri 2 + Rust** (`src-tauri/`) with a **React 19 + TypeScript + Tailwind 4** renderer (`src/renderer/`). An Electron 45 fallback (`src/main/`) remains buildable on disk until formal cutover; see [Electron Retirement Plan](migration/ELECTRON_RETIREMENT_PLAN.md).
+Kirea Studio is a standalone local-first Windows desktop AI creative studio built solely on **Tauri 2 + Rust** (`src-tauri/`, identifier `com.kireastudio.desktop`, binary `kirea-studio.exe`) with a **React 19 + TypeScript + Tailwind 4** renderer (`src/renderer/`). Electron was permanently retired in Milestone 00.5; see [Electron Retirement Plan](migration/ELECTRON_RETIREMENT_PLAN.md).
 
 ## Design constraints
 
 - **Local only.** Inference runs in a local ComfyUI process on loopback (`127.0.0.1` / `localhost` / `::1`). No hosted backend, no account, no telemetry.
 - **Non-destructive.** Existing ComfyUI installs, model directories, datasets, and legacy SQLite tables are preserved and never overwritten or dropped.
 - **Resource intelligence.** On-demand ComfyUI startup (instead of unconditional spawn), bounded HTTP `Range` media streaming, cached root allowlists, and reusable read-only SQLite handles keep idle footprint small and prevent unbounded memory spikes.
-- **One typed boundary.** The renderer has no direct filesystem, database, or network access; every call goes through `window.kirea` (`src/renderer/app/nativeDesktop.ts` under Tauri, `src/main/preload.ts` under Electron).
+- **One typed boundary.** The renderer has no direct filesystem, database, or network access; every call goes through `window.kirea` (`src/renderer/app/nativeDesktop.ts`), backed by 130 ACL-gated Tauri commands.
 
 ## Process model
 
@@ -57,7 +57,7 @@ Retired in Milestone 00: **Pixel Studio**, **Pixelbolt**, sprite production, and
 
 ## Persistence
 
-Both Tauri and the retained Electron fallback share `%APPDATA%\ai-image-studio-desktop\kirea-studio.db` in WAL mode with append-only migrations 1–17 (defined in `src/main/db/migrations.ts`):
+Both prior Electron builds and current Tauri 2 builds share `%APPDATA%\ai-image-studio-desktop\kirea-studio.db` in WAL mode with append-only schema versions 1–17 (preserved untouched; legacy tables retained read-only):
 
 | Version | Name | Scope |
 |---:|---|---|

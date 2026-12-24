@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-d9c9a8?style=flat-square&labelColor=17171a" /></a>
   <img alt="Tauri 2 + Rust" src="https://img.shields.io/badge/Tauri%202-Rust-d9c9a8?style=flat-square&labelColor=17171a" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-4f7bfc?style=flat-square&labelColor=17171a" />
-  <img alt="585 JS tests + 156 Rust tests" src="https://img.shields.io/badge/tests-585%20JS%20%2B%20156%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
+  <img alt="248 JS + 156 Rust tests" src="https://img.shields.io/badge/tests-248%20JS%20%2B%20156%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
   <img alt="Local first, no telemetry" src="https://img.shields.io/badge/local--first-no%20telemetry-8b877e?style=flat-square&labelColor=17171a" />
 </p>
 
@@ -65,7 +65,7 @@ flowchart LR
   ACL -->|"loopback only"| Engine["ComfyUI<br/>127.0.0.1:8188"]
 ```
 
-An Electron 45 fallback (`src/main/`) remains buildable on disk until formal cutover. See [Architecture](docs/ARCHITECTURE.md) and [Electron Retirement Plan](docs/migration/ELECTRON_RETIREMENT_PLAN.md).
+Kirea Studio is a standalone Tauri 2 + Rust desktop application (`com.kireastudio.desktop`). Electron was permanently retired in Milestone 00.5. See [Architecture](docs/ARCHITECTURE.md) and [Electron Retirement Plan](docs/migration/ELECTRON_RETIREMENT_PLAN.md).
 
 ## Quick start
 
@@ -75,7 +75,7 @@ Prerequisites: Windows 10/11 x64, Node.js 22+ (Node 24/26 tested), Rust stable M
 cd ai-image-studio-desktop
 npm install
 node .\node_modules\vite\bin\vite.js build
-node .\node_modules\@tauri-apps\cli\tauri.js build --no-bundle
+node .\node_modules\@tauri-apps\cli\tauri.js build --bundles nsis
 ```
 
 If your repo path contains `&`, invoke `node .\node_modules\...` directly instead of `npm run` (Windows `cmd.exe` shim limitation). Full setup, scripts, and test gates live in [Development](docs/DEVELOPMENT.md).

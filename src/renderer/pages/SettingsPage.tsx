@@ -1491,8 +1491,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-fg-muted">
                   <div>
                     <span className="text-fg-subtle">Version:</span> Kirea Studio v
-                    {diagnostics.appVersion} (Electron {diagnostics.electronVersion}, Node{" "}
-                    {diagnostics.nodeVersion})
+                    {diagnostics.appVersion} ({diagnostics.shellVersion},{" "}
+                    {diagnostics.webviewVersion}, {diagnostics.backendVersion})
                   </div>
                   <div className="truncate" title={diagnostics.dbPath}>
                     <span className="text-fg-subtle">SQLite DB:</span> {diagnostics.dbPath}
@@ -1511,8 +1511,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               Licensing, Attribution &amp; Architecture Boundary
             </div>
             <p className="text-xs text-fg-muted leading-relaxed">
-              Kirea Studio is original MIT-licensed desktop software (`better-sqlite3`, `sharp`,
-              `ws`, `lucide-react`, `zod`, Electron, React). ComfyUI (GPL-3.0)
+              Kirea Studio is original MIT-licensed desktop software (Tauri 2, Rust,
+              `rusqlite`, `image`, `reqwest`, `lucide-react`, `zod`, React). ComfyUI (GPL-3.0)
               runs strictly as an isolated external local subprocess over localhost HTTP/WebSocket
               APIs; no GPL source code is compiled or bundled into Kirea Studio. Workflow JSON
               adaptation insights were derived from MIT-licensed `Comfy-Org/workflow_templates`
