@@ -23,6 +23,7 @@ import type {
   CharacterTrainingJob,
   CharacterTrainingTelemetry,
   CollectionRecord,
+  ComfyLaunchPlan,
   CuratedModelCatalogItem,
   DownloadTask,
   GeneratedImageRecord,
@@ -38,6 +39,9 @@ import type {
   ModelRecord,
   OutputFormat,
   PromptRecord,
+  ReclaimResult,
+  ResourceProfile,
+  ResourceSnapshot,
   RuntimeMode,
   RuntimeState,
   Story,
@@ -135,8 +139,11 @@ export interface KireaDesktopApi {
   installUpdate(force?: boolean): Promise<UpdateInstallResult>;
   onUpdateStateChanged(cb: (state: UpdateState) => void): () => void;
 
-  // Hardware & runtime
+  // Hardware, Resource Engine & runtime
   getHardwareStats(): Promise<GpuStats>;
+  getResourceSnapshot(): Promise<ResourceSnapshot>;
+  reclaimResources(stopOwned?: boolean): Promise<ReclaimResult>;
+  getResourceProfilePlan(profile?: ResourceProfile): Promise<ComfyLaunchPlan>;
   getRuntimeState(): Promise<RuntimeState>;
   discoverRuntime(): Promise<RuntimeState>;
   testRuntimeConnection(): Promise<RuntimeState>;
@@ -306,6 +313,7 @@ export interface KireaDesktopApi {
 
   // Event listeners (returning unsubscribe function)
   onRuntimeChanged(cb: (state: RuntimeState) => void): () => void;
+  onResourceUpdated(cb: (payload: { reason: string; at: string }) => void): () => void;
   onJobUpdated(cb: (job: GenerationJob) => void): () => void;
   onDownloadUpdated(cb: (task: DownloadTask) => void): () => void;
   onCivitaiDownloadProgress(cb: (task: CivitaiDownloadTask) => void): () => void;

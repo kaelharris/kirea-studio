@@ -333,6 +333,32 @@ impl ComfyApiClient {
             .ok_or_else(|| "ComfyUI response did not contain a valid prompt ID.".into())
     }
 
+    pub(crate) async fn free_memory(
+        &self,
+        unload_models: bool,
+        free_memory: bool,
+    ) -> Result<(), String> {
+        let url = self.endpoint("/free")?;
+        let response = self
+            .client
+            .post(url)
+            .timeout(Duration::from_secs(10))
+            .json(&serde_json::json!({
+                "unload_models": unload_models,
+                "free_memory": free_memory
+            }))
+            .send()
+            .await
+            .map_err(|error| format!("Could not request ComfyUI memory release: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "ComfyUI /free failed with HTTP {}.",
+                response.status()
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn upload_image_bytes(
         &self,
         bytes: Vec<u8>,

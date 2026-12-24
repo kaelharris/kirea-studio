@@ -1,18 +1,89 @@
 use crate::image_export::export_image_to_destination;
 use crate::model_vault::open_vault_db;
 use crate::path_safety::canonicalize_approved_path;
+use crate::resolve_legacy_user_data_dir;
 use crate::settings_context;
-use crate::video_store::{delete_video_inner, get_video_by_id_from_db, list_videos_from_db};
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::settings_store::SettingsStore;
+use crate::video_store::{delete_video_inner, get_video_by_id_from_db};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::Manager;
 
 static NEXT_REC_ID: AtomicU64 = AtomicU64::new(0);
+const FILE_EXISTS_CACHE_TTL: Duration = Duration::from_secs(15);
+const FILE_EXISTS_CACHE_MAX: usize = 20_000;
+
+static LIBRARY_RO_DB: OnceLock<Mutex<Option<(PathBuf, Connection)>>> = OnceLock::new();
+static FILE_EXISTS_CACHE: OnceLock<Mutex<HashMap<String, (bool, Instant)>>> = OnceLock::new();
+
+fn with_library_ro_db<T>(f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    let profile = resolve_legacy_user_data_dir()?;
+    let parent = profile
+        .parent()
+        .ok_or_else(|| "The Kirea profile has no parent directory.".to_string())?;
+    let db_path = SettingsStore::legacy_database_path(parent);
+    let slot = LIBRARY_RO_DB.get_or_init(|| Mutex::new(None));
+    let mut guard = slot
+        .lock()
+        .map_err(|_| "Library DB cache lock poisoned.".to_string())?;
+    let needs_open = match guard.as_ref() {
+        Some((cached_path, _)) => cached_path != &db_path,
+        None => true,
+    };
+    if needs_open {
+        let conn = Connection::open_with_flags(
+            &db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|error| format!("Could not open Kirea library database: {error}"))?;
+        let _ = conn.busy_timeout(Duration::from_secs(5));
+        let _ = conn.execute_batch("PRAGMA cache_size = -8000; PRAGMA temp_store = MEMORY;");
+        *guard = Some((db_path, conn));
+    }
+    let (_, conn) = guard.as_ref().expect("library DB connection opened");
+    f(conn)
+}
+
+fn check_file_exists_cached(path: &str) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    let cache = FILE_EXISTS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some((exists, checked_at)) = guard.get(path) {
+            if checked_at.elapsed() < FILE_EXISTS_CACHE_TTL {
+                return *exists;
+            }
+        }
+    }
+    let exists = Path::new(path).is_file();
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= FILE_EXISTS_CACHE_MAX {
+            let now = Instant::now();
+            guard.retain(|_, (_, at)| now.duration_since(*at) < FILE_EXISTS_CACHE_TTL);
+            if guard.len() >= FILE_EXISTS_CACHE_MAX {
+                guard.clear();
+            }
+        }
+        guard.insert(path.to_string(), (exists, Instant::now()));
+    }
+    exists
+}
+
+pub(crate) fn invalidate_file_exists_cache(path: &str) {
+    if let Some(cache) = FILE_EXISTS_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.remove(path);
+        }
+    }
+}
 
 fn chrono_now() -> String {
     time::OffsetDateTime::now_utc()
@@ -52,58 +123,96 @@ pub(crate) struct LibraryMediaQuery {
     pub(crate) sort_by: Option<String>,
     pub(crate) model: Option<String>,
     pub(crate) aspect_ratio: Option<String>,
+    pub(crate) limit: Option<usize>,
+    pub(crate) offset: Option<usize>,
 }
 
 fn attach_operation_lineage(connection: &Connection, records: &mut [Value]) -> Result<(), String> {
     if records.is_empty() {
         return Ok(());
     }
-    let mut parent_stmt = connection
-        .prepare("SELECT id, parent_image_id FROM generated_images")
-        .map_err(|error| format!("Could not query image lineage parents: {error}"))?;
+    // Walk only the returned IDs and their ancestor chain instead of full-table scanning.
     let mut parents: HashMap<String, Option<String>> = HashMap::new();
-    let parent_rows = parent_stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-        })
-        .map_err(|error| format!("Could not map image parents: {error}"))?;
-    for row in parent_rows.flatten() {
-        parents.insert(row.0, row.1);
+    let mut frontier: Vec<String> = records
+        .iter()
+        .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let mut visited: HashSet<String> = HashSet::new();
+
+    while !frontier.is_empty() && visited.len() < 10_000 {
+        let batch: Vec<String> = frontier
+            .drain(..)
+            .filter(|id| visited.insert(id.clone()))
+            .collect();
+        if batch.is_empty() {
+            break;
+        }
+        for chunk in batch.chunks(400) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let sql = format!(
+                "SELECT id, parent_image_id FROM generated_images WHERE id IN ({placeholders})"
+            );
+            let mut stmt = connection
+                .prepare(&sql)
+                .map_err(|error| format!("Could not query image lineage parents: {error}"))?;
+            let refs: Vec<&dyn rusqlite::ToSql> =
+                chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+            let rows = stmt
+                .query_map(refs.as_slice(), |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+                })
+                .map_err(|error| format!("Could not map image parents: {error}"))?;
+            for row in rows.flatten() {
+                if let Some(ref pid) = row.1 {
+                    if !visited.contains(pid) {
+                        frontier.push(pid.clone());
+                    }
+                }
+                parents.insert(row.0, row.1);
+            }
+        }
     }
 
-    let mut op_stmt = connection
-        .prepare(
+    let mut operations: HashMap<String, Vec<Value>> = HashMap::new();
+    let all_ids: Vec<String> = visited.into_iter().collect();
+    for chunk in all_ids.chunks(400) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let sql = format!(
             "SELECT id, image_id, sequence, operation, workflow_id, workflow_version,
                     checkpoint, prompt, seed, parameters_json, parent_image_id, created_at
-             FROM image_operations ORDER BY sequence ASC",
-        )
-        .map_err(|error| format!("Could not query image operations: {error}"))?;
-    let mut operations: HashMap<String, Vec<Value>> = HashMap::new();
-    let op_rows = op_stmt
-        .query_map([], |row| {
-            let image_id: String = row.get(1)?;
-            let params_raw: String = row.get(9)?;
-            Ok((
-                image_id.clone(),
-                json!({
-                    "id": row.get::<_, String>(0)?,
-                    "imageId": image_id,
-                    "sequence": row.get::<_, i64>(2)?,
-                    "operation": row.get::<_, String>(3)?,
-                    "workflowId": row.get::<_, String>(4)?,
-                    "workflowVersion": row.get::<_, Option<String>>(5)?,
-                    "checkpoint": row.get::<_, String>(6)?,
-                    "prompt": row.get::<_, String>(7)?,
-                    "seed": row.get::<_, i64>(8)?,
-                    "parameters": parse_json_or(&params_raw, json!({})),
-                    "parentImageId": row.get::<_, Option<String>>(10)?,
-                    "createdAt": row.get::<_, String>(11)?
-                }),
-            ))
-        })
-        .map_err(|error| format!("Could not map image operations: {error}"))?;
-    for row in op_rows.flatten() {
-        operations.entry(row.0).or_default().push(row.1);
+             FROM image_operations WHERE image_id IN ({placeholders}) ORDER BY sequence ASC"
+        );
+        let mut op_stmt = connection
+            .prepare(&sql)
+            .map_err(|error| format!("Could not query image operations: {error}"))?;
+        let refs: Vec<&dyn rusqlite::ToSql> =
+            chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+        let op_rows = op_stmt
+            .query_map(refs.as_slice(), |row| {
+                let image_id: String = row.get(1)?;
+                let params_raw: String = row.get(9)?;
+                Ok((
+                    image_id.clone(),
+                    json!({
+                        "id": row.get::<_, String>(0)?,
+                        "imageId": image_id,
+                        "sequence": row.get::<_, i64>(2)?,
+                        "operation": row.get::<_, String>(3)?,
+                        "workflowId": row.get::<_, String>(4)?,
+                        "workflowVersion": row.get::<_, Option<String>>(5)?,
+                        "checkpoint": row.get::<_, String>(6)?,
+                        "prompt": row.get::<_, String>(7)?,
+                        "seed": row.get::<_, i64>(8)?,
+                        "parameters": parse_json_or(&params_raw, json!({})),
+                        "parentImageId": row.get::<_, Option<String>>(10)?,
+                        "createdAt": row.get::<_, String>(11)?
+                    }),
+                ))
+            })
+            .map_err(|error| format!("Could not map image operations: {error}"))?;
+        for row in op_rows.flatten() {
+            operations.entry(row.0).or_default().push(row.1);
+        }
     }
 
     for record in records.iter_mut() {
@@ -302,230 +411,372 @@ pub(crate) fn list_library_media(query: Option<Value>) -> Result<Value, String> 
             .map_err(|error| format!("Invalid library media query: {error}"))?,
         _ => LibraryMediaQuery::default(),
     };
-    let connection = open_vault_db()?;
-    let images = query_images(&connection, &LibraryFilters::default(), 5000)?;
 
-    let mut all_items = Vec::<Value>::new();
-    let mut models_set = HashSet::<String>::new();
+    with_library_ro_db(|connection| {
+        // Build SQL predicates once so counts, pagination, and rows stay consistent and fast.
+        let mut img_clauses = Vec::<String>::new();
+        let mut img_binds = Vec::<String>::new();
+        let mut vid_clauses = Vec::<String>::new();
+        let mut vid_binds = Vec::<String>::new();
+        let mut video_impossible = false;
 
-    for img in images {
-        let file_path = img["filePath"].as_str().unwrap_or_default().to_string();
-        let available = !file_path.is_empty() && Path::new(&file_path).is_file();
-        let prompt = img["prompt"].as_str().unwrap_or_default();
-        let file_name = img["fileName"].as_str().unwrap_or_default();
-        let checkpoint = img["checkpoint"].as_str().unwrap_or_default().trim();
-        if !checkpoint.is_empty() {
-            models_set.insert(checkpoint.to_string());
+        if q.favorite_only == Some(true) {
+            img_clauses.push("g.favorite = 1".into());
+            vid_clauses.push("v.favorite = 1".into());
         }
-        let title = {
-            let s = summarize_prompt(prompt);
-            if s.is_empty() {
-                file_name.to_string()
-            } else {
-                s
-            }
-        };
-        let id = img["id"].as_str().unwrap_or_default().to_string();
-        all_items.push(json!({
-            "id": format!("image:{id}"),
-            "mediaType": "image",
-            "sourceId": id,
-            "title": title,
-            "description": prompt,
-            "thumbnailPath": if available { Value::String(file_path.clone()) } else { Value::Null },
-            "mediaPath": if available { Value::String(file_path) } else { Value::Null },
-            "width": img["width"],
-            "height": img["height"],
-            "model": if checkpoint.is_empty() { Value::Null } else { Value::String(checkpoint.to_string()) },
-            "workflowId": img["workflowId"],
-            "tags": img["tags"],
-            "favorite": img["favorite"],
-            "favoriteSupported": true,
-            "collectionId": img["collectionId"],
-            "createdAt": img["createdAt"],
-            "updatedAt": img["createdAt"],
-            "available": available,
-            "workspace": "create",
-            "image": img
-        }));
-    }
-
-    for video in list_videos_from_db(&connection)? {
-        let file_path = video["filePath"].as_str().unwrap_or_default().to_string();
-        let available = !file_path.is_empty() && Path::new(&file_path).is_file();
-        let prompt = video["prompt"].as_str().unwrap_or_default();
-        let file_name = video["fileName"].as_str().unwrap_or_default();
-        let checkpoint = video["checkpoint"].as_str().unwrap_or_default().trim();
-        if !checkpoint.is_empty() {
-            models_set.insert(checkpoint.to_string());
+        if let Some(cid) = q
+            .collection_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let idx = img_binds.len() + 1;
+            img_clauses.push(format!("g.collection_id = ?{idx}"));
+            img_binds.push(cid.to_string());
+            video_impossible = true;
         }
-        let title = {
-            let s = summarize_prompt(prompt);
-            if s.is_empty() {
-                file_name.to_string()
-            } else {
-                s
+        if let Some(m) = q
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "all")
+        {
+            let pat = format!("%{}%", m.to_ascii_lowercase());
+            let idx_i = img_binds.len() + 1;
+            img_clauses.push(format!("LOWER(g.checkpoint) LIKE ?{idx_i}"));
+            img_binds.push(pat.clone());
+            let idx_v = vid_binds.len() + 1;
+            vid_clauses.push(format!("LOWER(v.checkpoint) LIKE ?{idx_v}"));
+            vid_binds.push(pat);
+        }
+        match q.aspect_ratio.as_deref().unwrap_or("all") {
+            "landscape" => {
+                img_clauses.push("g.width > g.height AND g.width > 0 AND g.height > 0".into());
+                vid_clauses.push("v.width > v.height AND v.width > 0 AND v.height > 0".into());
             }
+            "portrait" => {
+                img_clauses.push("g.height > g.width AND g.width > 0 AND g.height > 0".into());
+                vid_clauses.push("v.height > v.width AND v.width > 0 AND v.height > 0".into());
+            }
+            "square" => {
+                img_clauses.push("g.width = g.height AND g.width > 0".into());
+                vid_clauses.push("v.width = v.height AND v.width > 0".into());
+            }
+            _ => {}
+        }
+        if let Some(s) = q.search.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let pat = format!("%{}%", s.to_ascii_lowercase());
+            let idx_i = img_binds.len() + 1;
+            img_clauses.push(format!(
+                "(LOWER(g.prompt) LIKE ?{idx_i} OR LOWER(g.checkpoint) LIKE ?{idx_i} OR LOWER(g.tags_json) LIKE ?{idx_i} OR LOWER(g.file_name) LIKE ?{idx_i})"
+            ));
+            img_binds.push(pat.clone());
+            let idx_v = vid_binds.len() + 1;
+            vid_clauses.push(format!(
+                "(LOWER(v.prompt) LIKE ?{idx_v} OR LOWER(v.checkpoint) LIKE ?{idx_v} OR LOWER(v.tags_json) LIKE ?{idx_v} OR LOWER(v.file_name) LIKE ?{idx_v})"
+            ));
+            vid_binds.push(pat);
+        }
+
+        let img_where = if img_clauses.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", img_clauses.join(" AND "))
         };
-        let id = video["id"].as_str().unwrap_or_default().to_string();
-        let duration_seconds = video["durationSeconds"].clone();
-        let fps = video["fps"].clone();
-        let frame_count = video["frameCount"].clone();
-        all_items.push(json!({
-            "id": format!("video:{id}"),
-            "mediaType": "video",
-            "sourceId": id,
-            "title": title,
-            "description": prompt,
-            "thumbnailPath": if available { Value::String(file_path.clone()) } else { Value::Null },
-            "mediaPath": if available { Value::String(file_path) } else { Value::Null },
-            "width": video["width"],
-            "height": video["height"],
-            "model": if checkpoint.is_empty() { Value::Null } else { Value::String(checkpoint.to_string()) },
-            "workflowId": video["workflowId"],
-            "tags": video["tags"],
-            "favorite": video["favorite"],
-            "favoriteSupported": true,
-            "collectionId": Value::Null,
-            "createdAt": video["createdAt"],
-            "updatedAt": video["createdAt"],
-            "available": available,
-            "workspace": "video",
-            "video": video,
-            "durationSeconds": duration_seconds,
-            "fps": fps,
-            "frameCount": frame_count
-        }));
-    }
+        let vid_where = if vid_clauses.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", vid_clauses.join(" AND "))
+        };
 
-    let search_lower = q
-        .search
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase);
-    let model_lower = q
-        .model
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && *s != "all")
-        .map(str::to_ascii_lowercase);
-    let collection_filter = q
-        .collection_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let fav_only = q.favorite_only == Some(true);
-    let aspect = q.aspect_ratio.as_deref().unwrap_or("all");
+        let img_refs: Vec<&dyn rusqlite::ToSql> = img_binds
+            .iter()
+            .map(|s| s as &dyn rusqlite::ToSql)
+            .collect();
+        let image_count: usize = connection
+            .query_row(
+                &format!("SELECT COUNT(*) FROM generated_images g {img_where}"),
+                img_refs.as_slice(),
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|e| format!("Could not count library images: {e}"))?
+            .max(0) as usize;
 
-    let mut filtered: Vec<Value> = all_items
-        .into_iter()
-        .filter(|item| {
-            if fav_only && item["favorite"].as_bool() != Some(true) {
-                return false;
-            }
-            if let Some(cid) = collection_filter {
-                if item["collectionId"].as_str() != Some(cid) {
-                    return false;
+        let vid_refs: Vec<&dyn rusqlite::ToSql> = vid_binds
+            .iter()
+            .map(|s| s as &dyn rusqlite::ToSql)
+            .collect();
+        let video_count: usize = if video_impossible {
+            0
+        } else {
+            connection
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM generated_videos v {vid_where}"),
+                    vid_refs.as_slice(),
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap_or(0)
+                .max(0) as usize
+        };
+
+        let mut models_set = HashSet::<String>::new();
+        if let Ok(mut stmt) = connection.prepare(
+            "SELECT DISTINCT TRIM(checkpoint) FROM generated_images WHERE TRIM(checkpoint) != ''
+             UNION
+             SELECT DISTINCT TRIM(checkpoint) FROM generated_videos WHERE TRIM(checkpoint) != ''",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
+                for name in rows.flatten() {
+                    if !name.is_empty() {
+                        models_set.insert(name);
+                    }
                 }
             }
-            if let Some(ref m) = model_lower {
-                let item_model = item["model"]
-                    .as_str()
-                    .map(str::to_ascii_lowercase)
-                    .unwrap_or_default();
-                if !item_model.contains(m) {
-                    return false;
+        }
+        let mut models: Vec<String> = models_set.into_iter().collect();
+        models.sort();
+
+        let requested_type = q.media_type.as_deref().unwrap_or("all");
+        let sort_key = q.sort_by.as_deref().unwrap_or("newest");
+        let offset = q.offset.unwrap_or(0);
+        let limit = q.limit.map(|l| l.clamp(1, 5000));
+        let fetch_cap = limit.map(|l| l.saturating_add(offset)).unwrap_or(5000);
+
+        let img_order = match sort_key {
+            "oldest" => "ORDER BY g.created_at ASC",
+            "name" => "ORDER BY LOWER(g.prompt) ASC, LOWER(g.file_name) ASC",
+            _ => "ORDER BY g.created_at DESC",
+        };
+        let vid_order = match sort_key {
+            "oldest" => "ORDER BY v.created_at ASC",
+            "name" => "ORDER BY LOWER(v.prompt) ASC, LOWER(v.file_name) ASC",
+            _ => "ORDER BY v.created_at DESC",
+        };
+
+        let mut all_items = Vec::<Value>::new();
+
+        if requested_type == "all" || requested_type == "image" {
+            let sql_offset = if requested_type == "image" { offset } else { 0 };
+            let sql_limit = if requested_type == "image" {
+                limit.unwrap_or(5000)
+            } else {
+                fetch_cap
+            };
+            let sql = format!(
+                "SELECT g.id, g.job_id, g.file_path, g.file_name, g.format, g.width, g.height,
+                        g.size_bytes, g.prompt, g.negative_prompt, g.seed, g.checkpoint, g.loras_json,
+                        g.workflow_id, g.sampler, g.scheduler, g.steps, g.cfg, g.denoise, g.mode,
+                        g.favorite, g.tags_json, g.collection_id, g.created_at, g.character_id,
+                        g.lora_recipe_id, g.story_id, g.story_scene_id, g.parent_image_id,
+                        json_extract(j.settings_json, '$.inputImagePath') AS source_image_path
+                 FROM generated_images g
+                 LEFT JOIN generation_jobs j ON g.job_id = j.id
+                 {img_where}
+                 {img_order}
+                 LIMIT {sql_limit} OFFSET {sql_offset}"
+            );
+            let mut stmt = connection
+                .prepare(&sql)
+                .map_err(|error| format!("Could not prepare library image query: {error}"))?;
+            let mut images = stmt
+                .query_map(img_refs.as_slice(), map_image_row)
+                .map_err(|error| format!("Could not query library images: {error}"))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("Could not map library images: {error}"))?;
+            attach_operation_lineage(connection, &mut images)?;
+            for img in images {
+                let file_path = img["filePath"].as_str().unwrap_or_default().to_string();
+                let available = check_file_exists_cached(&file_path);
+                let prompt = img["prompt"].as_str().unwrap_or_default();
+                let file_name = img["fileName"].as_str().unwrap_or_default();
+                let checkpoint = img["checkpoint"].as_str().unwrap_or_default().trim();
+                let title = {
+                    let s = summarize_prompt(prompt);
+                    if s.is_empty() {
+                        file_name.to_string()
+                    } else {
+                        s
+                    }
+                };
+                let id = img["id"].as_str().unwrap_or_default().to_string();
+                all_items.push(json!({
+                    "id": format!("image:{id}"),
+                    "mediaType": "image",
+                    "sourceId": id,
+                    "title": title,
+                    "description": prompt,
+                    "thumbnailPath": if available { Value::String(file_path.clone()) } else { Value::Null },
+                    "mediaPath": if available { Value::String(file_path) } else { Value::Null },
+                    "width": img["width"],
+                    "height": img["height"],
+                    "model": if checkpoint.is_empty() { Value::Null } else { Value::String(checkpoint.to_string()) },
+                    "workflowId": img["workflowId"],
+                    "tags": img["tags"],
+                    "favorite": img["favorite"],
+                    "favoriteSupported": true,
+                    "collectionId": img["collectionId"],
+                    "createdAt": img["createdAt"],
+                    "updatedAt": img["createdAt"],
+                    "available": available,
+                    "workspace": "create",
+                    "image": img
+                }));
+            }
+        }
+
+        if !video_impossible
+            && video_count > 0
+            && (requested_type == "all" || requested_type == "video")
+        {
+            let sql_offset = if requested_type == "video" { offset } else { 0 };
+            let sql_limit = if requested_type == "video" {
+                limit.unwrap_or(5000)
+            } else {
+                fetch_cap
+            };
+            let video_sql = format!(
+                "SELECT v.id, v.job_id, v.file_path, v.file_name, v.container, v.width, v.height,
+                        v.size_bytes, v.duration_seconds, v.fps, v.frame_count, v.prompt,
+                        v.negative_prompt, v.seed, v.checkpoint, v.loras_json, v.workflow_id,
+                        v.sampler, v.scheduler, v.steps, v.cfg, v.denoise, v.mode, v.favorite,
+                        v.tags_json, v.created_at
+                 FROM generated_videos v
+                 {vid_where}
+                 {vid_order}
+                 LIMIT {sql_limit} OFFSET {sql_offset}"
+            );
+            if let Ok(mut stmt) = connection.prepare(&video_sql) {
+                if let Ok(rows) = stmt.query_map(vid_refs.as_slice(), |row| {
+                    let loras_raw: String = row.get(15)?;
+                    let tags_raw: String = row.get(24)?;
+                    Ok(json!({
+                        "id": row.get::<_, String>(0)?,
+                        "jobId": row.get::<_, String>(1)?,
+                        "filePath": row.get::<_, String>(2)?,
+                        "fileName": row.get::<_, String>(3)?,
+                        "container": row.get::<_, String>(4)?,
+                        "width": row.get::<_, i64>(5)?,
+                        "height": row.get::<_, i64>(6)?,
+                        "sizeBytes": row.get::<_, i64>(7)?,
+                        "durationSeconds": row.get::<_, f64>(8)?,
+                        "fps": row.get::<_, f64>(9)?,
+                        "frameCount": row.get::<_, i64>(10)?,
+                        "prompt": row.get::<_, String>(11)?,
+                        "negativePrompt": row.get::<_, String>(12)?,
+                        "seed": row.get::<_, i64>(13)?,
+                        "checkpoint": row.get::<_, String>(14)?,
+                        "loras": parse_json_or(&loras_raw, json!([])),
+                        "workflowId": row.get::<_, String>(16)?,
+                        "sampler": row.get::<_, String>(17)?,
+                        "scheduler": row.get::<_, String>(18)?,
+                        "steps": row.get::<_, i64>(19)?,
+                        "cfg": row.get::<_, f64>(20)?,
+                        "denoise": row.get::<_, f64>(21)?,
+                        "mode": row.get::<_, String>(22)?,
+                        "favorite": row.get::<_, i64>(23)? != 0,
+                        "tags": parse_json_or(&tags_raw, json!([])),
+                        "createdAt": row.get::<_, String>(25)?
+                    }))
+                }) {
+                    for video in rows.flatten() {
+                        let file_path = video["filePath"].as_str().unwrap_or_default().to_string();
+                        let available = check_file_exists_cached(&file_path);
+                        let prompt = video["prompt"].as_str().unwrap_or_default();
+                        let file_name = video["fileName"].as_str().unwrap_or_default();
+                        let checkpoint = video["checkpoint"].as_str().unwrap_or_default().trim();
+                        let title = {
+                            let s = summarize_prompt(prompt);
+                            if s.is_empty() {
+                                file_name.to_string()
+                            } else {
+                                s
+                            }
+                        };
+                        let id = video["id"].as_str().unwrap_or_default().to_string();
+                        let duration_seconds = video["durationSeconds"].clone();
+                        let fps = video["fps"].clone();
+                        let frame_count = video["frameCount"].clone();
+                        all_items.push(json!({
+                            "id": format!("video:{id}"),
+                            "mediaType": "video",
+                            "sourceId": id,
+                            "title": title,
+                            "description": prompt,
+                            "thumbnailPath": if available { Value::String(file_path.clone()) } else { Value::Null },
+                            "mediaPath": if available { Value::String(file_path) } else { Value::Null },
+                            "width": video["width"],
+                            "height": video["height"],
+                            "model": if checkpoint.is_empty() { Value::Null } else { Value::String(checkpoint.to_string()) },
+                            "workflowId": video["workflowId"],
+                            "tags": video["tags"],
+                            "favorite": video["favorite"],
+                            "favoriteSupported": true,
+                            "collectionId": Value::Null,
+                            "createdAt": video["createdAt"],
+                            "updatedAt": video["createdAt"],
+                            "available": available,
+                            "workspace": "video",
+                            "video": video,
+                            "durationSeconds": duration_seconds,
+                            "fps": fps,
+                            "frameCount": frame_count
+                        }));
+                    }
                 }
             }
-            if aspect != "all" {
-                let w = item["width"].as_i64().unwrap_or(0);
-                let h = item["height"].as_i64().unwrap_or(0);
-                if w <= 0 || h <= 0 {
-                    return false;
-                }
-                match aspect {
-                    "landscape" if w <= h => return false,
-                    "portrait" if h <= w => return false,
-                    "square" if w != h => return false,
-                    _ => {}
-                }
+        }
+
+        let items: Vec<Value> = if requested_type == "all" && video_count > 0 {
+            match sort_key {
+                "name" => all_items.sort_by(|a, b| {
+                    a["title"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .cmp(b["title"].as_str().unwrap_or_default())
+                }),
+                "oldest" => all_items.sort_by(|a, b| {
+                    a["createdAt"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .cmp(b["createdAt"].as_str().unwrap_or_default())
+                }),
+                _ => all_items.sort_by(|a, b| {
+                    b["createdAt"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .cmp(a["createdAt"].as_str().unwrap_or_default())
+                }),
             }
-            if let Some(ref s) = search_lower {
-                let title = item["title"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                let desc = item["description"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                let model = item["model"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                let tags_match = item["tags"].as_array().is_some_and(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_str)
-                        .any(|t| t.to_ascii_lowercase().contains(s))
-                });
-                if !title.contains(s) && !desc.contains(s) && !model.contains(s) && !tags_match {
-                    return false;
-                }
+            let slice_iter = all_items.into_iter().skip(offset);
+            match limit {
+                Some(l) => slice_iter.take(l).collect(),
+                None => slice_iter.collect(),
             }
-            true
-        })
-        .collect();
+        } else {
+            all_items
+        };
 
-    match q.sort_by.as_deref() {
-        Some("name") => filtered.sort_by(|a, b| {
-            a["title"]
-                .as_str()
-                .unwrap_or_default()
-                .cmp(b["title"].as_str().unwrap_or_default())
-        }),
-        Some("oldest") => filtered.sort_by(|a, b| {
-            a["createdAt"]
-                .as_str()
-                .unwrap_or_default()
-                .cmp(b["createdAt"].as_str().unwrap_or_default())
-        }),
-        _ => filtered.sort_by(|a, b| {
-            b["createdAt"]
-                .as_str()
-                .unwrap_or_default()
-                .cmp(a["createdAt"].as_str().unwrap_or_default())
-        }),
-    }
+        let total = match requested_type {
+            "image" => image_count,
+            "video" => video_count,
+            _ => image_count + video_count,
+        };
+        let has_more = offset.saturating_add(items.len()) < total;
 
-    let image_count = filtered
-        .iter()
-        .filter(|item| item["mediaType"].as_str() == Some("image"))
-        .count();
-    let video_count = filtered
-        .iter()
-        .filter(|item| item["mediaType"].as_str() == Some("video"))
-        .count();
-    let requested_type = q.media_type.as_deref().unwrap_or("all");
-    let items: Vec<Value> = filtered
-        .into_iter()
-        .filter(|item| {
-            requested_type == "all" || item["mediaType"].as_str() == Some(requested_type)
-        })
-        .collect();
-
-    let mut models: Vec<String> = models_set.into_iter().collect();
-    models.sort();
-
-    Ok(json!({
-        "items": items,
-        "counts": {
-            "all": image_count + video_count,
-            "image": image_count,
-            "video": video_count
-        },
-        "models": models
-    }))
+        Ok(json!({
+            "items": items,
+            "counts": {
+                "all": image_count + video_count,
+                "image": image_count,
+                "video": video_count
+            },
+            "models": models,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "hasMore": has_more
+        }))
+    })
 }
 
 #[tauri::command]
@@ -594,6 +845,7 @@ fn delete_image_inner(
         return Ok(false);
     };
     if let Some(file_path) = img["filePath"].as_str() {
+        invalidate_file_exists_cache(file_path);
         if let Ok(canonical) =
             canonicalize_approved_path(Path::new(file_path), approved_output_roots)
         {

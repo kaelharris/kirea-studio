@@ -12,7 +12,69 @@ export type NavSection =
   | "settings";
 
 export type PerformanceProfile = "balanced" | "quality" | "memory_saver";
+export type ResourceProfile = "eco" | "adaptive" | "performance" | "custom";
 export type RuntimeMode = "external" | "managed";
+
+export interface ResourceConfig {
+  vramMode: "auto" | "low" | "normal" | "high" | "cpu";
+  reserveVramMb: number;
+  idleUnloadSeconds: number;
+  autoStopIdleSeconds: number;
+  maxRamUsagePct: number;
+  maxVramUsagePct: number;
+  autoUnloadOnPressure: boolean;
+  autoUnloadBeforeTraining: boolean;
+  disableSmartMemory: boolean;
+  oomAutoRetry: boolean;
+}
+
+export interface ProcessTreeMemory {
+  rootPid: number;
+  processCount: number;
+  workingSetMb: number;
+  privateMb: number;
+}
+
+export interface ComfyLaunchPlan {
+  profile: ResourceProfile;
+  args: string[];
+  reserveVramGb: number;
+  vramMode: string;
+  rationale: string;
+}
+
+export interface ResourceSnapshot {
+  profile: ResourceProfile;
+  config: ResourceConfig;
+  pressure: "nominal" | "elevated" | "critical";
+  pressureReason: string | null;
+  hardware: GpuStats;
+  kireaProcess: ProcessTreeMemory;
+  comfyProcess: ProcessTreeMemory | null;
+  activeWorkload: { kind: string; label: string; startedAt: string } | null;
+  activeModel: string | null;
+  modelResidency: string;
+  idleSeconds: number;
+  unloadCount: number;
+  reclaimCount: number;
+  oomRecoveryCount: number;
+  lastReclaimAt: string | null;
+  lastReclaimReason: string | null;
+  lastModelSwitchAt: string | null;
+  lastLaunchPlan: ComfyLaunchPlan | null;
+}
+
+export interface ReclaimResult {
+  reclaimed: boolean;
+  stoppedComfy: boolean;
+  reason: string;
+  vramFreedMb: number;
+  ramFreedMb: number;
+  beforeVramFreeMb: number;
+  afterVramFreeMb: number;
+  beforeRamFreeMb: number;
+  afterRamFreeMb: number;
+}
 export type RuntimeStatus =
   | "disconnected"
   | "starting"
@@ -88,6 +150,8 @@ export interface AppSettings {
   cacheDirectory: string;
   tempDirectory: string;
   performanceProfile: PerformanceProfile;
+  resourceProfile?: ResourceProfile;
+  resourceConfig?: Partial<ResourceConfig>;
   maxActiveJobs: number;
   defaultBatchSize: number;
   enableMemoryWarnings: boolean;
@@ -116,8 +180,14 @@ export interface GpuStats {
   vramTotalMB: number;
   vramFreeMB: number;
   vramUsedMB: number;
+  vramUsedPct?: number;
   systemRamTotalMB: number;
   systemRamFreeMB: number;
+  systemRamUsedPct?: number;
+  cpuUsagePct?: number | null;
+  gpuUtilizationPct?: number | null;
+  gpuTempC?: number | null;
+  gpuPowerW?: number | null;
   diskFreeGB: Record<string, number>;
   recommendedMaxBatch: number;
   advisories: string[];

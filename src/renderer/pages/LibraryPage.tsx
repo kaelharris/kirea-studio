@@ -183,6 +183,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
   const imagesKey = useMemo(() => images.map((image) => image.id).join("|"), [images]);
 
+  const [pageLimit, setPageLimit] = useState(60);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setPageLimit(60);
+  }, [mediaType, debouncedSearch, favoriteOnly, collectionFilter, sortBy, modelFilter, aspectRatioFilter]);
+
   const query = useMemo<LibraryMediaQuery>(
     () => ({
       mediaType,
@@ -192,9 +199,26 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       sortBy,
       model: modelFilter === "all" ? undefined : modelFilter,
       aspectRatio: aspectRatioFilter === "all" ? undefined : aspectRatioFilter,
+      limit: pageLimit,
+      offset: 0,
     }),
-    [mediaType, debouncedSearch, favoriteOnly, collectionFilter, sortBy, modelFilter, aspectRatioFilter]
+    [mediaType, debouncedSearch, favoriteOnly, collectionFilter, sortBy, modelFilter, aspectRatioFilter, pageLimit]
   );
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !result.hasMore || loading) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setPageLimit((prev) => prev + 60);
+        }
+      },
+      { rootMargin: "400px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [result.hasMore, loading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1382,6 +1406,19 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               onContextMenu={(e) => handleItemContextMenu(e, item)}
             />
           ))}
+        </div>
+      )}
+
+      {result.hasMore && (
+        <div ref={loadMoreRef} className="flex items-center justify-center py-4">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={loading}
+            onClick={() => setPageLimit((prev) => prev + 60)}
+          >
+            Load more ({Math.max(0, (result.total ?? 0) - result.items.length)} remaining)
+          </Button>
         </div>
       )}
 

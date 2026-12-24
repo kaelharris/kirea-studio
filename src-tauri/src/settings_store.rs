@@ -114,6 +114,10 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub performance_profile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_profile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_config: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_active_jobs: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_batch_size: Option<u32>,
@@ -354,6 +358,20 @@ fn validate_patch(patch: &SettingsPatch) -> Result<(), SettingsStoreError> {
             &["balanced", "quality", "memory_saver"],
         )?;
     }
+    if let Some(value) = &patch.resource_profile {
+        require_one_of(
+            "resourceProfile",
+            value,
+            &["eco", "adaptive", "performance", "custom"],
+        )?;
+    }
+    if let Some(cfg) = &patch.resource_config {
+        if !cfg.is_object() {
+            return Err(SettingsStoreError::InvalidSettings(
+                "resourceConfig must be an object".into(),
+            ));
+        }
+    }
     if let Some(value) = &patch.theme {
         require_one_of("theme", value, &["dark", "light", "system"])?;
     }
@@ -505,6 +523,8 @@ fn validate_settings(settings: &AppSettings) -> Result<(), SettingsStoreError> {
         cache_directory: Some(settings.cache_directory.clone()),
         temp_directory: Some(settings.temp_directory.clone()),
         performance_profile: Some(settings.performance_profile.clone()),
+        resource_profile: None,
+        resource_config: None,
         max_active_jobs: Some(settings.max_active_jobs),
         default_batch_size: Some(settings.default_batch_size),
         enable_memory_warnings: Some(settings.enable_memory_warnings),

@@ -335,18 +335,22 @@ pub(crate) fn discover_existing_comfy_paths() -> Vec<String> {
     candidates.into_iter().map(|entry| entry.0).collect()
 }
 
-struct CliFlagSupport {
-    database_url: bool,
-    user_directory: bool,
-    disable_auto_launch: bool,
-    lowvram: bool,
-    disable_smart_memory: bool,
-    reserve_vram: bool,
-    fast: bool,
-    extra_model_paths_config: bool,
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CliFlagSupport {
+    pub(crate) database_url: bool,
+    pub(crate) user_directory: bool,
+    pub(crate) disable_auto_launch: bool,
+    pub(crate) lowvram: bool,
+    pub(crate) normalvram: bool,
+    pub(crate) highvram: bool,
+    pub(crate) cpu: bool,
+    pub(crate) disable_smart_memory: bool,
+    pub(crate) reserve_vram: bool,
+    pub(crate) fast: bool,
+    pub(crate) extra_model_paths_config: bool,
 }
 
-fn detect_cli_flag_support(comfy_dir: &Path) -> CliFlagSupport {
+pub(crate) fn detect_cli_flag_support(comfy_dir: &Path) -> CliFlagSupport {
     let content =
         fs::read_to_string(comfy_dir.join("comfy").join("cli_args.py")).unwrap_or_default();
     CliFlagSupport {
@@ -354,6 +358,9 @@ fn detect_cli_flag_support(comfy_dir: &Path) -> CliFlagSupport {
         user_directory: content.contains("--user-directory"),
         disable_auto_launch: content.contains("--disable-auto-launch"),
         lowvram: content.contains("--lowvram"),
+        normalvram: content.contains("--normalvram"),
+        highvram: content.contains("--highvram"),
+        cpu: content.contains("--cpu"),
         disable_smart_memory: content.contains("--disable-smart-memory"),
         reserve_vram: content.contains("--reserve-vram"),
         fast: content.contains("--fast"),
@@ -372,7 +379,9 @@ fn runtime_client(settings: &crate::settings_store::AppSettings) -> Result<Comfy
     ComfyApiClient::new(&settings.comfy_host, settings.comfy_port)
 }
 
-fn active_layout(settings: &crate::settings_store::AppSettings) -> Option<ResolvedComfyLayout> {
+pub(crate) fn active_layout(
+    settings: &crate::settings_store::AppSettings,
+) -> Option<ResolvedComfyLayout> {
     let target = if settings.runtime_mode == "managed" {
         &settings.managed_comfy_path
     } else {
@@ -381,7 +390,7 @@ fn active_layout(settings: &crate::settings_store::AppSettings) -> Option<Resolv
     resolve_comfy_install_layout(target)
 }
 
-fn process_snapshot(process: &RuntimeProcess) -> Result<(Option<u32>, bool), String> {
+pub(crate) fn process_snapshot(process: &RuntimeProcess) -> Result<(Option<u32>, bool), String> {
     let mut child = process
         .child
         .lock()
@@ -636,18 +645,22 @@ async fn start_runtime_inner(
         args.push("--database-url".into());
         args.push(format!("sqlite:///{}", comfy_db_path.to_string_lossy()));
     }
-    if flags.disable_smart_memory {
-        args.push("--disable-smart-memory".into());
-    }
-    if flags.reserve_vram {
-        args.push("--reserve-vram".into());
-        args.push("4.0".into());
+    let hw = crate::hardware_stats::detect_hardware_stats(&[]).await;
+    let (res_profile, res_config) =
+        crate::resource_engine::ResourceConfig::from_settings(&settings, hw.vram_total_mb);
+    let launch_plan = crate::resource_engine::plan_comfy_launch_args(
+        res_profile,
+        &res_config,
+        hw.vram_total_mb,
+        &flags,
+    );
+    process.append_log(&format!("[resource] {}", launch_plan.rationale));
+    args.extend(launch_plan.args.iter().cloned());
+    if let Some(engine) = app.try_state::<crate::resource_engine::ResourceEngine>() {
+        engine.record_launch_plan(launch_plan).await;
     }
     if flags.fast {
         args.push("--fast".into());
-    }
-    if settings.performance_profile == "memory_saver" && flags.lowvram {
-        args.push("--lowvram".into());
     }
     if settings.runtime_mode == "managed" && flags.extra_model_paths_config {
         let managed_yaml = layout.comfy_dir.join("extra_model_paths.yaml");

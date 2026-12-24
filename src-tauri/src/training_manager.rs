@@ -413,6 +413,7 @@ struct ActiveSlot {
     smoothed_loss: f64,
     step_durations: Vec<f64>,
     last_saved_checkpoint: Option<String>,
+    lease: Option<crate::resource_engine::WorkloadLease>,
 }
 
 pub(crate) struct TrainingManager {
@@ -512,6 +513,7 @@ impl TrainingManager {
             slot.smoothed_loss = 0.0;
             slot.step_durations.clear();
             slot.last_saved_checkpoint = None;
+            slot.lease = None;
         });
     }
 
@@ -1730,6 +1732,27 @@ async fn start_flow(
     let preflight = preflight_impl(&app, &character_id, Some(&normalized_config)).await?;
     if manager.is_disposed() || manager.active_job_id().as_deref() != Some(job_id.as_str()) {
         return Err(cancelled_error());
+    }
+    // Reclaim any resident ComfyUI models before starting LoRA training so both
+    // processes do not compete for RTX VRAM.
+    if let (Some(engine), Some(process)) = (
+        app.try_state::<crate::resource_engine::ResourceEngine>(),
+        app.try_state::<crate::native_runtime::RuntimeProcess>(),
+    ) {
+        let lease = engine.try_acquire_lease(
+            crate::resource_engine::WorkloadKind::LoraTraining,
+            job_id.clone(),
+        )?;
+        manager.with_slot(|slot| {
+            if slot.job_id.as_deref() == Some(job_id.as_str()) {
+                slot.lease = Some(lease);
+            }
+        });
+        if let Ok(settings) = crate::native_runtime::settings_for_app(&app) {
+            let _ = engine
+                .prepare_for_workload(&app, process.inner(), &settings, None, None, true)
+                .await;
+        }
     }
     if preflight["ready"].as_bool() != Some(true) {
         let blockers = preflight["blockers"]

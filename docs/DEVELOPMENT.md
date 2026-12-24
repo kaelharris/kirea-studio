@@ -60,10 +60,12 @@ npm install
 ```
 src-tauri/
   src/
-    lib.rs               Tauri app setup, 130 allowlisted commands, MediaAccessCache, kirea-media Range streaming
+    lib.rs               Tauri app setup, 133 allowlisted commands, MediaAccessCache, kirea-media Range streaming
+    resource_engine.rs   Eco/Adaptive/Performance/Custom profiles, GPU lease scheduler, /free reclaim, OOM recovery
+    hardware_stats.rs    Cached single-call nvidia-smi + Win32 CPU/RAM/process-tree telemetry
     canvas_export.rs     Offscreen WebView2 PNG/PDF canvas export
-    comfy_*.rs           ComfyUI HTTP/WS client, workflow builder, runtime manager
-    library_store.rs     Image + video library queries and batch operations
+    comfy_*.rs           ComfyUI HTTP/WS client (/free + system stats), workflow builder, runtime manager
+    library_store.rs     Cached RO SQLite + TTL file-exists cache + SQL pagination + scoped lineage
     model_*.rs           Vault scanning, safetensors classification, previews
     civitai_*.rs         Civitai Hub client and download manager
     hf_*.rs              Hugging Face Hub client and compatibility checks
@@ -111,6 +113,9 @@ Whenever adding or removing a Tauri command, keep all three registration sites i
 1. `src-tauri/src/lib.rs` (`tauri::generate_handler![...]`)
 2. `src-tauri/build.rs` (`AppManifest::commands(&[...])`)
 3. `src-tauri/capabilities/default.json` (`allow-<kebab-case>`)
+
+- **Resource Engine benchmark (RTX 4070 Ti SUPER):** `node scripts/benchmark-resource-engine.mjs docs/migration/benchmarks/2026-12-24-m01/gpu-workloads.json` (lazy start, cold/warm gen, Eco switch, cancel, `/free` unload, full stop reclaim, zero DB residue).
+- **Shell & Library benchmark:** `node scripts/benchmark-runtimes.mjs tauri 5 <out.json>`.
 
 ## Packaging & Release Pipeline
 

@@ -623,4 +623,33 @@ describe("installNativeImageStudioBridge", () => {
     kirea.onUpdateStateChanged(() => undefined);
     expect(vi.mocked(listen)).toHaveBeenCalledWith("update-changed", expect.any(Function));
   });
+
+  it("bridges Resource Engine snapshot, reclaim, plan, and event channels", async () => {
+    const mockWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+      writable: true,
+    });
+
+    installNativeImageStudioBridge();
+    const kirea = mockWindow.kirea as typeof window.kirea;
+    const mockedInvoke = vi.mocked(invoke);
+    mockedInvoke.mockResolvedValue(undefined);
+
+    await kirea.getResourceSnapshot();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("get_resource_snapshot");
+
+    await kirea.reclaimResources();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("reclaim_resources", { stopOwned: false });
+
+    await kirea.reclaimResources(true);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("reclaim_resources", { stopOwned: true });
+
+    await kirea.getResourceProfilePlan("eco");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("get_resource_profile_plan", { profile: "eco" });
+
+    kirea.onResourceUpdated(() => undefined);
+    expect(vi.mocked(listen)).toHaveBeenCalledWith("resource-updated", expect.any(Function));
+  });
 });

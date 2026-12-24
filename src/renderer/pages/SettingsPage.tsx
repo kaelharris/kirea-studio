@@ -36,6 +36,9 @@ import type {
   NavSection,
   OutputFormat,
   PerformanceProfile,
+  ResourceConfig,
+  ResourceProfile,
+  ResourceSnapshot,
   RuntimeMode,
   RuntimeState,
 } from "../../shared/types";
@@ -138,12 +141,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [hfTest, setHfTest] = useState<HuggingFaceConnectionTest | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateBlockedJobs, setUpdateBlockedJobs] = useState<number | null>(null);
+  const [resourceSnapshot, setResourceSnapshot] = useState<ResourceSnapshot | null>(null);
+  const [reclaiming, setReclaiming] = useState(false);
+
+  const refreshResources = (): void => {
+    void window.kirea.getResourceSnapshot().then(setResourceSnapshot).catch(() => undefined);
+  };
 
   useEffect(() => {
     if (tab === "diagnostics") {
       void window.kirea.getDiagnostics().then(setDiagnostics);
     } else if (tab === "runtime") {
       void window.kirea.getRuntimeLogs().then(setRuntimeLogs);
+    } else if (tab === "performance") {
+      refreshResources();
+      const timer = setInterval(refreshResources, 5000);
+      const unsub = window.kirea.onResourceUpdated(() => refreshResources());
+      return () => {
+        clearInterval(timer);
+        unsub();
+      };
     }
   }, [tab]);
 
@@ -758,32 +775,96 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {/* TAB 3: PERFORMANCE */}
-      {tab === "performance" && (
+      {tab === "performance" && (() => {
+        const activeResourceProfile: ResourceProfile =
+          settings.resourceProfile ??
+          (settings.performanceProfile === "memory_saver"
+            ? "eco"
+            : settings.performanceProfile === "quality"
+              ? "performance"
+              : "adaptive");
+        const cfg: ResourceConfig = {
+          ...(resourceSnapshot?.config ?? {
+            vramMode: "normal",
+            reserveVramMb: 1536,
+            idleUnloadSeconds: 180,
+            autoStopIdleSeconds: 0,
+            maxRamUsagePct: 82,
+            maxVramUsagePct: 88,
+            autoUnloadOnPressure: true,
+            autoUnloadBeforeTraining: true,
+            disableSmartMemory: false,
+            oomAutoRetry: true,
+          }),
+          ...(activeResourceProfile === "custom" ? settings.resourceConfig : {}),
+        };
+        const legacyMap: Record<ResourceProfile, PerformanceProfile> = {
+          eco: "memory_saver",
+          adaptive: "balanced",
+          performance: "quality",
+          custom: "balanced",
+        };
+        const applyResourceProfile = (profile: ResourceProfile) => {
+          void onUpdateSettings({
+            resourceProfile: profile,
+            performanceProfile: legacyMap[profile],
+            ...(profile === "custom" && !settings.resourceConfig ? { resourceConfig: cfg } : {}),
+          }).then(() => refreshResources());
+        };
+        const updateCustomConfig = (patch: Partial<ResourceConfig>) => {
+          void onUpdateSettings({
+            resourceProfile: "custom",
+            resourceConfig: { ...cfg, ...patch },
+          }).then(() => refreshResources());
+        };
+        const handleReclaim = async (stopOwned: boolean) => {
+          setReclaiming(true);
+          try {
+            const res = await window.kirea.reclaimResources(stopOwned);
+            refreshResources();
+            onToast(
+              res.reclaimed
+                ? `Reclaimed ${Math.max(0, res.vramFreedMb)} MiB VRAM · ${Math.max(0, res.ramFreedMb)} MiB RAM${res.stoppedComfy ? " (ComfyUI stopped)" : ""}.`
+                : "No resident GPU models needed unloading."
+            );
+          } catch (err) {
+            onToast(err instanceof Error ? err.message : String(err), "error");
+          } finally {
+            setReclaiming(false);
+          }
+        };
+
+        return (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {(
               [
                 [
-                  "balanced",
-                  "Balanced Profile",
-                  "Recommended 1024px baseline for SDXL (12–16 GB VRAM) with auto-preview enabled.",
+                  "eco",
+                  "Eco",
+                  "Lowest VRAM & RAM footprint (--lowvram, aggressive 60s idle unload, 5m auto-stop).",
                 ],
                 [
-                  "quality",
-                  "Quality Profile",
-                  "Higher resolution targets (up to 1152–1472px) and high-VRAM retention flags for >=16 GB GPUs.",
+                  "adaptive",
+                  "Adaptive",
+                  "Recommended: hardware-scaled reserve, smart residency, 3m idle unload, pressure recovery.",
                 ],
                 [
-                  "memory_saver",
-                  "Memory Saver Profile",
-                  "Passes --lowvram flag to owned ComfyUI processes and caps resolution / batch pressure cleanly.",
+                  "performance",
+                  "Performance",
+                  "Maximum throughput & model retention (--highvram on ≥16 GB, 10m idle unload).",
                 ],
-              ] as Array<[PerformanceProfile, string, string]>
+                [
+                  "custom",
+                  "Custom",
+                  "Explicit VRAM mode, reserve budget, idle timers, and memory pressure thresholds.",
+                ],
+              ] as Array<[ResourceProfile, string, string]>
             ).map(([id, title, desc]) => (
               <Card
                 key={id}
                 className={`p-4 flex flex-col justify-between gap-3 border-2 ${
-                  settings.performanceProfile === id ? "border-accent" : "border-border"
+                  activeResourceProfile === id ? "border-accent" : "border-border"
                 }`}
               >
                 <div className="space-y-1">
@@ -792,10 +873,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </div>
                 <Button
                   size="sm"
-                  variant={settings.performanceProfile === id ? "primary" : "secondary"}
-                  onClick={() => void onUpdateSettings({ performanceProfile: id })}
+                  variant={activeResourceProfile === id ? "primary" : "secondary"}
+                  onClick={() => applyResourceProfile(id)}
                 >
-                  {settings.performanceProfile === id ? (
+                  {activeResourceProfile === id ? (
                     <>
                       <CheckCircle2 className="w-3.5 h-3.5" /> Selected
                     </>
@@ -806,6 +887,173 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </Card>
             ))}
           </div>
+
+          {resourceSnapshot && (
+            <Card className="p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-accent" />
+                  <h3 className="text-sm font-semibold text-fg">Resource Engine Telemetry</h3>
+                  <Badge
+                    tone={
+                      resourceSnapshot.pressure === "critical"
+                        ? "danger"
+                        : resourceSnapshot.pressure === "elevated"
+                          ? "warning"
+                          : "success"
+                    }
+                  >
+                    {resourceSnapshot.pressure}
+                  </Badge>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={reclaiming}
+                    onClick={() => void handleReclaim(false)}
+                  >
+                    Unload Models
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={reclaiming}
+                    onClick={() => void handleReclaim(true)}
+                  >
+                    Reclaim &amp; Stop Engine
+                  </Button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
+                <div className="rounded-lg border border-border bg-bg p-2.5">
+                  <div className="text-[11px] text-fg-subtle">VRAM Used</div>
+                  <div className="font-semibold text-fg">
+                    {resourceSnapshot.hardware.vramUsedMB} / {resourceSnapshot.hardware.vramTotalMB} MiB
+                    {resourceSnapshot.hardware.vramUsedPct !== undefined ? ` (${resourceSnapshot.hardware.vramUsedPct}%)` : ""}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-bg p-2.5">
+                  <div className="text-[11px] text-fg-subtle">System RAM Free</div>
+                  <div className="font-semibold text-fg">
+                    {Math.round((resourceSnapshot.hardware.systemRamFreeMB / 1024) * 10) / 10} /{" "}
+                    {Math.round((resourceSnapshot.hardware.systemRamTotalMB / 1024) * 10) / 10} GiB
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-bg p-2.5">
+                  <div className="text-[11px] text-fg-subtle">CPU / GPU Util</div>
+                  <div className="font-semibold text-fg">
+                    {resourceSnapshot.hardware.cpuUsagePct ?? "—"}% /{" "}
+                    {resourceSnapshot.hardware.gpuUtilizationPct ?? "—"}%
+                    {resourceSnapshot.hardware.gpuTempC !== undefined && resourceSnapshot.hardware.gpuTempC !== null
+                      ? ` · ${resourceSnapshot.hardware.gpuTempC}°C`
+                      : ""}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-bg p-2.5">
+                  <div className="text-[11px] text-fg-subtle">Kirea Shell / ComfyUI</div>
+                  <div className="font-semibold text-fg">
+                    {resourceSnapshot.kireaProcess.workingSetMb} MiB /{" "}
+                    {resourceSnapshot.comfyProcess
+                      ? `${resourceSnapshot.comfyProcess.workingSetMb} MiB`
+                      : "idle"}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-4 text-[11px] text-fg-subtle font-mono">
+                <span>Residency: <b className="text-fg">{resourceSnapshot.modelResidency}</b></span>
+                <span>Reclaims: <b className="text-fg">{resourceSnapshot.reclaimCount}</b></span>
+                <span>OOM recoveries: <b className="text-fg">{resourceSnapshot.oomRecoveryCount}</b></span>
+                {resourceSnapshot.activeModel && (
+                  <span>Active model: <b className="text-fg">{resourceSnapshot.activeModel}</b></span>
+                )}
+              </div>
+            </Card>
+          )}
+
+          {activeResourceProfile === "custom" && (
+            <Card className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="space-y-1">
+                <label className="text-xs text-fg-muted">VRAM Mode</label>
+                <Select
+                  aria-label="VRAM Mode"
+                  value={cfg.vramMode}
+                  onChange={(e) =>
+                    updateCustomConfig({ vramMode: e.target.value as ResourceConfig["vramMode"] })
+                  }
+                >
+                  <option value="auto">Auto</option>
+                  <option value="low">Low (--lowvram)</option>
+                  <option value="normal">Normal (--normalvram)</option>
+                  <option value="high">High (--highvram)</option>
+                  <option value="cpu">CPU (--cpu)</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-fg-muted">Reserve VRAM (MiB)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={12288}
+                  step={256}
+                  value={cfg.reserveVramMb}
+                  onChange={(e) =>
+                    updateCustomConfig({ reserveVramMb: Number(e.target.value) || 0 })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-fg-muted">Idle Unload (s, 0=off)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={86400}
+                  step={30}
+                  value={cfg.idleUnloadSeconds}
+                  onChange={(e) =>
+                    updateCustomConfig({ idleUnloadSeconds: Number(e.target.value) || 0 })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-fg-muted">Auto-Stop Idle Engine (s)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={86400}
+                  step={60}
+                  value={cfg.autoStopIdleSeconds}
+                  onChange={(e) =>
+                    updateCustomConfig({ autoStopIdleSeconds: Number(e.target.value) || 0 })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-fg-muted">RAM Pressure Threshold (%)</label>
+                <Input
+                  type="number"
+                  min={50}
+                  max={98}
+                  value={cfg.maxRamUsagePct}
+                  onChange={(e) =>
+                    updateCustomConfig({ maxRamUsagePct: Number(e.target.value) || 82 })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-fg-muted">VRAM Pressure Threshold (%)</label>
+                <Input
+                  type="number"
+                  min={50}
+                  max={98}
+                  value={cfg.maxVramUsagePct}
+                  onChange={(e) =>
+                    updateCustomConfig({ maxVramUsagePct: Number(e.target.value) || 88 })
+                  }
+                />
+              </div>
+            </Card>
+          )}
 
           <Card className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="space-y-1">
@@ -869,7 +1117,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
           </Card>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB: CIVITAI HUB */}
       {tab === "civitai" && (

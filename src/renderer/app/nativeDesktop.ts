@@ -167,6 +167,11 @@ export function installNativeImageStudioBridge(): void {
 
     // Hardware & Runtime
     getHardwareStats: () => invoke<GpuStats>("get_hardware_stats"),
+    getResourceSnapshot: () => invoke("get_resource_snapshot"),
+    reclaimResources: (stopOwned?: boolean) =>
+      invoke("reclaim_resources", { stopOwned: stopOwned ?? false }),
+    getResourceProfilePlan: (profile?: string) =>
+      invoke("get_resource_profile_plan", { profile: profile ?? null }),
     getRuntimeState: () => invoke<RuntimeState>("get_runtime_state"),
     discoverRuntime: () => invoke<RuntimeState>("discover_runtime"),
     testRuntimeConnection: () => invoke<RuntimeState>("test_runtime_connection"),
@@ -431,6 +436,8 @@ export function installNativeImageStudioBridge(): void {
       subscribeTauriEvent("video-created", cb),
     onRuntimeChanged: (cb: (state: RuntimeState) => void) =>
       subscribeTauriEvent<RuntimeState>("runtime-changed", cb),
+    onResourceUpdated: (cb: (payload: { reason: string; at: string }) => void) =>
+      subscribeTauriEvent<{ reason: string; at: string }>("resource-updated", cb),
     onUpdateStateChanged: (cb: (state: UpdateState) => void) =>
       subscribeTauriEvent<UpdateState>("update-changed", cb),
     onJobUpdated: (cb: (job: GenerationJob) => void) =>

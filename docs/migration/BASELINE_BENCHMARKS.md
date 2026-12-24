@@ -113,3 +113,43 @@ Five matched runs per runtime on the shared real profile (`721` `generated_image
 
 **Milestone 01 takeaway:** Tauri's on-demand runtime policy keeps total idle footprint dramatically lower than Electron's eager ComfyUI spawn, and startup improved slightly vs 2026-12-15 (`424 ms` vs `430 ms`), while Library query latency (`88–145 ms` on 721 rows) and WebView2 idle working set (`442 MiB`) remain the primary engineering targets for Milestone 01: KIREA Resource Engine.
 
+## Milestone 01 — KIREA Resource Engine benchmark (2026-12-24)
+
+Raw JSON: `benchmarks/2026-12-24-m01/tauri-shell.json` (5× shell/Library runs via `scripts/benchmark-runtimes.mjs`) and `benchmarks/2026-12-24-m01/gpu-workloads.json` (real RTX 4070 Ti SUPER run via `scripts/benchmark-resource-engine.mjs`). Release binary: `kirea-studio.exe` (`28,808,192` bytes / `27.47 MiB`), NSIS installer: `release/Kirea-Studio-Setup-1.1.1-win-x64.exe` (`9,737,924` bytes / `9.29 MiB`).
+
+### Shell & Library vs M00 Baseline (721 real images)
+
+| Metric (median of 5) | M00 Baseline | M01 Resource Engine | Delta |
+|---|---:|---:|---|
+| Renderer-ready startup | 424 ms (390–448) | 483 ms (426–994) | +59 ms (run 1 outlier; run 5 = 426 ms) |
+| Idle working set | 442.3 MiB | 442.4 MiB | Flat (0 overhead from 15 s idle monitor) |
+| Idle private bytes | 278.4 MiB | 281.5 MiB | +3.1 MiB |
+| Idle CPU (16 logical CPUs) | 0.45% | 0.53% | +0.08% |
+| `listLibraryMedia` (uncapped, 721 rows) | 145 ms | 104 ms (102.2 ms warmed) | **−28.3%** |
+| `listLibraryMedia` (paginated, `limit: 60`) | 145 ms (721 rows) | **7.6 ms** (60 rows, `total: 721`) | **−94.8% (19.1× faster)** |
+| Library search (`lifecycle test card`) | 88 ms | **3 ms** (3.2 ms warmed) | **−96.6% (29.3× faster)** |
+| Library favorites | 90 ms | **2 ms** (1.6 ms warmed) | **−97.8% (45.0× faster)** |
+| Library UI settle (navigate → ready) | 556 ms (721 cards) | **50 ms** (60 cards) | **−91.0% (11.1× faster)** |
+| Library UI filter-to-result | 394 ms | **226 ms** | **−42.6%** |
+| Residual PIDs after close | 0 / 5 | 0 / 5 | Pass |
+
+### Real RTX 4070 Ti SUPER GPU Workloads (1024×1024, Illustrious checkpoints)
+
+| Phase | Wall Time | Peak / Post VRAM Used | VRAM Free | ComfyUI WS / Commit | Kirea Tree WS / Commit | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| Idle before launch (lazy backend) | — | 3,267 MiB (19.9%) | 12,795 MiB | 0 / 0 MiB | 516.0 / 559.9 MiB | `pressure: nominal` |
+| Lazy ComfyUI start (`adaptive`) | 22,307 ms | 3,361 MiB (20.5%) | 12,701 MiB | 989.5 / 2,517.7 MiB | 1,475.7 / 2,956.4 MiB | Plan: `--reserve-vram 1.5` (smart-memory on) |
+| Cold gen (`flanime_v50f`, 12 steps) | 17,097 ms | 12,648 MiB peak / 10,077 MiB post | 5,985 MiB | 2,540.7 / 11,011.1 MiB | 3,015.9 / 11,414.5 MiB | `status: COMPLETED` |
+| Warm gen (`flanime_v50f`, 12 steps) | **8,596 ms** | 11,975 MiB peak | 4,087 MiB | 2,554.7 / 11,020.3 MiB | 3,056.7 / 11,453.6 MiB | **2.0× faster than cold**; host RAM 83.5% triggered `reclaimCount: 1` |
+| Eco model switch (`prefect_illustrious_v8`, 12 steps) | **8,079 ms** | 11,975 MiB peak / 11,775 MiB post | 4,287 MiB | 2,571.5 / 11,038.9 MiB | 3,116.0 / 11,517.4 MiB | Auto `eco_model_switch` reclaim (`reclaimCount: 2`) |
+| Cancellation (30 steps, cancelled at step 4) | **4,783 ms** | 11,775 MiB peak / 7,578 MiB post | 8,484 MiB | 2,572.5 / 11,120.3 MiB | 3,092.1 / 11,587.8 MiB | `CANCELLED`, `/free(false,true)` dropped VRAM −4,197 MiB |
+| Manual `/free` unload (`reclaimResources(false)`) | — | 3,455 MiB (21.1%) | **12,607 MiB** | 2,557.7 / **4,405.1 MiB** | 3,068.3 / 4,856.5 MiB | **Freed 6,688 MiB VRAM** & **6,715 MiB commit** |
+| Full engine stop (`reclaimResources(true)`) | — | 3,144 MiB (19.2%) | **12,918 MiB** | **0 / 0 MiB** | **513.8 / 434.4 MiB** | **Freed 2,517 MiB RAM**, `pressure: nominal`, 0 orphans |
+
+Dynamic launch plans verified live on RTX 4070 Ti SUPER (`16,376 MiB` VRAM):
+- `eco`: `["--lowvram", "--disable-smart-memory", "--reserve-vram", "2.0"]`
+- `adaptive`: `["--reserve-vram", "1.5"]` (smart-memory enabled; replaces hardcoded `--disable-smart-memory --reserve-vram 4.0`)
+- `performance`: `["--highvram", "--reserve-vram", "0.8"]` (smart-memory enabled)
+
+All 4 benchmark jobs and 3 temporary generated images were cleaned up automatically (`residual=0` on close). Note: under `adaptive`, elevated same-model host RAM pressure (`83.5% >= 82%`) triggered a full `/free` unload before `warmGen`; a future refinement can trim cache (`unload_models: false, free_memory: true`) on same-model elevated pressure to keep VRAM weights hot.
+

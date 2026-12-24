@@ -56,12 +56,18 @@ export interface LibraryMediaQuery {
   sortBy?: "newest" | "oldest" | "name";
   model?: string;
   aspectRatio?: LibraryAspectRatioFilter;
+  limit?: number;
+  offset?: number;
 }
 
 export interface LibraryMediaResult {
   items: LibraryMediaItem[];
   counts: Record<LibraryMediaFilter, number>;
   models: string[];
+  total?: number;
+  offset?: number;
+  limit?: number | null;
+  hasMore?: boolean;
 }
 
 export interface LibraryBatchDeleteResult {

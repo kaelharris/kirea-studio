@@ -6,7 +6,7 @@ Kirea Studio is a standalone local-first Windows desktop AI creative studio buil
 
 - **Local only.** Inference runs in a local ComfyUI process on loopback (`127.0.0.1` / `localhost` / `::1`). No hosted backend, no account, no telemetry.
 - **Non-destructive.** Existing ComfyUI installs, model directories, datasets, and legacy SQLite tables are preserved and never overwritten or dropped.
-- **Resource intelligence.** On-demand ComfyUI startup (instead of unconditional spawn), bounded HTTP `Range` media streaming, cached root allowlists, and reusable read-only SQLite handles keep idle footprint small and prevent unbounded memory spikes.
+- **Resource intelligence.** On-demand hidden ComfyUI startup, centralized GPU workload lease scheduling (`resource_engine.rs`), Eco/Adaptive/Performance/Custom profiles, dynamic `--reserve-vram` sizing, idle `/free` unloading, safe single-retry OOM recovery, bounded HTTP `Range` media streaming, cached SQLite connections + TTL file-existence cache, and 60-card paginated Library rendering.
 - **One typed boundary.** The renderer has no direct filesystem, database, or network access; every call goes through `window.kirea` (`src/renderer/app/nativeDesktop.ts`), backed by 130 ACL-gated Tauri commands.
 
 ## Process model
@@ -18,7 +18,8 @@ flowchart LR
     Bridge["window.kirea (nativeDesktop.ts)"]
   end
   subgraph Rust["Tauri 2 / Rust backend (src-tauri)"]
-    ACL["130 ACL-gated commands<br/>lib.rs · build.rs · capabilities"]
+    ACL["133 ACL-gated commands<br/>lib.rs · build.rs · capabilities"]
+    Res["Resource Engine<br/>Eco/Adaptive/Performance/Custom<br/>GPU lease · /free · OOM retry"]
     Media["kirea-media protocol<br/>MediaAccessCache · 4 MiB Range chunks"]
     Services["ComfyUI · Vault · Downloads · Hub<br/>Library · Stories · Canvas Export · Training · Updater"]
     DB[("SQLite · WAL<br/>kirea-studio.db")]
@@ -47,7 +48,7 @@ Retired in Milestone 00: **Pixel Studio**, **Pixelbolt**, sprite production, and
 | Layer | Enforcement |
 |---|---|
 | Production CSP | `src-tauri/tauri.conf.json` `csp` and built `dist/index.html` prohibit `localhost:5173`/`ws://localhost:5173`; dev origins live exclusively in `devCsp` and Vite's dev-only `kirea-dev-csp` plugin. |
-| Command ACL | Every Tauri command must be registered identically in `src-tauri/src/lib.rs`, `src-tauri/build.rs`, and `src-tauri/capabilities/default.json` (130 commands). |
+| Command ACL | Every Tauri command must be registered identically in `src-tauri/src/lib.rs`, `src-tauri/build.rs`, and `src-tauri/capabilities/default.json` (133 commands). |
 | Path containment | Approved roots, canonicalization, and Windows reparse-point/junction ancestor checks guard file reads, writes, opens, and deletions. |
 | `kirea-media` streaming | `MediaAccessCache` caches approved roots (10s TTL, invalidated on `update_settings`) and holds a persistent lazy read-only SQLite connection for `generated_images` fallback. Full reads are capped at 64 MiB (`413` above); HTTP `Range` requests return `206 Partial Content` capped at 4 MiB chunks (`416` on invalid ranges). |
 | Credentials | Windows DPAPI + Chromium `os_crypt` AES-256-GCM decryption opens legacy Electron `safeStorage` envelopes (`secrets/civitai.json`, `secrets/huggingface.json`) read-only without exposing secrets to the renderer. |

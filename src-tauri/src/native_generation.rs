@@ -22,7 +22,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -998,6 +998,32 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
     job["status"] = json!("PREPARING");
     commit_job(&ctx.app, &job, &ctx.deleted_ids);
 
+    // Acquire centralized GPU workload lease so generation and LoRA training never collide.
+    let mode_for_lease = job["mode"].as_str().unwrap_or("txt2img");
+    let workload_kind = if matches!(mode_for_lease, "t2v" | "i2v") {
+        crate::resource_engine::WorkloadKind::VideoGeneration
+    } else {
+        crate::resource_engine::WorkloadKind::ImageGeneration
+    };
+    let resource_engine = ctx
+        .app
+        .try_state::<crate::resource_engine::ResourceEngine>()
+        .map(|s| s.inner().clone());
+    let _workload_lease = if let Some(ref engine) = resource_engine {
+        match engine
+            .acquire_lease(workload_kind, job_id.to_string())
+            .await
+        {
+            Ok(lease) => Some(lease),
+            Err(error) => {
+                fail_job(&mut job, "RUNTIME_CRASH", &error);
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
     let (store, defaults, _) = match settings_context(&ctx.app) {
         Ok(ctx_tuple) => ctx_tuple,
         Err(error) => {
@@ -1225,199 +1251,290 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
         }
     };
 
-    let client_id = format!("kirea-tauri-{job_id}");
-    let ws_stream =
-        match tokio_tungstenite::connect_async(client.websocket_url(&client_id).as_str()).await {
-            Ok((socket, _)) => Some(socket),
-            Err(error) => {
-                eprintln!("Warning: ComfyUI WebSocket preview stream unavailable: {error}");
-                None
-            }
-        };
-
-    let prompt_id = match client.submit_prompt(&graph, &client_id).await {
-        Ok(id) => id,
-        Err(error) => {
-            let kind = classify_comfy_error(&error);
-            fail_job(&mut job, kind, &error);
-            return;
-        }
-    };
-
-    ctx.set_active(Some(job_id.to_string()), Some(prompt_id.clone()));
-    job["promptId"] = json!(prompt_id);
-    job["status"] = json!("QUEUED");
-    if let Some(obj) = job.get_mut("settings").and_then(Value::as_object_mut) {
-        obj.insert("seed".into(), json!(resolved_seed));
-        obj.insert("randomSeed".into(), json!(false));
+    let checkpoint_name = req
+        .get("checkpoint")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let (_, res_cfg) = crate::resource_engine::ResourceConfig::from_settings(&settings, 0);
+    if let Some(ref engine) = resource_engine {
+        let _ = engine
+            .prepare_for_workload(
+                &ctx.app,
+                &ctx.process,
+                &settings,
+                Some(&client),
+                Some(&checkpoint_name),
+                false,
+            )
+            .await;
     }
-    commit_job(&ctx.app, &job, &ctx.deleted_ids);
 
-    // Wait for ComfyUI execution via WS + periodic /history fallback
-    let mut socket = ws_stream;
-    let mut poll_tick = tokio::time::interval(Duration::from_millis(1200));
-    let deadline = tokio::time::Instant::now()
-        + if matches!(job["mode"].as_str(), Some("t2v" | "i2v")) {
-            Duration::from_secs(45 * 60)
-        } else {
-            GENERATION_TIMEOUT
-        };
+    let client_id = format!("kirea-tauri-{job_id}");
+    let mut prompt_id = String::new();
+    let mut completed_attempt = false;
 
-    loop {
-        if ctx.is_deleted(job_id) {
-            return;
-        }
-        if ctx.is_cancelled(job_id) {
-            let _ = client.interrupt_prompt(&prompt_id).await;
-            let _ = client
-                .delete_queue_items(std::slice::from_ref(&prompt_id))
-                .await;
+    for attempt in 0..2_u8 {
+        if ctx.is_cancelled(job_id) || ctx.is_deleted(job_id) {
             fail_job(&mut job, "CANCELLED", "Cancelled by user.");
             return;
         }
+        let ws_stream =
+            match tokio_tungstenite::connect_async(client.websocket_url(&client_id).as_str()).await
+            {
+                Ok((socket, _)) => Some(socket),
+                Err(error) => {
+                    eprintln!("Warning: ComfyUI WebSocket preview stream unavailable: {error}");
+                    None
+                }
+            };
 
-        let ws_or_poll = tokio::select! {
-            _ = tokio::time::sleep_until(deadline) => {
-                fail_job(&mut job, "RUNTIME_CRASH", "Generation timed out waiting for ComfyUI.");
+        prompt_id = match client.submit_prompt(&graph, &client_id).await {
+            Ok(id) => id,
+            Err(error) => {
+                let kind = classify_comfy_error(&error);
+                if kind == "VRAM_OOM"
+                    && attempt == 0
+                    && res_cfg.oom_auto_retry
+                    && !ctx.is_cancelled(job_id)
+                {
+                    if let Some(ref engine) = resource_engine {
+                        engine.record_oom_recovery().await;
+                    }
+                    ctx.process.append_log(
+                        "[resource] VRAM OOM on submit — reclaiming memory and retrying once.",
+                    );
+                    let _ = client.free_memory(true, true).await;
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    continue;
+                }
+                fail_job(&mut job, kind, &error);
                 return;
             }
-            _ = poll_tick.tick() => {
-                if let Ok(history) = client.get_history(&prompt_id).await {
-                    if let Some(entry) = entry_for_prompt(&history, &prompt_id) {
-                        let status_str = entry
-                            .pointer("/status/status_str")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default();
-                        if status_str == "error" {
-                            let details = entry
-                                .pointer("/status/messages")
-                                .map(|m| m.to_string())
-                                .unwrap_or_else(|| "ComfyUI reported execution error.".into());
-                            let kind = classify_comfy_error(&details);
-                            fail_job(&mut job, kind, &format!("ComfyUI reported execution error: {details}"));
-                            return;
-                        }
-                        if !extract_history_outputs(&entry, spec.output_node_id).is_empty()
-                            || entry.pointer("/status/completed").and_then(Value::as_bool) == Some(true)
-                        {
-                            break;
+        };
+
+        if let Some(ref engine) = resource_engine {
+            engine.record_model_resident(&checkpoint_name).await;
+        }
+
+        ctx.set_active(Some(job_id.to_string()), Some(prompt_id.clone()));
+        job["promptId"] = json!(prompt_id);
+        job["status"] = json!("QUEUED");
+        if let Some(obj) = job.get_mut("settings").and_then(Value::as_object_mut) {
+            obj.insert("seed".into(), json!(resolved_seed));
+            obj.insert("randomSeed".into(), json!(false));
+        }
+        commit_job(&ctx.app, &job, &ctx.deleted_ids);
+
+        // Wait for ComfyUI execution via WS + periodic /history fallback
+        let mut socket = ws_stream;
+        let mut poll_tick = tokio::time::interval(Duration::from_millis(1200));
+        let deadline = tokio::time::Instant::now()
+            + if matches!(job["mode"].as_str(), Some("t2v" | "i2v")) {
+                Duration::from_secs(45 * 60)
+            } else {
+                GENERATION_TIMEOUT
+            };
+        let mut retry_after_oom = false;
+
+        loop {
+            if ctx.is_deleted(job_id) {
+                return;
+            }
+            if ctx.is_cancelled(job_id) {
+                let _ = client.interrupt_prompt(&prompt_id).await;
+                let _ = client
+                    .delete_queue_items(std::slice::from_ref(&prompt_id))
+                    .await;
+                let _ = client.free_memory(false, true).await;
+                fail_job(&mut job, "CANCELLED", "Cancelled by user.");
+                return;
+            }
+
+            let ws_or_poll = tokio::select! {
+                _ = tokio::time::sleep_until(deadline) => {
+                    fail_job(&mut job, "RUNTIME_CRASH", "Generation timed out waiting for ComfyUI.");
+                    return;
+                }
+                _ = poll_tick.tick() => {
+                    if let Ok(history) = client.get_history(&prompt_id).await {
+                        if let Some(entry) = entry_for_prompt(&history, &prompt_id) {
+                            let status_str = entry
+                                .pointer("/status/status_str")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default();
+                            if status_str == "error" {
+                                let details = entry
+                                    .pointer("/status/messages")
+                                    .map(|m| m.to_string())
+                                    .unwrap_or_else(|| "ComfyUI reported execution error.".into());
+                                let kind = classify_comfy_error(&details);
+                                if kind == "VRAM_OOM"
+                                    && attempt == 0
+                                    && res_cfg.oom_auto_retry
+                                    && !ctx.is_cancelled(job_id)
+                                {
+                                    retry_after_oom = true;
+                                    break;
+                                }
+                                fail_job(&mut job, kind, &format!("ComfyUI reported execution error: {details}"));
+                                return;
+                            }
+                            if !extract_history_outputs(&entry, spec.output_node_id).is_empty()
+                                || entry.pointer("/status/completed").and_then(Value::as_bool) == Some(true)
+                            {
+                                completed_attempt = true;
+                                break;
+                            }
                         }
                     }
+                    continue;
                 }
+                msg = async {
+                    match socket.as_mut() {
+                        Some(s) => s.next().await,
+                        None => futures_util::future::pending().await,
+                    }
+                } => msg,
+            };
+
+            let Some(message) = ws_or_poll else {
+                socket = None;
                 continue;
-            }
-            msg = async {
-                match socket.as_mut() {
-                    Some(s) => s.next().await,
-                    None => futures_util::future::pending().await,
-                }
-            } => msg,
-        };
+            };
 
-        let Some(message) = ws_or_poll else {
-            socket = None;
-            continue;
-        };
-
-        match message {
-            Ok(Message::Binary(frame)) => {
-                if let Some((mime, bytes)) = decode_preview_frame(&frame) {
-                    job["previewDataUrl"] = json!(format!(
-                        "data:{mime};base64,{}",
-                        base64::engine::general_purpose::STANDARD.encode(bytes)
-                    ));
-                    let _ = ctx.app.emit("job-updated", job.clone());
-                }
-            }
-            Ok(Message::Text(text)) => {
-                let Ok(event) = serde_json::from_str::<Value>(text.as_ref()) else {
-                    continue;
-                };
-                let event_type = event
-                    .get("type")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let data = &event["data"];
-                if data
-                    .get("prompt_id")
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| id != prompt_id)
-                {
-                    continue;
-                }
-                match event_type {
-                    "execution_start" => {
-                        job["status"] = json!("RUNNING");
-                        if job["startedAt"].is_null() {
-                            job["startedAt"] = json!(chrono_now());
-                        }
-                        commit_job(&ctx.app, &job, &ctx.deleted_ids);
+            match message {
+                Ok(Message::Binary(frame)) => {
+                    if let Some((mime, bytes)) = decode_preview_frame(&frame) {
+                        job["previewDataUrl"] = json!(format!(
+                            "data:{mime};base64,{}",
+                            base64::engine::general_purpose::STANDARD.encode(bytes)
+                        ));
+                        let _ = ctx.app.emit("job-updated", job.clone());
                     }
-                    "executing" => {
-                        let node_val = data.get("node").cloned().unwrap_or(Value::Null);
-                        if !node_val.is_null() {
+                }
+                Ok(Message::Text(text)) => {
+                    let Ok(event) = serde_json::from_str::<Value>(text.as_ref()) else {
+                        continue;
+                    };
+                    let event_type = event
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let data = &event["data"];
+                    if data
+                        .get("prompt_id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| id != prompt_id)
+                    {
+                        continue;
+                    }
+                    match event_type {
+                        "execution_start" => {
                             job["status"] = json!("RUNNING");
                             if job["startedAt"].is_null() {
                                 job["startedAt"] = json!(chrono_now());
                             }
-                            job["currentNode"] = node_val;
                             commit_job(&ctx.app, &job, &ctx.deleted_ids);
                         }
-                    }
-                    "progress" => {
-                        job["status"] = json!("RUNNING");
-                        if job["startedAt"].is_null() {
-                            job["startedAt"] = json!(chrono_now());
+                        "executing" => {
+                            let node_val = data.get("node").cloned().unwrap_or(Value::Null);
+                            if !node_val.is_null() {
+                                job["status"] = json!("RUNNING");
+                                if job["startedAt"].is_null() {
+                                    job["startedAt"] = json!(chrono_now());
+                                }
+                                job["currentNode"] = node_val;
+                                commit_job(&ctx.app, &job, &ctx.deleted_ids);
+                            }
                         }
-                        if let Some(v) = data.get("value").and_then(Value::as_i64) {
-                            job["progressStep"] = json!(v);
+                        "progress" => {
+                            job["status"] = json!("RUNNING");
+                            if job["startedAt"].is_null() {
+                                job["startedAt"] = json!(chrono_now());
+                            }
+                            if let Some(v) = data.get("value").and_then(Value::as_i64) {
+                                job["progressStep"] = json!(v);
+                            }
+                            if let Some(m) = data.get("max").and_then(Value::as_i64) {
+                                job["progressMax"] = json!(m);
+                            }
+                            if let Some(node) = data.get("node").and_then(Value::as_str) {
+                                job["currentNode"] = json!(node);
+                            }
+                            commit_job(&ctx.app, &job, &ctx.deleted_ids);
                         }
-                        if let Some(m) = data.get("max").and_then(Value::as_i64) {
-                            job["progressMax"] = json!(m);
+                        "execution_error" => {
+                            let msg = data
+                                .get("exception_message")
+                                .and_then(Value::as_str)
+                                .unwrap_or("ComfyUI reported a generation error.");
+                            let node_type = data
+                                .get("node_type")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default();
+                            let full = if node_type.is_empty() {
+                                msg.to_string()
+                            } else {
+                                format!("{node_type}: {msg}")
+                            };
+                            let kind = classify_comfy_error(&full);
+                            if kind == "VRAM_OOM"
+                                && attempt == 0
+                                && res_cfg.oom_auto_retry
+                                && !ctx.is_cancelled(job_id)
+                            {
+                                retry_after_oom = true;
+                                break;
+                            }
+                            fail_job(&mut job, kind, &full);
+                            return;
                         }
-                        if let Some(node) = data.get("node").and_then(Value::as_str) {
-                            job["currentNode"] = json!(node);
+                        "execution_interrupted" => {
+                            fail_job(&mut job, "CANCELLED", "Execution interrupted by user.");
+                            return;
                         }
-                        commit_job(&ctx.app, &job, &ctx.deleted_ids);
+                        "execution_success" => {
+                            completed_attempt = true;
+                            break;
+                        }
+                        _ => {}
                     }
-                    "execution_error" => {
-                        let msg = data
-                            .get("exception_message")
-                            .and_then(Value::as_str)
-                            .unwrap_or("ComfyUI reported a generation error.");
-                        let node_type = data
-                            .get("node_type")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default();
-                        let full = if node_type.is_empty() {
-                            msg.to_string()
-                        } else {
-                            format!("{node_type}: {msg}")
-                        };
-                        let kind = classify_comfy_error(&full);
-                        fail_job(&mut job, kind, &full);
-                        return;
-                    }
-                    "execution_interrupted" => {
-                        fail_job(&mut job, "CANCELLED", "Execution interrupted by user.");
-                        return;
-                    }
-                    "execution_success" => {
-                        break;
-                    }
-                    _ => {}
                 }
-            }
-            Ok(Message::Ping(payload)) => {
-                if let Some(ref mut s) = socket {
-                    let _ = s.send(Message::Pong(payload)).await;
+                Ok(Message::Ping(payload)) => {
+                    if let Some(ref mut s) = socket {
+                        let _ = s.send(Message::Pong(payload)).await;
+                    }
                 }
+                Ok(Message::Close(_)) | Err(_) => {
+                    socket = None;
+                }
+                _ => {}
             }
-            Ok(Message::Close(_)) | Err(_) => {
-                socket = None;
-            }
-            _ => {}
         }
+
+        if retry_after_oom {
+            if let Some(ref engine) = resource_engine {
+                engine.record_oom_recovery().await;
+            }
+            ctx.process.append_log(
+                "[resource] VRAM OOM during execution — reclaiming memory and retrying safely once.",
+            );
+            let _ = client.free_memory(true, true).await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            continue;
+        }
+        if completed_attempt {
+            break;
+        }
+    }
+    if !completed_attempt {
+        fail_job(
+            &mut job,
+            "RUNTIME_CRASH",
+            "ComfyUI generation did not complete.",
+        );
+        return;
     }
 
     if ctx.is_deleted(job_id) {

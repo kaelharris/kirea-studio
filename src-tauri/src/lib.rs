@@ -27,6 +27,7 @@ mod native_generation;
 mod native_runtime;
 mod ordered_map;
 mod path_safety;
+mod resource_engine;
 mod runtime_lifecycle;
 pub mod settings_store;
 mod story_planner;
@@ -1006,11 +1007,15 @@ pub fn run() {
         .manage(native_runtime::RuntimeProcess::default())
         .manage(runtime_lifecycle::ManagedInstallState::default())
         .manage(native_generation::GenerationOrchestrator::default())
+        .manage(resource_engine::ResourceEngine::new())
         .manage(training_manager::TrainingManager::new())
         .setup(|app| {
             native_generation::reconcile_startup_interrupted_jobs(&app.handle().clone());
             training_manager::reconcile_interrupted_training_jobs();
             let handle = app.handle().clone();
+            if let Some(engine) = handle.try_state::<resource_engine::ResourceEngine>() {
+                engine.spawn_idle_reclaimer(handle.clone());
+            }
             let downloads = download_manager::prepare_downloads_context(&handle)?;
             app.manage(downloads);
             let civitai_downloads = civitai_downloads::prepare_civitai_context(&handle)?;
@@ -1052,6 +1057,9 @@ pub fn run() {
             update_settings,
             get_hardware_stats,
             get_comfy_system_stats,
+            resource_engine::get_resource_snapshot,
+            resource_engine::reclaim_resources,
+            resource_engine::get_resource_profile_plan,
             set_civitai_api_key,
             get_credential_diagnostics,
             test_civitai_connection,
