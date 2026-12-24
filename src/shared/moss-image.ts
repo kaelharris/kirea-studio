@@ -372,10 +372,10 @@ export function mossDependencyStatus(
         model.category === dependency.category &&
         (dependency.matches(haystack(model)) ||
           (dependency.id === "moss-sft" &&
-            model.architecture === "moss_image" &&
+            (model.architecture === "moss_image" || haystack(model).includes("moss")) &&
             !isBaseDiffusion(haystack(model))) ||
           (dependency.id === "moss-base" &&
-            model.architecture === "moss_image" &&
+            (model.architecture === "moss_image" || haystack(model).includes("moss")) &&
             isBaseDiffusion(haystack(model))))
     );
     return {

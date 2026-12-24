@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { CivitaiDownloadTask } from "../../../shared/civitai";
-import type { DownloadStatus, DownloadTask } from "../../../shared/types";
+import type { DownloadStatus, DownloadTask, ModelRecord } from "../../../shared/types";
 import { ARCHITECTURE_LABELS } from "../../../shared/model-utils";
 import { formatBytes, formatDurationSeconds } from "../../utils/format";
 import { Badge, Button, Card, EmptyState } from "../ui/Primitives";
@@ -58,6 +58,10 @@ interface DownloadsQueueViewProps {
   activeDownloads: CivitaiDownloadTask[];
   completedDownloads: CivitaiDownloadTask[];
   hfDownloads: DownloadTask[];
+  models?: ModelRecord[];
+  onUseModel?: (model: ModelRecord) => void;
+  onScanModels?: () => Promise<void>;
+  onToast?: (msg: string, tone?: "info" | "error") => void;
   onSwitchToHub: () => void;
   onSwitchToVault: () => void;
   onPauseDownload?: (task: CivitaiDownloadTask) => void;
@@ -75,6 +79,10 @@ export const DownloadsQueueView: React.FC<DownloadsQueueViewProps> = ({
   activeDownloads,
   completedDownloads,
   hfDownloads,
+  models = [],
+  onUseModel,
+  onScanModels,
+  onToast,
   onSwitchToHub,
   onSwitchToVault,
   onPauseDownload,
@@ -110,6 +118,29 @@ export const DownloadsQueueView: React.FC<DownloadsQueueViewProps> = ({
         t.status === "failed" ||
         t.status === "cancelled"
     ).length;
+
+  const openDownloadedInCreate = async (targetPath: string, fileName: string) => {
+    if (!onUseModel) return;
+    const base = fileName.toLowerCase();
+    const norm = targetPath.replace(/\\/g, "/").toLowerCase();
+    const findMatch = (list: ModelRecord[]) =>
+      list.find(
+        (m) =>
+          m.installed &&
+          (m.filePath.replace(/\\/g, "/").toLowerCase() === norm ||
+            m.filePath.split(/[\\/]/).pop()?.toLowerCase() === base)
+      ) ?? null;
+    let match = findMatch(models);
+    if (!match && onScanModels) {
+      await onScanModels();
+      match = findMatch(await window.kirea.listModels());
+    }
+    if (match) {
+      onUseModel(match);
+    } else {
+      onToast?.("Downloaded file is not indexed in the vault yet. Try Rescan.", "error");
+    }
+  };
 
   if (civitaiDownloads.length === 0 && hfDownloads.length === 0) {
       return (
@@ -263,14 +294,31 @@ export const DownloadsQueueView: React.FC<DownloadsQueueViewProps> = ({
                       </Button>
                     )}
                     {task.status === "completed" && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => onOpenPath(folderOf(task.targetPath))}
-                      >
-                        <FolderOpen className="w-3.5 h-3.5" />
-                        Open Folder
-                      </Button>
+                      <>
+                        {onUseModel && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() =>
+                              void openDownloadedInCreate(
+                                task.targetPath,
+                                task.targetPath.split(/[\\/]/).pop() ?? task.title
+                              )
+                            }
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            Use in Create
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => onOpenPath(folderOf(task.targetPath))}
+                        >
+                          <FolderOpen className="w-3.5 h-3.5" />
+                          Open Folder
+                        </Button>
+                      </>
                     )}
                   </div>
                 </Card>
@@ -418,16 +466,30 @@ export const DownloadsQueueView: React.FC<DownloadsQueueViewProps> = ({
                     </Button>
                   )}
                   {task.status === "completed" && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() =>
-                        onOpenPath(folderOf(task.targetPath))
-                      }
-                    >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                      Open Folder
-                    </Button>
+                    <>
+                      {onUseModel && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() =>
+                            void openDownloadedInCreate(task.targetPath, task.fileName)
+                          }
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Use in Create
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          onOpenPath(folderOf(task.targetPath))
+                        }
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        Open Folder
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>

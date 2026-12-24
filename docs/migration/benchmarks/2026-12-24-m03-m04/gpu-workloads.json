@@ -1,0 +1,405 @@
+{
+  "startedAt": "2026-12-24T20:41:19.663Z",
+  "libraryApi": {
+    "allUncapped": {
+      "medianMs": 118,
+      "count": 717,
+      "total": 717
+    },
+    "page60": {
+      "medianMs": 6.9,
+      "count": 60,
+      "total": 717
+    },
+    "search": {
+      "medianMs": 3.2,
+      "count": 1,
+      "total": 1
+    },
+    "favorite": {
+      "medianMs": 1.5,
+      "count": 3,
+      "total": 3
+    }
+  },
+  "idleBeforeStart": {
+    "profile": "eco",
+    "pressure": "critical",
+    "vramTotalMB": 16376,
+    "vramUsedMB": 2152,
+    "vramFreeMB": 13910,
+    "vramUsedPct": 13.1,
+    "ramFreeMB": 4989,
+    "ramTotalMB": 31849,
+    "ramUsedPct": 84.3,
+    "cpuUsagePct": 21,
+    "gpuUtilPct": 7,
+    "gpuTempC": 50.19,
+    "gpuPowerW": 43.58,
+    "kireaWsMB": 453.1,
+    "kireaPrivMB": 467,
+    "comfyWsMB": 0,
+    "comfyPrivMB": 0,
+    "activeModel": null,
+    "modelResidency": "empty",
+    "reclaimCount": 0,
+    "oomRecoveryCount": 0,
+    "lastLaunchPlan": null
+  },
+  "launchPlans": {
+    "eco": {
+      "profile": "eco",
+      "args": [
+        "--lowvram",
+        "--disable-smart-memory",
+        "--reserve-vram",
+        "2.0"
+      ],
+      "reserveVramGb": 2,
+      "vramMode": "low",
+      "rationale": "Profile 'eco' selected 'low' VRAM mode (GPU 16376 MiB), 2.0 GiB reserve, smart-memory disabled."
+    },
+    "adaptive": {
+      "profile": "adaptive",
+      "args": [
+        "--reserve-vram",
+        "1.5"
+      ],
+      "reserveVramGb": 1.5,
+      "vramMode": "normal",
+      "rationale": "Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled."
+    },
+    "performance": {
+      "profile": "performance",
+      "args": [
+        "--highvram",
+        "--reserve-vram",
+        "0.8"
+      ],
+      "reserveVramGb": 0.8,
+      "vramMode": "high",
+      "rationale": "Profile 'performance' selected 'high' VRAM mode (GPU 16376 MiB), 0.8 GiB reserve, smart-memory enabled."
+    }
+  },
+  "afterLazyStart": {
+    "startMs": 15929,
+    "snapshot": {
+      "profile": "adaptive",
+      "pressure": "elevated",
+      "vramTotalMB": 16376,
+      "vramUsedMB": 2260,
+      "vramFreeMB": 13802,
+      "vramUsedPct": 13.8,
+      "ramFreeMB": 4297,
+      "ramTotalMB": 31849,
+      "ramUsedPct": 86.5,
+      "cpuUsagePct": 13.4,
+      "gpuUtilPct": 1,
+      "gpuTempC": 50.46,
+      "gpuPowerW": 39.83,
+      "kireaWsMB": 1456.3,
+      "kireaPrivMB": 2943.5,
+      "comfyWsMB": 988.9,
+      "comfyPrivMB": 2516.7,
+      "activeModel": null,
+      "modelResidency": "empty",
+      "reclaimCount": 0,
+      "oomRecoveryCount": 0,
+      "lastLaunchPlan": {
+        "profile": "adaptive",
+        "args": [
+          "--reserve-vram",
+          "1.5"
+        ],
+        "reserveVramGb": 1.5,
+        "vramMode": "normal",
+        "rationale": "Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled."
+      }
+    }
+  },
+  "coldGen": {
+    "model": "illustrious\\flanime_v50f.fp16.safetensors",
+    "wallMs": 8622,
+    "result": {
+      "status": "COMPLETED",
+      "errorKind": "NONE",
+      "errorMessage": null,
+      "progressStep": 12,
+      "progressMax": 12,
+      "peakVramUsedMB": 9312
+    },
+    "snapshot": {
+      "profile": "adaptive",
+      "pressure": "elevated",
+      "vramTotalMB": 16376,
+      "vramUsedMB": 8977,
+      "vramFreeMB": 7085,
+      "vramUsedPct": 54.8,
+      "ramFreeMB": 2965,
+      "ramTotalMB": 31849,
+      "ramUsedPct": 90.7,
+      "cpuUsagePct": 20.8,
+      "gpuUtilPct": 1,
+      "gpuTempC": 53.16,
+      "gpuPowerW": 59.65,
+      "kireaWsMB": 2913.9,
+      "kireaPrivMB": 11381.9,
+      "comfyWsMB": 2424,
+      "comfyPrivMB": 10923.4,
+      "activeModel": "illustrious\\flanime_v50f.fp16.safetensors",
+      "modelResidency": "resident",
+      "reclaimCount": 0,
+      "oomRecoveryCount": 0,
+      "lastLaunchPlan": {
+        "profile": "adaptive",
+        "args": [
+          "--reserve-vram",
+          "1.5"
+        ],
+        "reserveVramGb": 1.5,
+        "vramMode": "normal",
+        "rationale": "Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled."
+      }
+    }
+  },
+  "warmGen": {
+    "model": "illustrious\\flanime_v50f.fp16.safetensors",
+    "wallMs": 8556,
+    "result": {
+      "status": "COMPLETED",
+      "errorKind": "NONE",
+      "errorMessage": null,
+      "progressStep": 12,
+      "progressMax": 12,
+      "peakVramUsedMB": 9330
+    },
+    "snapshot": {
+      "profile": "adaptive",
+      "pressure": "elevated",
+      "vramTotalMB": 16376,
+      "vramUsedMB": 9289,
+      "vramFreeMB": 6773,
+      "vramUsedPct": 56.7,
+      "ramFreeMB": 3016,
+      "ramTotalMB": 31849,
+      "ramUsedPct": 90.5,
+      "cpuUsagePct": 2.4,
+      "gpuUtilPct": 3,
+      "gpuTempC": 51.45,
+      "gpuPowerW": 58.94,
+      "kireaWsMB": 2962.8,
+      "kireaPrivMB": 11427.4,
+      "comfyWsMB": 2442.6,
+      "comfyPrivMB": 10945.1,
+      "activeModel": "illustrious\\flanime_v50f.fp16.safetensors",
+      "modelResidency": "resident",
+      "reclaimCount": 1,
+      "oomRecoveryCount": 0,
+      "lastLaunchPlan": {
+        "profile": "adaptive",
+        "args": [
+          "--reserve-vram",
+          "1.5"
+        ],
+        "reserveVramGb": 1.5,
+        "vramMode": "normal",
+        "rationale": "Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled."
+      }
+    }
+  },
+  "modelSwitchEco": {
+    "model": "illustrious\\prefect_illustrious_v8.fp16.safetensors",
+    "wallMs": 8563,
+    "result": {
+      "status": "COMPLETED",
+      "errorKind": "NONE",
+      "errorMessage": null,
+      "progressStep": 12,
+      "progressMax": 12,
+      "peakVramUsedMB": 9762
+    },
+    "snapshot": {
+      "profile": "eco",
+      "pressure": "critical",
+      "vramTotalMB": 16376,
+      "vramUsedMB": 9762,
+      "vramFreeMB": 6300,
+      "vramUsedPct": 59.6,
+      "ramFreeMB": 3001,
+      "ramTotalMB": 31849,
+      "ramUsedPct": 90.6,
+      "cpuUsagePct": 14.3,
+      "gpuUtilPct": 95,
+      "gpuTempC": 63.59,
+      "gpuPowerW": 260.27,
+      "kireaWsMB": 2968.9,
+      "kireaPrivMB": 11433.3,
+      "comfyWsMB": 2458.2,
+      "comfyPrivMB": 10963.5,
+      "activeModel": "illustrious\\prefect_illustrious_v8.fp16.safetensors",
+      "modelResidency": "resident",
+      "reclaimCount": 2,
+      "oomRecoveryCount": 0,
+      "lastLaunchPlan": {
+        "profile": "adaptive",
+        "args": [
+          "--reserve-vram",
+          "1.5"
+        ],
+        "reserveVramGb": 1.5,
+        "vramMode": "normal",
+        "rationale": "Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled."
+      }
+    }
+  },
+  "cancellation": {
+    "wallMs": 5225,
+    "result": {
+      "status": "CANCELLED",
+      "errorKind": "CANCELLED",
+      "errorMessage": "Execution interrupted by user.",
+      "progressStep": 2,
+      "progressMax": 30,
+      "peakVramUsedMB": 9762
+    },
+    "snapshot": {
+      "profile": "eco",
+      "pressure": "critical",
+      "vramTotalMB": 16376,
+      "vramUsedMB": 4277,
+      "vramFreeMB": 11785,
+      "vramUsedPct": 26.1,
+      "ramFreeMB": 3073,
+      "ramTotalMB": 31849,
+      "ramUsedPct": 90.4,
+      "cpuUsagePct": 16.5,
+      "gpuUtilPct": 0,
+      "gpuTempC": 48.27,
+      "gpuPowerW": 45.78,
+      "kireaWsMB": 2998.7,
+      "kireaPrivMB": 11465.5,
+      "comfyWsMB": 2474.6,
+      "comfyPrivMB": 10982.8,
+      "activeModel": "illustrious\\prefect_illustrious_v8.fp16.safetensors",
+      "modelResidency": "resident",
+      "reclaimCount": 3,
+      "oomRecoveryCount": 0,
+      "lastLaunchPlan": {
+        "profile": "adaptive",
+        "args": [
+          "--reserve-vram",
+          "1.5"
+        ],
+        "reserveVramGb": 1.5,
+        "vramMode": "normal",
+        "rationale": "Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled."
+      }
+    }
+  },
+  "reclaimUnload": {
+    "result": {
+      "reclaimed": true,
+      "stoppedComfy": false,
+      "reason": "manual",
+      "vramFreedMb": 6624,
+      "ramFreedMb": 8,
+      "beforeVramFreeMb": 6863,
+      "afterVramFreeMb": 13487,
+      "beforeRamFreeMb": 3073,
+      "afterRamFreeMb": 3081
+    },
+    "snapshot": {
+      "profile": "eco",
+      "pressure": "critical",
+      "vramTotalMB": 16376,
+      "vramUsedMB": 2575,
+      "vramFreeMB": 13487,
+      "vramUsedPct": 15.7,
+      "ramFreeMB": 3090,
+      "ramTotalMB": 31849,
+      "ramUsedPct": 90.3,
+      "cpuUsagePct": 5.4,
+      "gpuUtilPct": 1,
+      "gpuTempC": 48.08,
+      "gpuPowerW": 59.61,
+      "kireaWsMB": 2982.4,
+      "kireaPrivMB": 4722.2,
+      "comfyWsMB": 2459.8,
+      "comfyPrivMB": 4316.6,
+      "activeModel": null,
+      "modelResidency": "empty",
+      "reclaimCount": 4,
+      "oomRecoveryCount": 0,
+      "lastLaunchPlan": {
+        "profile": "adaptive",
+        "args": [
+          "--reserve-vram",
+          "1.5"
+        ],
+        "reserveVramGb": 1.5,
+        "vramMode": "normal",
+        "rationale": "Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled."
+      }
+    }
+  },
+  "reclaimStop": {
+    "result": {
+      "reclaimed": true,
+      "stoppedComfy": true,
+      "reason": "manual",
+      "vramFreedMb": 80,
+      "ramFreedMb": 2707,
+      "beforeVramFreeMb": 13592,
+      "afterVramFreeMb": 13672,
+      "beforeRamFreeMb": 3091,
+      "afterRamFreeMb": 5798
+    },
+    "snapshot": {
+      "profile": "eco",
+      "pressure": "elevated",
+      "vramTotalMB": 16376,
+      "vramUsedMB": 2390,
+      "vramFreeMB": 13672,
+      "vramUsedPct": 14.6,
+      "ramFreeMB": 5854,
+      "ramTotalMB": 31849,
+      "ramUsedPct": 81.6,
+      "cpuUsagePct": 7.8,
+      "gpuUtilPct": 4,
+      "gpuTempC": 46.26,
+      "gpuPowerW": 41.01,
+      "kireaWsMB": 465.8,
+      "kireaPrivMB": 400.6,
+      "comfyWsMB": 0,
+      "comfyPrivMB": 0,
+      "activeModel": null,
+      "modelResidency": "empty",
+      "reclaimCount": 5,
+      "oomRecoveryCount": 0,
+      "lastLaunchPlan": {
+        "profile": "adaptive",
+        "args": [
+          "--reserve-vram",
+          "1.5"
+        ],
+        "reserveVramGb": 1.5,
+        "vramMode": "normal",
+        "rationale": "Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled."
+      }
+    }
+  },
+  "runtimeStartupLogs": [
+    "[2026-12-24T20:41:22.8574473Z] [resource] Profile 'adaptive' selected 'normal' VRAM mode (GPU 16376 MiB), 1.5 GiB reserve, smart-memory enabled.",
+    "[2026-12-24T20:41:36.2639296Z] [startup] tcp_ready_ms=13401",
+    "[2026-12-24T20:41:36.5107947Z] [startup] api_ready_ms=13648",
+    "[2026-12-24T20:41:46.9760706Z] [resource] Trimmed ComfyUI cache while keeping model resident (elevated_cache_trim: System RAM usage is 90.7% (threshold 86.0%).).",
+    "[2026-12-24T20:41:55.851147Z] [resource] Reclaimed ComfyUI memory (eco_model_switch: System RAM usage is 90.5% (critical threshold 82.0%).).",
+    "[2026-12-24T20:42:04.4910023Z] [resource] Reclaimed ComfyUI memory (critical_memory_pressure: System RAM usage is 90.5% (critical threshold 82.0%).).",
+    "[2026-12-24T20:42:10.2846986Z] [resource] Reclaim (manual): reclaimed=true, stopped_comfy=false, VRAM free 6863 -> 13487 MiB, RAM free 3073 -> 3081 MiB.",
+    "[2026-12-24T20:42:14.2980433Z] [resource] Reclaim (manual): reclaimed=true, stopped_comfy=true, VRAM free 13592 -> 13672 MiB, RAM free 3091 -> 5798 MiB."
+  ],
+  "cleanedUp": {
+    "jobs": 4,
+    "images": 3
+  }
+}

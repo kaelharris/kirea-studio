@@ -1,0 +1,120 @@
+{
+  "startedAt": "2026-12-24T20:33:38.768Z",
+  "createUi": {
+    "createHasLoraBtn": false,
+    "createHasModelsBtn": false,
+    "createHasReadyOrMissing": false,
+    "createHasVramFit": false,
+    "loraModalOpened": false
+  },
+  "modelHubUi": {
+    "animaUseBtn": false,
+    "animaReadyPill": true,
+    "mossUseBtn": false,
+    "mossReadyPill": true
+  },
+  "validationMatrix": {
+    "illustriousCompatibleLora": [],
+    "sdxlCrossPairOnIllustrious": [
+      {
+        "field": "loras",
+        "severity": "warning",
+        "message": "LoRA 'smoke_test_animixy_lora.safetensors' is SDXL-family cross-paired with illustrious."
+      }
+    ],
+    "ponyIncompatibleOnIllustrious": [
+      {
+        "field": "loras",
+        "severity": "error",
+        "message": "LoRA 'pony\\multiple_insertions_v0.2-pony.safetensors' (pony) is incompatible with illustrious models."
+      }
+    ],
+    "animaIncompatibleOnIllustrious": [
+      {
+        "field": "loras",
+        "severity": "error",
+        "message": "LoRA 'anima\\anima-highres-aesthetic-boost.safetensors' (anima) is incompatible with illustrious models."
+      }
+    ],
+    "animaCompatibleLora": [],
+    "krea2Dependencies": [],
+    "mossDependencies": []
+  },
+  "downloadsHealth": {
+    "catalogCount": 13,
+    "genericDownloadsCount": 2,
+    "civitaiDownloadsCount": 16,
+    "civitaiTest": {
+      "authenticated": true,
+      "message": "Authenticated. Gated and early-access models are available.",
+      "ok": true
+    },
+    "hfTest": {
+      "authenticated": false,
+      "message": "Anonymous browsing works. Add a token for gated repositories.",
+      "ok": true,
+      "username": null
+    }
+  },
+  "generations": {
+    "illustrious_with_lora": {
+      "workflowId": "t2i_illustrious_base",
+      "model": "illustrious\\flanime_v50f.fp16.safetensors",
+      "wallMs": 9732,
+      "status": "COMPLETED",
+      "errorKind": "NONE",
+      "errorMessage": null,
+      "progressStep": 8,
+      "progressMax": 8,
+      "outputCount": 1,
+      "peakVramUsedMB": 10057
+    },
+    "anima_split_dit": {
+      "workflowId": "t2i_anima_base",
+      "model": "anima\\2.9V8.safetensors",
+      "wallMs": 11696,
+      "status": "COMPLETED",
+      "errorKind": "NONE",
+      "errorMessage": null,
+      "progressStep": 8,
+      "progressMax": 8,
+      "outputCount": 1,
+      "peakVramUsedMB": 10380
+    },
+    "krea2_turbo": {
+      "workflowId": "t2i_krea2_base",
+      "model": "krea2\\lustify-v10-krea-turbo-fp8.safetensors",
+      "status": "SUBMIT_ERROR",
+      "errorMessage": "Error: Job timeout: job_5894770e09ac",
+      "wallMs": 180435
+    },
+    "moss_image_split": {
+      "workflowId": "t2i_moss_image",
+      "model": "moss_image\\PornMaster_Moss_MIX_V2_int8_convrot.safetensors",
+      "wallMs": 50151,
+      "status": "COMPLETED",
+      "errorKind": "NONE",
+      "errorMessage": null,
+      "progressStep": 6,
+      "progressMax": 6,
+      "outputCount": 1,
+      "peakVramUsedMB": 15469
+    }
+  },
+  "reclaimStop": {
+    "reclaimed": true,
+    "stoppedComfy": true,
+    "reason": "manual",
+    "vramFreedMb": 10353,
+    "ramFreedMb": 4080,
+    "beforeVramFreeMb": 4561,
+    "afterVramFreeMb": 14914,
+    "beforeRamFreeMb": 5104,
+    "afterRamFreeMb": 9184
+  },
+  "cleanedUp": {
+    "jobs": 4,
+    "images": 4
+  },
+  "errors": []
+}

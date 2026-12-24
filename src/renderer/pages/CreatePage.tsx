@@ -169,6 +169,36 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
           nativeTxt2ImgOnly={props.nativeTxt2ImgOnly}
           jobs={props.jobs}
           onToast={props.onToast}
+          currentArch={ctrl.currentArch}
+          modelDependencies={ctrl.modelDependencies}
+          hardwareFit={ctrl.hardwareFit}
+          currentSamplingProfile={ctrl.currentSamplingProfile}
+          isSamplingCustomized={ctrl.isSamplingCustomized}
+          compatibleLoraCount={ctrl.compatibleLoraCount}
+          loraWarnings={ctrl.loraWarnings}
+          resourceProfile={props.settings.resourceProfile ?? "adaptive"}
+          onOpenLoraPicker={() => ctrl.setLoraPickerOpen(true)}
+          onRemoveLora={(index) =>
+            setDraft((prev) => ({
+              ...prev,
+              loras: prev.loras.filter((_, idx) => idx !== index),
+            }))
+          }
+          onApplyPresetHints={ctrl.applyPresetPromptHints}
+          onRestoreSampling={ctrl.restoreRecommendedSamplingProfile}
+          onSelectResourceProfile={(profile) => {
+            void props.onUpdateSettings({
+              resourceProfile: profile,
+              performanceProfile:
+                profile === "eco"
+                  ? "memory_saver"
+                  : profile === "performance"
+                    ? "quality"
+                    : "balanced",
+            });
+            props.onToast(`Switched Resource Engine to ${profile}.`);
+          }}
+          onOpenModels={props.onOpenModels}
         />
       ) : !props.nativeTxt2ImgOnly ? (
       <div className="flex min-h-0 flex-1 gap-0">

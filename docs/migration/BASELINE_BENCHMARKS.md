@@ -196,4 +196,56 @@ Raw JSON: `benchmarks/2026-12-24-m02/tauri-shell.json` (5× shell/Library runs v
 
 Startup breakdown note: `tcp_ready_ms` (`11,312 ms`) measures TES ComfyUI's Python/PyTorch/CUDA import and server bind — the hard floor outside Rust. Rust's TCP probe + HTTP readiness + immediate `runtime-changed` emit added only `243 ms` (`api_ready_ms=11555`) before returning, with `/object_info` node count warmed asynchronously. All 4 benchmark jobs and 3 temporary generated images were cleaned up automatically (`residual=0`).
 
+## Milestone 03 + 04 — Intelligent Creation benchmark & multi-architecture qualification (2026-12-24)
+
+Raw JSON: `benchmarks/2026-12-24-m03-m04/tauri-shell.json` (5× shell/Library runs), `benchmarks/2026-12-24-m03-m04/gpu-workloads.json` (RTX 4070 Ti SUPER Resource Engine run), and `benchmarks/2026-12-24-m03-m04/multi-arch-qualification.json` (live Create 2.0 / Model Hub 2.0 / LoRA matrix / 4-architecture generation qualification). Release binary: `kirea-studio.exe` (`28,829,184` bytes / `27.49 MiB`), NSIS installer: `release/Kirea-Studio-Setup-1.1.1-win-x64.exe` (`9,777,309` bytes / `9.32 MiB`).
+
+### Bundle Split (Vite Production Build)
+
+| Metric | M01 Monolith | M02 Atelier | M03+M04 Intelligent Creation |
+|---|---:|---:|---:|
+| Initial JS chunk (`dist/assets/index-*.js`) | 1,101.19 kB | 682.57 kB | **693.42 kB** (+10.85 kB vs M02, **−37.0%** vs M01) |
+| `ModelsPage` lazy chunk | — | 96.70 kB | **100.77 kB** (+4.07 kB for Model Hub 2.0) |
+
+### Shell & Library vs M02 Baseline
+
+| Metric (median of 5) | M02 Atelier | M03+M04 Intelligent Creation | Delta |
+|---|---:|---:|---|
+| Renderer-ready startup | 407.8 ms (370.5–423.3) | **402 ms** (367–960; run 1 outlier) | **−1.4%** |
+| Idle working set | 420.6 MiB | **423.0 MiB** (4/5 runs 417.0–423.7; run 4: 501.5) | Flat (+2.4 MiB) |
+| Idle private bytes | 258.8 MiB | **263.7 MiB** (4/5 runs 260.1–267.9; run 4: 956.5) | Flat (+4.9 MiB) |
+| Idle CPU (16 logical CPUs) | 0.36% | **0.39%** | Flat (+0.03%) |
+| `listLibraryMedia` (`limit: 60`) | 7.1 ms | **6.9 ms** | **−2.8%** |
+| Library UI settle (navigate → 60 cards) | 60.8 ms | **59 ms** (run 4: 376 ms) | **−3.0%** |
+| Library UI filter-to-result | 224.2 ms | **225 ms** | Flat |
+| Residual PIDs after close | 0 / 5 | 0 / 5 | Pass |
+
+> Profile note: `generated_images` changed from `721` to `717` between shell Run 3 and Run 4 (`20:40–20:41`). Diffing against the M00.5 backup shows those 4 rows (`img_4dadf50a-0b1`, `img_001b8512-5f4`, `img_fb6e537f-f83`, `img_2d2599e3-7cb` from `2026-12-24T14:07–14:13`) already had missing PNG files on disk; no benchmark harness calls `deleteImage` on pre-existing records. The M00.5 backup remains intact.
+
+### Real RTX 4070 Ti SUPER Resource Engine Workloads vs M02
+
+| Phase | M02 Wall Time | M03+M04 Wall Time | Peak / Post VRAM | Notes |
+|---|---:|---:|---:|---|
+| Lazy ComfyUI start (`adaptive`) | 13,830 ms | **15,929 ms** | 2,260 MiB (13.8%) | `tcp_ready_ms=13401` (Python/PyTorch floor), `api_ready_ms=13648` (+247 ms API ready) |
+| Cold gen (`flanime_v50f`, 12 steps) | 9,124 ms | **8,622 ms** | 9,312 peak / 8,977 post | `COMPLETED` |
+| Warm gen (`flanime_v50f`, 12 steps) | 8,650 ms | **8,556 ms** | 9,330 peak | **Model kept resident** (`elevated_cache_trim` at 90.7% RAM) |
+| Eco model switch (`prefect_illustrious_v8`, 12 steps) | 8,628 ms | **8,563 ms** | 9,762 peak | `eco_model_switch` (`reclaimCount: 2`) |
+| Cancellation (30 steps, step 2) | 5,247 ms | **5,225 ms** | 9,762 peak / 4,277 post | `CANCELLED`, `critical_memory_pressure` |
+| Manual `/free` unload (`reclaimResources(false)`) | — | — | 2,575 MiB (15.7%) | **Freed 6,624 MiB VRAM** (`6,863 → 13,487 MiB` free) |
+| Full engine stop (`reclaimResources(true)`) | — | — | 2,390 MiB (14.6%) | **Freed 2,707 MiB RAM**, Kirea `465.8 / 400.6 MiB`, `cleanedUp: {4, 3}`, `residual=0` |
+
+### Multi-Architecture Live Qualification (`1024×1024`, RTX 4070 Ti SUPER)
+
+| Architecture / Case | Model | Result | Wall Time | Peak VRAM |
+|---|---|---|---:|---:|
+| `illustrious` + compatible LoRA | `flanime_v50f.fp16.safetensors` + `Body Type Slider` | **`COMPLETED`** (1 img) | **9,732 ms** | 10,057 MiB |
+| `anima` Split DiT | `2.9V8.safetensors` + `qwen_3_06b_base` + `qwen_image_vae` | **`COMPLETED`** (1 img) | **11,696 ms** | 10,380 MiB |
+| `moss_image` Split Pipeline | `PornMaster_Moss_MIX_V2_int8_convrot` + `qwen3.5_9b_w4a8_gptq` + `flux2-vae_small` | **`COMPLETED`** (1 img) | **50,151 ms** | 15,469 MiB |
+| `krea2` Turbo (17.1 GB > 16 GB VRAM) | `lustify-v10-krea-turbo-fp8` + `qwen3vl_4b_fp8_scaled` + `ae` | **Client 180 s poll timeout** (image saved & cleaned up: `cleanedUp: { jobs: 4, images: 4 }`) | >180 s (offload) | — |
+
+- **Live `validateJob()` compatibility matrix (7/7 exact):** Illustrious+Illustrious LoRA clean, SDXL cross-pair on Illustrious emits warning only, Pony & Anima LoRAs on Illustrious emit blocking errors, Anima+Anima LoRA clean, Krea 2 & MOSS dependencies clean.
+- **Download stack health:** curated catalog (`13`), generic downloads (`2`), Civitai downloads (`16`), Civitai connection **`ok: true, authenticated: true`**, Hugging Face connection **`ok: true`** (anonymous browsing verified).
+- **Cleanup & reclamation:** `reclaimStop` freed **`+10,353 MiB` VRAM** (`4,561 → 14,914 MiB`) and **`+4,080 MiB` RAM** (`5,104 → 9,184 MiB`), `errors: []`, `residual=0`.
+
+
 

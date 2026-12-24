@@ -1156,6 +1156,90 @@ pub(crate) fn validate_generation_request(
         });
     }
 
+    // Warn (never block) when split-pipeline companion artifacts are absent from the vault scan.
+    if !installed_models.is_empty() {
+        let has_model = |cat: &str, pred: &dyn Fn(&str) -> bool| -> bool {
+            installed_models.iter().any(|m| {
+                m.category == cat
+                    && pred(&format!("{} {}", m.name, m.relative_path).to_ascii_lowercase())
+            })
+        };
+        if is_anima_workflow(workflow_id) {
+            if !has_model("text_encoder", &|n| n.contains("qwen_3_06b")) {
+                issues.push(ValidationIssue {
+                    field: "dependencies",
+                    severity: "warning",
+                    message: "Missing Anima text encoder (qwen_3_06b_base.safetensors).".into(),
+                });
+            }
+            if !has_model("vae", &|n| n.contains("qwen_image_vae")) {
+                issues.push(ValidationIssue {
+                    field: "dependencies",
+                    severity: "warning",
+                    message: "Missing Anima VAE (qwen_image_vae.safetensors).".into(),
+                });
+            }
+        } else if is_krea2_workflow(workflow_id) {
+            if !has_model("text_encoder", &|n| {
+                n.contains("qwen3vl_4b") || n.contains("qwen3_vl_4b") || n.contains("qwen3-vl-4b")
+            }) {
+                issues.push(ValidationIssue {
+                    field: "dependencies",
+                    severity: "warning",
+                    message: "Missing Krea 2 text encoder (qwen3vl_4b_fp8_scaled.safetensors)."
+                        .into(),
+                });
+            }
+            if !has_model("vae", &|n| n.contains("ae")) {
+                issues.push(ValidationIssue {
+                    field: "dependencies",
+                    severity: "warning",
+                    message: "Missing Krea 2 VAE (ae.safetensors).".into(),
+                });
+            }
+        } else if is_moss_workflow(workflow_id) {
+            if !has_model("text_encoder", &|n| {
+                n.contains("qwen3.5_9b")
+                    || n.contains("qwen3.5-9b")
+                    || n.contains("qwen3_5_9b")
+                    || n.contains("qwen35_9b")
+            }) {
+                issues.push(ValidationIssue {
+                    field: "dependencies",
+                    severity: "warning",
+                    message: "Missing MOSS-Image text encoder (qwen3.5_9b_w4a8_gptq.safetensors)."
+                        .into(),
+                });
+            }
+            if !has_model("vae", &|n| {
+                n.contains("flux2-vae_small")
+                    || n.contains("flux2_vae_small")
+                    || n.contains("flux2-vae-small")
+            }) {
+                issues.push(ValidationIssue {
+                    field: "dependencies",
+                    severity: "warning",
+                    message: "Missing MOSS-Image VAE (flux2-vae_small.safetensors).".into(),
+                });
+            }
+        } else if workflow_id == "t2i_z_image_turbo" {
+            if !has_model("text_encoder", &|n| n.contains("qwen_3_4b")) {
+                issues.push(ValidationIssue {
+                    field: "dependencies",
+                    severity: "warning",
+                    message: "Missing Z-Image text encoder (qwen_3_4b.safetensors).".into(),
+                });
+            }
+            if !has_model("vae", &|n| n.contains("ae")) {
+                issues.push(ValidationIssue {
+                    field: "dependencies",
+                    severity: "warning",
+                    message: "Missing Z-Image VAE (ae.safetensors).".into(),
+                });
+            }
+        }
+    }
+
     issues
 }
 
@@ -3234,7 +3318,7 @@ mod tests {
             "loras": []
         });
         let issues = validate_generation_request(&anima_req, &models);
-        assert!(issues.is_empty(), "{issues:?}");
+        assert!(issues.iter().all(|i| i.severity != "error"), "{issues:?}");
         let (_, anima_graph) =
             build_comfy_prompt_graph(&anima_req, None, None, &models, "kirea", 9, true)
                 .expect("anima graph");
@@ -3315,5 +3399,144 @@ mod tests {
             bad_issues.iter().any(|i| i.severity == "error"),
             "{bad_issues:?}"
         );
+    }
+
+    #[test]
+    fn split_pipeline_validation_warns_when_companion_artifacts_missing() {
+        let missing_models = vec![
+            sample_model("anima\\2.9V8.safetensors", "diffusion_model", "anima"),
+            sample_model("krea2\\lustify.safetensors", "checkpoint", "krea2"),
+            sample_model(
+                "moss_image\\mix.safetensors",
+                "diffusion_model",
+                "moss_image",
+            ),
+        ];
+        for (wf, ckpt) in [
+            ("t2i_anima_base", "anima\\2.9V8.safetensors"),
+            ("t2i_krea2_base", "krea2\\lustify.safetensors"),
+            ("t2i_moss_image", "moss_image\\mix.safetensors"),
+        ] {
+            let req = json!({
+                "workflowId": wf, "mode": "txt2img", "prompt": "portrait",
+                "negativePrompt": "", "checkpoint": ckpt, "width": 1024, "height": 1024,
+                "steps": 12, "cfg": 4.0, "sampler": "euler", "scheduler": "simple",
+                "batchSize": 1, "loras": []
+            });
+            let issues = validate_generation_request(&req, &missing_models);
+            assert!(
+                issues.iter().all(|i| i.severity != "error"),
+                "{wf}: {issues:?}"
+            );
+            let dep_warnings: Vec<_> = issues
+                .iter()
+                .filter(|i| i.field == "dependencies")
+                .collect();
+            assert_eq!(dep_warnings.len(), 2, "{wf}: {dep_warnings:?}");
+        }
+
+        let complete_models = vec![
+            sample_model("anima\\2.9V8.safetensors", "diffusion_model", "anima"),
+            sample_model("qwen_3_06b_base.safetensors", "text_encoder", "anima"),
+            sample_model("qwen_image_vae.safetensors", "vae", "anima"),
+            sample_model("krea2\\lustify.safetensors", "checkpoint", "krea2"),
+            sample_model("qwen3vl_4b_fp8_scaled.safetensors", "text_encoder", "krea2"),
+            sample_model("ae.safetensors", "vae", "flux"),
+            sample_model(
+                "moss_image\\mix.safetensors",
+                "diffusion_model",
+                "moss_image",
+            ),
+            sample_model(
+                "qwen3.5_9b_w4a8_gptq.safetensors",
+                "text_encoder",
+                "unknown",
+            ),
+            sample_model("flux2-vae_small.safetensors", "vae", "moss_image"),
+        ];
+        for (wf, ckpt) in [
+            ("t2i_anima_base", "anima\\2.9V8.safetensors"),
+            ("t2i_krea2_base", "krea2\\lustify.safetensors"),
+            ("t2i_moss_image", "moss_image\\mix.safetensors"),
+        ] {
+            let req = json!({
+                "workflowId": wf, "mode": "txt2img", "prompt": "portrait",
+                "negativePrompt": "", "checkpoint": ckpt, "width": 1024, "height": 1024,
+                "steps": 12, "cfg": 4.0, "sampler": "euler", "scheduler": "simple",
+                "batchSize": 1, "loras": []
+            });
+            let issues = validate_generation_request(&req, &complete_models);
+            assert!(
+                issues.is_empty(),
+                "{wf} should be clean when deps installed: {issues:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn lora_compatibility_validation_blocks_mismatch_and_warns_cross_pair() {
+        let models = vec![
+            sample_model("illustrious\\base.safetensors", "checkpoint", "illustrious"),
+            sample_model("loras\\il_ok.safetensors", "lora", "illustrious"),
+            sample_model("loras\\sdxl_pair.safetensors", "lora", "sdxl"),
+            sample_model("loras\\pony_bad.safetensors", "lora", "pony"),
+            sample_model("loras\\anima_bad.safetensors", "lora", "anima"),
+        ];
+        let base_req = |lora: &str| {
+            json!({
+                "workflowId": "t2i_illustrious_base", "mode": "txt2img", "prompt": "girl",
+                "negativePrompt": "", "checkpoint": "illustrious\\base.safetensors",
+                "width": 1024, "height": 1024, "steps": 20, "cfg": 6.0,
+                "sampler": "euler", "scheduler": "normal", "batchSize": 1,
+                "loras": [{ "name": lora, "strengthModel": 0.8, "strengthClip": 0.8 }]
+            })
+        };
+        assert!(
+            validate_generation_request(&base_req("loras\\il_ok.safetensors"), &models).is_empty()
+        );
+        let cross = validate_generation_request(&base_req("loras\\sdxl_pair.safetensors"), &models);
+        assert_eq!(cross.len(), 1);
+        assert_eq!(cross[0].severity, "warning");
+        for bad in [
+            "loras\\pony_bad.safetensors",
+            "loras\\anima_bad.safetensors",
+        ] {
+            let errs = validate_generation_request(&base_req(bad), &models);
+            assert!(
+                errs.iter()
+                    .any(|i| i.severity == "error" && i.field == "loras"),
+                "{bad}: {errs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn builds_krea2_for_both_checkpoint_and_diffusion_model() {
+        for (cat, loader) in [
+            ("checkpoint", "CheckpointLoaderSimple"),
+            ("diffusion_model", "UNETLoader"),
+        ] {
+            let models = vec![
+                sample_model(
+                    "krea2\\lustify-v10-krea-turbo-fp8.safetensors",
+                    cat,
+                    "krea2",
+                ),
+                sample_model("qwen3vl_4b_fp8_scaled.safetensors", "text_encoder", "krea2"),
+                sample_model("ae.safetensors", "vae", "flux"),
+            ];
+            let req = json!({
+                "workflowId": "t2i_krea2_base", "mode": "txt2img", "prompt": "portrait",
+                "negativePrompt": "", "checkpoint": "krea2\\lustify-v10-krea-turbo-fp8.safetensors",
+                "width": 1024, "height": 1024, "steps": 8, "cfg": 1.0,
+                "sampler": "euler", "scheduler": "simple", "batchSize": 1, "loras": []
+            });
+            let issues = validate_generation_request(&req, &models);
+            assert!(issues.is_empty(), "{cat}: {issues:?}");
+            let (_, graph) = build_comfy_prompt_graph(&req, None, None, &models, "kirea", 9, true)
+                .expect("krea2 graph");
+            assert_eq!(graph["28"]["class_type"], loader);
+            assert_eq!(graph["30"]["inputs"]["type"], "krea2");
+        }
     }
 }

@@ -6,10 +6,15 @@ import {
   resolveDimensionsForAspect,
 } from "../shared/aspect-ratios";
 import {
+  ARCHITECTURE_LABELS,
+  evaluateLoraCompatibility,
   getEffectiveArchitecture,
   getEffectiveModelInfo,
 } from "../shared/model-utils";
+import { resolveModelSamplingProfile } from "../shared/model-presets";
+import { detectModelVariant } from "../shared/sampling-profiles";
 import type { GeneratedImageRecord, PerformanceProfile } from "../shared/types";
+import type { ModelHubFilterRequest } from "./components/create/create-helpers";
 import { RuntimeSetupBanner } from "./components/RuntimeSetupBanner";
 import { Badge, Button, ContextMenuProvider } from "./components/ui/Primitives";
 import { CreatePage } from "./pages/CreatePage";
@@ -145,6 +150,19 @@ export const App: React.FC = () => {
     videoId?: string;
   } | null>(null);
   const clearLibraryFocus = React.useCallback(() => setLibraryFocus(null), []);
+  const [modelsFilterRequest, setModelsFilterRequest] =
+    React.useState<ModelHubFilterRequest | null>(null);
+  const openModelsWithFilter = React.useCallback(
+    (filter?: ModelHubFilterRequest) => {
+      if (filter) setModelsFilterRequest(filter);
+      setActivePage("models");
+    },
+    [setActivePage]
+  );
+  const consumeModelsFilter = React.useCallback(
+    () => setModelsFilterRequest(null),
+    []
+  );
 
   // The viewer navigates within the collection that launched it. Pages that
   // show a filtered list pass that list so arrow keys cannot escape the filter.
@@ -381,6 +399,7 @@ export const App: React.FC = () => {
               models={models}
               workflows={workflows}
               samplersAndSchedulers={samplersAndSchedulers}
+              hardware={hardware}
               jobs={jobs}
               images={images}
               recipes={recipes}
@@ -406,6 +425,7 @@ export const App: React.FC = () => {
                 ]);
               }}
               onUpdateSettings={handleUpdateSettings}
+              onOpenModels={openModelsWithFilter}
               onToast={pushToast}
             />
           )}
@@ -501,6 +521,8 @@ export const App: React.FC = () => {
               settings={settings}
               hardware={hardware}
               workflows={workflows}
+              initialFilter={modelsFilterRequest}
+              onConsumeInitialFilter={consumeModelsFilter}
               managedModelsRootHint={
                 settings.cacheDirectory
                   ? settings.cacheDirectory.replace(/[\\/]cache$/i, "\\models")
@@ -535,11 +557,23 @@ export const App: React.FC = () => {
               onUseModel={(model) => {
                 if (model.category === "lora") {
                   const info = getEffectiveModelInfo(model);
+                  const currentCkpt = models.find((m) => m.relativePath === draft.checkpoint);
+                  const currentArch = currentCkpt
+                    ? getEffectiveArchitecture(currentCkpt)
+                    : "unknown";
+                  const compat = evaluateLoraCompatibility(info.architecture, currentArch);
+                  if (!compat.compatible && currentArch !== "unknown" && info.architecture !== "unknown") {
+                    pushToast(
+                      `${info.name} (${ARCHITECTURE_LABELS[info.architecture]}) is incompatible with ${ARCHITECTURE_LABELS[currentArch]}. Switch the base model first.`,
+                      "error"
+                    );
+                    return;
+                  }
                   const activeWf = workflows.find((w) => w.id === draft.workflowId);
                   const isIllustrious =
                     activeWf?.id === "t2i_illustrious_base" ||
                     activeWf?.id === "i2i_illustrious_base" ||
-                    (models.find((m) => m.relativePath === draft.checkpoint)?.architecture === "illustrious" &&
+                    (currentArch === "illustrious" &&
                       (draft.workflowId === "t2i_sdxl_base" || draft.workflowId === "i2i_sdxl_base"));
                   const maxLoras = isIllustrious ? 10 : (activeWf?.maxLoras ?? 4);
                   if (draft.loras.some((l) => l.name === model.relativePath)) {
@@ -565,7 +599,11 @@ export const App: React.FC = () => {
                     ],
                   }));
                   setActivePage("create");
-                  pushToast(`Added ${info.name} to the LoRA stack.`);
+                  pushToast(
+                    compat.level === "cross-paired"
+                      ? `Added ${info.name} (SDXL-family cross-pair with ${ARCHITECTURE_LABELS[currentArch]}).`
+                      : `Added ${info.name} to the LoRA stack.`
+                  );
                   return;
                 }
 
@@ -585,9 +623,16 @@ export const App: React.FC = () => {
                 }
 
                 const arch = getEffectiveArchitecture(model);
+                const variant = detectModelVariant(model.relativePath);
+                const profile = resolveModelSamplingProfile({
+                  modelPath: `${model.relativePath} ${model.name}`,
+                  family: arch,
+                  variant,
+                  task: "txt2img",
+                });
                 const isBase = model.relativePath.toLowerCase().includes("moss_image_base_");
-                const isTurbo = model.relativePath.toLowerCase().includes("turbo") || model.name.toLowerCase().includes("turbo");
-                const wfId =
+                const isTurbo = variant === "turbo" || model.name.toLowerCase().includes("turbo");
+                const fallbackWfId =
                   arch === "z_image"
                     ? "t2i_z_image_turbo"
                     : arch === "anima"
@@ -596,15 +641,19 @@ export const App: React.FC = () => {
                         ? "t2i_krea2_base"
                         : arch === "illustrious"
                           ? "t2i_illustrious_base"
-                        : arch === "moss_image"
-                          ? isTurbo
-                            ? "t2i_moss_image_turbo"
-                            : isBase
-                              ? "t2i_moss_image_base"
-                              : "t2i_moss_image"
-                          : arch === "sd15"
-                            ? "t2i_sd15_base"
-                            : "t2i_sdxl_base";
+                          : arch === "moss_image"
+                            ? isTurbo
+                              ? "t2i_moss_image_turbo"
+                              : isBase
+                                ? "t2i_moss_image_base"
+                                : "t2i_moss_image"
+                            : arch === "sd15"
+                              ? "t2i_sd15_base"
+                              : "t2i_sdxl_base";
+                const profileWf = workflows.find(
+                  (w) => w.id === profile.workflowId && w.mode === "txt2img"
+                );
+                const wfId = profileWf?.id ?? fallbackWfId;
                 const wf = workflows.find((w) => w.id === wfId);
                 const dims = resolveDimensionsForAspect(
                   draft.aspectRatio,
@@ -612,24 +661,36 @@ export const App: React.FC = () => {
                   settings.performanceProfile,
                   dimensionBoundsFromWorkflow(wf)
                 );
+                const maxLoras =
+                  arch === "illustrious" || wfId === "t2i_illustrious_base"
+                    ? 10
+                    : (wf?.maxLoras ?? 4);
+                const compatibleLoras = draft.loras.filter((sel) => {
+                  const found = models.find((m) => m.relativePath === sel.name);
+                  if (!found) return false;
+                  return evaluateLoraCompatibility(getEffectiveArchitecture(found), arch).compatible;
+                });
+                const droppedCount = draft.loras.length - Math.min(compatibleLoras.length, maxLoras);
+
                 setDraft((p) => ({
                   ...p,
                   mode: "txt2img",
+                  workspaceWorkflow: "generate",
                   workflowId: wfId,
                   checkpoint: model.relativePath,
                   width: dims.width,
                   height: dims.height,
-                  ...(wf && (arch === "z_image" || arch === "moss_image" || arch === "anima")
-                    ? {
-                        steps: wf.defaults.steps,
-                        cfg: wf.defaults.cfg,
-                        sampler: wf.defaults.sampler,
-                        scheduler: wf.defaults.scheduler,
-                      }
-                    : {}),
+                  steps: profile.sampling.steps,
+                  cfg: profile.sampling.cfg,
+                  sampler: profile.sampling.sampler,
+                  scheduler: profile.sampling.scheduler,
+                  denoise: 1.0,
+                  loras: compatibleLoras.slice(0, maxLoras),
                 }));
                 setActivePage("create");
-                pushToast(`Selected ${getEffectiveModelInfo(model).name} in Create Studio.`);
+                const presetNote = profile.modelPreset ? ` (${profile.modelPreset.name} preset)` : "";
+                const prunedNote = droppedCount > 0 ? ` · ${droppedCount} incompatible LoRA${droppedCount === 1 ? "" : "s"} cleared` : "";
+                pushToast(`Loaded ${getEffectiveModelInfo(model).name}${presetNote}${prunedNote}.`);
               }}
               onDeleteModel={async (filePath) => {
                 await window.kirea.deleteModel(filePath);

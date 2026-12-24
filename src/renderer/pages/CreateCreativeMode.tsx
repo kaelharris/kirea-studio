@@ -3,9 +3,11 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  Cpu,
   FolderOpen,
   Heart,
   ImagePlus,
+  Layers,
   RotateCcw,
   Sparkles,
   Square,
@@ -16,7 +18,6 @@ import {
   Eraser,
   Copy,
   Maximize2,
-  BookmarkPlus,
   FolderOpen as FolderIcon,
 } from "lucide-react";
 import {
@@ -25,6 +26,16 @@ import {
   formatAspectRatio,
   inferModelArchitecture,
 } from "../../shared/aspect-ratios";
+import {
+  ARCHITECTURE_LABELS,
+  architectureBadgeTone,
+} from "../../shared/model-utils";
+import type {
+  CompatibilityCounts,
+  HardwareFitAssessment,
+  ModelDependencyStatus,
+} from "../../shared/model-intelligence";
+import type { ModelSamplingProfile } from "../../shared/sampling-profiles";
 import { PROMPT_SNIPPETS, STUDIO_PRESETS } from "../../shared/presets";
 import type {
   CharacterProfile,
@@ -32,9 +43,12 @@ import type {
   GenerationJob,
   GenerationRequest,
   LoraRecipe,
+  ModelArchitecture,
+  ResourceProfile,
   RuntimeState,
   ValidationIssue,
 } from "../../shared/types";
+import type { ModelHubFilterRequest } from "../components/create/create-helpers";
 import {
   Badge,
   Button,
@@ -102,6 +116,20 @@ interface CreateCreativeModeProps {
   onDeleteJob?: (jobId: string) => Promise<void> | void;
   onToast?: (msg: string, tone?: "info" | "error") => void;
   nativeTxt2ImgOnly?: boolean;
+  currentArch?: ModelArchitecture;
+  modelDependencies?: ModelDependencyStatus;
+  hardwareFit?: HardwareFitAssessment;
+  currentSamplingProfile?: ModelSamplingProfile;
+  isSamplingCustomized?: boolean;
+  compatibleLoraCount?: CompatibilityCounts;
+  loraWarnings?: GenerationRequest["loras"];
+  resourceProfile?: ResourceProfile;
+  onOpenLoraPicker?: () => void;
+  onRemoveLora?: (index: number) => void;
+  onApplyPresetHints?: () => void;
+  onRestoreSampling?: () => void;
+  onSelectResourceProfile?: (profile: ResourceProfile) => void;
+  onOpenModels?: (filter?: ModelHubFilterRequest) => void;
 }
 
 export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
@@ -136,6 +164,20 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
   onDeleteJob,
   onToast,
   nativeTxt2ImgOnly = false,
+  currentArch,
+  modelDependencies,
+  hardwareFit,
+  currentSamplingProfile,
+  isSamplingCustomized = false,
+  compatibleLoraCount,
+  loraWarnings = [],
+  resourceProfile = "adaptive",
+  onOpenLoraPicker,
+  onRemoveLora,
+  onApplyPresetHints,
+  onRestoreSampling,
+  onSelectResourceProfile,
+  onOpenModels,
 }) => {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [showNegative, setShowNegative] = useState(false);
@@ -761,8 +803,79 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
       </div>
 
       <div className="shrink-0 border-t border-border bg-surface-elevated">
-        <div className="mx-auto w-full max-w-[1240px] space-y-2 px-4 sm:px-5 py-3">
-          {(activeCharacter || hasReference || activeRecipe) && (
+        <div className="mx-auto w-full max-w-[1240px] space-y-2 px-4 sm:px-5 py-2.5">
+          {!nativeTxt2ImgOnly && currentArch && (
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono">
+              <Badge tone={architectureBadgeTone(currentArch)}>
+                {ARCHITECTURE_LABELS[currentArch]}
+              </Badge>
+              <span className="text-fg-muted tabular-nums">
+                {draft.sampler} · {draft.steps}s · CFG {draft.cfg}
+              </span>
+              {isSamplingCustomized && onRestoreSampling && (
+                <button
+                  type="button"
+                  onClick={onRestoreSampling}
+                  className="text-accent hover:underline cursor-pointer"
+                  title="Restore recommended sampling profile"
+                >
+                  Reset preset
+                </button>
+              )}
+              {currentSamplingProfile?.modelPreset?.positivePrefix && onApplyPresetHints && (
+                <button
+                  type="button"
+                  onClick={onApplyPresetHints}
+                  className="inline-flex items-center gap-1 rounded-sm border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted hover:text-fg hover:border-border-strong cursor-pointer"
+                  title={`Apply ${currentSamplingProfile.modelPreset.name} prompt hints`}
+                >
+                  + Recipe tags
+                </button>
+              )}
+              {modelDependencies && (
+                modelDependencies.ready ? (
+                  <span className="inline-flex items-center gap-1 text-success">
+                    <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+                    Ready
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onOpenModels?.({ mode: "vault", vaultTab: "catalog" })}
+                    className="inline-flex items-center gap-1 text-warning hover:underline cursor-pointer"
+                  >
+                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                    {modelDependencies.summary}
+                  </button>
+                )
+              )}
+              {hardwareFit && hardwareFit.level !== "unknown" && (
+                <span className={`ml-auto inline-flex items-center gap-1.5 tabular-nums ${
+                  hardwareFit.tone === "success"
+                    ? "text-fg-subtle"
+                    : hardwareFit.tone === "danger"
+                      ? "text-danger"
+                      : "text-warning"
+                }`}>
+                  <Cpu className="h-3 w-3 shrink-0" />
+                  {hardwareFit.label}
+                  {onSelectResourceProfile &&
+                    (hardwareFit.level === "offload" || hardwareFit.level === "insufficient") &&
+                    resourceProfile !== "eco" && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectResourceProfile("eco")}
+                        className="rounded-sm border border-warning/40 bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-warning hover:opacity-90 cursor-pointer"
+                      >
+                        Switch to Eco
+                      </button>
+                    )}
+                </span>
+              )}
+            </div>
+          )}
+
+          {(activeCharacter || hasReference || activeRecipe || draft.loras.length > 0) && (
             <div className="flex flex-wrap items-center gap-1.5">
               {activeCharacter && (
                 <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-surface pl-1 pr-1.5 text-caption font-semibold text-fg">
@@ -794,7 +907,25 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
                     compact
                     className="h-5 w-5 rounded-full object-contain object-center bg-surface-subtle"
                   />
-                  Reference · denoise {draft.denoise.toFixed(2)}
+                  {currentArch === "moss_image" ? (
+                    <span>Edit · denoise 1.00</span>
+                  ) : (
+                    <>
+                      <span>Ref · {draft.denoise.toFixed(2)}</span>
+                      <input
+                        type="range"
+                        min={0.25}
+                        max={0.9}
+                        step={0.05}
+                        value={draft.denoise}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, denoise: Number(e.target.value) }))
+                        }
+                        aria-label="Reference denoise strength"
+                        className="w-16"
+                      />
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={onClearReference}
@@ -805,6 +936,34 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
                   </button>
                 </span>
               )}
+              {draft.loras.map((lora, idx) => {
+                const mismatched = loraWarnings.some((w) => w.name === lora.name);
+                return (
+                  <span
+                    key={`${lora.name}-${idx}`}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-caption font-medium ${
+                      mismatched
+                        ? "border-warning/50 bg-warning-soft text-warning"
+                        : "border-terracotta/40 bg-terracotta-soft/40 text-fg"
+                    }`}
+                  >
+                    <span className="max-w-[140px] truncate">{shortModelLabel(lora.name)}</span>
+                    <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
+                      {lora.strengthModel.toFixed(2)}
+                    </span>
+                    {onRemoveLora && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveLora(idx)}
+                        aria-label={`Remove LoRA ${shortModelLabel(lora.name)}`}
+                        className="rounded-full p-0.5 text-fg-subtle transition-colors hover:text-fg"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
               {activeRecipe && (
                 <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-surface pl-2.5 pr-1.5 text-caption font-semibold text-fg">
                   Recipe · {activeRecipe.name}
@@ -892,14 +1051,34 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
 
               {!nativeTxt2ImgOnly && (
                 <>
-                  <Button size="sm" variant="ghost" onClick={onOpenCharacters}>
-                    <Users className="h-3.5 w-3.5" />
-                    Character
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => (onOpenLoraPicker ? onOpenLoraPicker() : onOpenCharacters())}
+                    title={
+                      compatibleLoraCount
+                        ? `${compatibleLoraCount.total} compatible LoRAs available`
+                        : "Attach compatible LoRA adapters"
+                    }
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-terracotta" />
+                    {draft.loras.length > 0 ? `LoRAs (${draft.loras.length})` : "LoRAs"}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={onPickReference}>
                     <ImagePlus className="h-3.5 w-3.5" />
                     Reference
                   </Button>
+                  {onOpenModels && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onOpenModels({ mode: "vault", vaultTab: "installed" })}
+                      title="Browse Model Hub"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      Models
+                    </Button>
+                  )}
                 </>
               )}
 
@@ -985,10 +1164,10 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
                 <span
                   aria-hidden="true"
                   className={`h-1.5 w-1.5 rounded-full ${
-                    engineOnline ? "bg-success" : "bg-warning"
+                    engineOnline ? "bg-success" : "bg-fg-subtle"
                   }`}
                 />
-                {engineOnline ? "Engine online" : "Engine idle"} · Ctrl+Enter to
+                {engineOnline ? "Engine ready" : "Standby"} · Ctrl+Enter to
                 generate
               </span>
             </div>

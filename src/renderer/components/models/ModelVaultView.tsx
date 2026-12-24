@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   CloudDownload,
   Copy,
+  Cpu,
   Download,
   ExternalLink,
   FolderOpen,
@@ -25,6 +26,14 @@ import {
   getEffectiveModelInfo,
   isGenerationSupportedArchitecture,
 } from "../../../shared/model-utils";
+import {
+  canUseModelInCreate,
+  countCompatibleBaseModelsForLora,
+  countCompatibleLorasForModel,
+  evaluateHardwareFit,
+  evaluateModelDependencies,
+  summarizeModelPreset,
+} from "../../../shared/model-intelligence";
 import type {
   CuratedModelCatalogItem,
   DownloadTask,
@@ -32,6 +41,7 @@ import type {
   ModelArchitecture,
   ModelCategory,
   ModelRecord,
+  ResourceProfile,
 } from "../../../shared/types";
 import { formatBytes, formatDurationSeconds } from "../../utils/format";
 import { ModelPreview } from "../ModelPreview";
@@ -69,6 +79,9 @@ interface ModelVaultViewProps {
   setSearch: (value: string) => void;
   favoritesOnly: boolean;
   setFavoritesOnly: React.Dispatch<React.SetStateAction<boolean>>;
+  readinessFilter?: "all" | "ready" | "missing";
+  setReadinessFilter?: (v: "all" | "ready" | "missing") => void;
+  resourceProfile?: ResourceProfile;
   isManagedPath: (filePath: string) => boolean;
   onUseModel: (model: ModelRecord) => void;
   onToggleFavorite: (model: ModelRecord) => void;
@@ -98,6 +111,9 @@ export const ModelVaultView: React.FC<ModelVaultViewProps> = ({
   setSearch,
   favoritesOnly,
   setFavoritesOnly,
+  readinessFilter = "all",
+  setReadinessFilter,
+  resourceProfile = "adaptive",
   isManagedPath,
   onUseModel,
   onToggleFavorite,
@@ -117,12 +133,7 @@ export const ModelVaultView: React.FC<ModelVaultViewProps> = ({
 
     const info = getEffectiveModelInfo(m);
     const supported = isGenerationSupportedArchitecture(info.architecture);
-    const canUse =
-      m.installed &&
-      supported &&
-      (m.category === "checkpoint" ||
-        m.category === "upscale" ||
-        m.architecture === "z_image");
+    const canUse = canUseModelInCreate(m);
     const canAddLora = m.installed && supported && m.category === "lora";
     const canDelete = isManagedPath(m.filePath) || m.isIncomplete;
 
@@ -227,37 +238,43 @@ export const ModelVaultView: React.FC<ModelVaultViewProps> = ({
     });
   };
 
+  const [visibleLimit, setVisibleLimit] = useState(60);
+  const visibleModels = useMemo(
+    () => filteredModels.slice(0, visibleLimit),
+    [filteredModels, visibleLimit]
+  );
+
   return (
     <div onContextMenu={handleEmptyVaultContextMenu} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 rounded-xl bg-surface border border-border">
+        <div className="inline-flex p-0.5 rounded-md bg-surface border border-border">
           <button
             type="button"
             onClick={() => setVaultTab("installed")}
-            className={`px-4 h-8 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+            className={`px-3 h-7 text-xs rounded-sm transition-colors cursor-pointer ${
               vaultTab === "installed"
-                ? "bg-accent-solid text-accent-fg"
-                : "text-fg-muted hover:text-fg"
+                ? "bg-surface-subtle font-semibold text-fg"
+                : "font-medium text-fg-muted hover:text-fg"
             }`}
           >
-            Installed Local Models ({models.filter((m) => m.installed).length})
+            Installed Local ({models.filter((m) => m.installed).length})
           </button>
           <button
             type="button"
             onClick={() => setVaultTab("catalog")}
-            className={`px-4 h-8 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+            className={`px-3 h-7 text-xs rounded-sm transition-colors cursor-pointer ${
               vaultTab === "catalog"
-                ? "bg-accent-solid text-accent-fg"
-                : "text-fg-muted hover:text-fg"
+                ? "bg-surface-subtle font-semibold text-fg"
+                : "font-medium text-fg-muted hover:text-fg"
             }`}
           >
-            Curated Download Catalog ({catalog.length})
+            Curated Catalog ({catalog.length})
           </button>
         </div>
 
         {vaultTab === "installed" && (
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-64">
+            <div className="relative w-60">
               <Search className="w-4 h-4 text-fg-subtle absolute left-3 top-2.5" />
               <Input
                 value={search}
@@ -267,13 +284,13 @@ export const ModelVaultView: React.FC<ModelVaultViewProps> = ({
                 className="pl-9"
               />
             </div>
-            <div className="w-44 shrink-0">
+            <div className="w-40 shrink-0">
               <Select
                 value={architecture}
                 onChange={(e) =>
                   setArchitecture(e.target.value as "all" | ModelArchitecture)
                 }
-                className="h-9 text-xs"
+                className="h-8 text-xs"
                 aria-label="Filter by architecture"
               >
                 <option value="all">All architectures</option>
@@ -284,6 +301,22 @@ export const ModelVaultView: React.FC<ModelVaultViewProps> = ({
                 ))}
               </Select>
             </div>
+            {setReadinessFilter && (
+              <div className="w-32 shrink-0">
+                <Select
+                  value={readinessFilter}
+                  onChange={(e) =>
+                    setReadinessFilter(e.target.value as "all" | "ready" | "missing")
+                  }
+                  className="h-8 text-xs"
+                  aria-label="Filter by dependency readiness"
+                >
+                  <option value="all">All status</option>
+                  <option value="ready">Ready</option>
+                  <option value="missing">Needs deps</option>
+                </Select>
+              </div>
+            )}
             <Button
               size="sm"
               variant={favoritesOnly ? "primary" : "secondary"}
@@ -329,198 +362,38 @@ export const ModelVaultView: React.FC<ModelVaultViewProps> = ({
               }
             />
           ) : (
-            <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(230px,1fr))]">
-              {filteredModels.map((m) => {
-                const info = getEffectiveModelInfo(m);
-                const supported = isGenerationSupportedArchitecture(info.architecture);
-                const canUse =
-                  m.installed &&
-                  supported &&
-                  (m.category === "checkpoint" ||
-                    m.category === "upscale" ||
-                    m.architecture === "z_image");
-                const canAddLora = m.installed && supported && m.category === "lora";
-                const canDelete = isManagedPath(m.filePath) || m.isIncomplete;
-                const compatNames = m.compatibleWorkflows
-                  .map((id) => workflowNames.get(id) ?? id)
-                  .slice(0, 3);
-
-                return (
-                  <Card
+            <div className="space-y-4">
+              <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
+                {visibleModels.map((m) => (
+                  <VaultModelCard
                     key={m.id}
-                    className="p-3.5 flex flex-col gap-3"
+                    model={m}
+                    allModels={models}
+                    hardware={hardware}
+                    resourceProfile={resourceProfile}
+                    workflowNames={workflowNames}
+                    canDelete={isManagedPath(m.filePath) || m.isIncomplete}
                     onContextMenu={(e) => handleModelContextMenu(e, m)}
+                    onOpenPath={onOpenPath}
+                    onOpenEditor={onOpenEditor}
+                    onToggleFavorite={onToggleFavorite}
+                    onRequestDelete={onRequestDelete}
+                    onSwitchToQueue={onSwitchToQueue}
+                    onUseModel={onUseModel}
+                  />
+                ))}
+              </div>
+              {filteredModels.length > visibleLimit && (
+                <div className="flex justify-center pt-1">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setVisibleLimit((prev) => prev + 60)}
                   >
-                    <ModelPreview model={m} className="aspect-[2/3]" />
-
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone="accent" className="capitalize">
-                          {categoryLabel(m.category)}
-                        </Badge>
-                        <Badge tone={architectureBadgeTone(info.architecture)}>
-                          {ARCHITECTURE_LABELS[info.architecture]}
-                        </Badge>
-                        {m.metadata?.favorite && (
-                          <Badge tone="warning">
-                            <Star className="w-3 h-3 fill-current" />
-                            Favorite
-                          </Badge>
-                        )}
-                        {m.isDuplicate && <Badge tone="warning">Duplicate</Badge>}
-                        {m.isIncomplete && <Badge tone="danger">Incomplete</Badge>}
-                        {!supported && (
-                          <Badge tone="warning">
-                            <AlertTriangle className="w-3 h-3" />
-                            Label only
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div>
-                        <h3 className="text-sm font-semibold text-fg break-all">
-                          {info.name}
-                        </h3>
-                        <p
-                          className="text-[11px] text-fg-subtle truncate mt-0.5"
-                          title={m.filePath}
-                        >
-                          {m.filePath}
-                        </p>
-                      </div>
-
-                      {info.description && (
-                        <p className="text-xs text-fg-muted line-clamp-2">
-                          {info.description}
-                        </p>
-                      )}
-
-                      {info.triggerWords.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {info.triggerWords.slice(0, 4).map((word) => (
-                            <span
-                              key={word}
-                              className="px-1.5 py-0.5 rounded bg-surface-subtle border border-border text-[11px] text-fg-muted"
-                            >
-                              {word}
-                            </span>
-                          ))}
-                          {info.triggerWords.length > 4 && (
-                            <span className="text-[11px] text-fg-subtle">
-                              +{info.triggerWords.length - 4} more
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-fg-muted tabular-nums">
-                        <span>
-                          {m.sizeBytes > 0 ? formatBytes(m.sizeBytes) : "External API"}
-                        </span>
-                        {info.baseModel && (
-                          <span className="truncate">Base: {info.baseModel}</span>
-                        )}
-                      </div>
-
-                      {compatNames.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {compatNames.map((name) => (
-                            <Badge key={name} tone="success">
-                              <CheckCircle2 className="w-3 h-3" />
-                              {name}
-                            </Badge>
-                          ))}
-                          {m.compatibleWorkflows.length > compatNames.length && (
-                            <Badge tone="neutral">
-                              +{m.compatibleWorkflows.length - compatNames.length}
-                            </Badge>
-                          )}
-                        </div>
-                      ) : (
-                        m.installed &&
-                        (m.category === "checkpoint" ||
-                          m.category === "diffusion_model") && (
-                          <Badge tone="warning">
-                            <AlertTriangle className="w-3 h-3" />
-                            No shipped workflow yet
-                          </Badge>
-                        )
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-border/70">
-                      <div className="flex items-center gap-1">
-                        {!m.filePath.startsWith("comfy-api://") && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            title="Open containing folder"
-                            onClick={() => onOpenPath(m.sourceRoot)}
-                          >
-                            <FolderOpen className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          title="Edit metadata, preview & trigger words"
-                          onClick={() => onOpenEditor(m)}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          title={
-                            m.metadata?.favorite
-                              ? "Remove from favorites"
-                              : "Add to favorites"
-                          }
-                          onClick={() => onToggleFavorite(m)}
-                        >
-                          <Star
-                            className={`w-3.5 h-3.5 ${
-                              m.metadata?.favorite ? "fill-warning text-warning" : ""
-                            }`}
-                          />
-                        </Button>
-                        {canDelete && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            title="Delete app-managed model"
-                            onClick={() => onRequestDelete(m)}
-                          >
-                            <Trash2 className="w-3.5 h-3.5 text-fg-muted hover:text-danger" />
-                          </Button>
-                        )}
-                      </div>
-
-                      {m.isIncomplete ? (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => onSwitchToQueue?.()}
-                          title="View and resume this download in the Downloads Queue"
-                        >
-                          <CloudDownload className="w-3.5 h-3.5 text-accent-hover" />
-                          Resume in Queue
-                        </Button>
-                      ) : canAddLora ? (
-                        <Button size="sm" variant="primary" onClick={() => onUseModel(m)}>
-                          <Plus className="w-3.5 h-3.5" />
-                          Add to Create
-                        </Button>
-                      ) : canUse ? (
-                        <Button size="sm" variant="primary" onClick={() => onUseModel(m)}>
-                          <Sparkles className="w-3.5 h-3.5" />
-                          Use Model
-                        </Button>
-                      ) : null}
-                    </div>
-                  </Card>
-                );
-              })}
+                    Load more ({filteredModels.length - visibleLimit} remaining)
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </>
@@ -718,3 +591,236 @@ export const ModelVaultView: React.FC<ModelVaultViewProps> = ({
     </div>
   );
 };
+
+const VaultModelCard: React.FC<{
+  model: ModelRecord;
+  allModels: ModelRecord[];
+  hardware: GpuStats | null;
+  resourceProfile: ResourceProfile;
+  workflowNames: Map<string, string>;
+  canDelete: boolean;
+  onContextMenu: (e: React.MouseEvent) => void;
+  onOpenPath: (targetPath: string) => void;
+  onOpenEditor: (model: ModelRecord) => void;
+  onToggleFavorite: (model: ModelRecord) => void;
+  onRequestDelete: (model: ModelRecord) => void;
+  onSwitchToQueue?: () => void;
+  onUseModel: (model: ModelRecord) => void;
+}> = React.memo(({
+  model: m,
+  allModels,
+  hardware,
+  resourceProfile,
+  workflowNames,
+  canDelete,
+  onContextMenu,
+  onOpenPath,
+  onOpenEditor,
+  onToggleFavorite,
+  onRequestDelete,
+  onSwitchToQueue,
+  onUseModel,
+}) => {
+  const info = getEffectiveModelInfo(m);
+  const supported = isGenerationSupportedArchitecture(info.architecture);
+  const isBaseModel = m.category === "checkpoint" || m.category === "diffusion_model";
+  const canUse = canUseModelInCreate(m);
+  const canAddLora = m.installed && supported && m.category === "lora";
+  const deps = isBaseModel ? evaluateModelDependencies(info.architecture, allModels) : null;
+  const hwFit = isBaseModel
+    ? evaluateHardwareFit({
+        sizeBytes: m.sizeBytes,
+        architecture: info.architecture,
+        models: allModels,
+        hardware,
+        resourceProfile,
+      })
+    : null;
+  const loraCompatCount = isBaseModel
+    ? countCompatibleLorasForModel(m, allModels)
+    : m.category === "lora"
+      ? countCompatibleBaseModelsForLora(m, allModels)
+      : null;
+  const preset = isBaseModel ? summarizeModelPreset(m) : null;
+  const compatNames = m.compatibleWorkflows
+    .map((id) => workflowNames.get(id) ?? id)
+    .slice(0, 2);
+
+  return (
+    <Card
+      variant="raised"
+      className="atelier-card-vis p-3 flex flex-col gap-2.5"
+      onContextMenu={onContextMenu}
+    >
+      <ModelPreview model={m} className="aspect-[2/3]" />
+
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1">
+          <Badge tone="neutral" className="capitalize">
+            {categoryLabel(m.category)}
+          </Badge>
+          <Badge tone={architectureBadgeTone(info.architecture)}>
+            {ARCHITECTURE_LABELS[info.architecture]}
+          </Badge>
+          {deps && deps.splitPipeline && (
+            <Badge tone={deps.ready ? "success" : "warning"}>
+              {deps.ready ? "Ready" : "Needs deps"}
+            </Badge>
+          )}
+          {m.metadata?.favorite && (
+            <Badge tone="warning">
+              <Star className="w-3 h-3 fill-current" />
+            </Badge>
+          )}
+          {m.isDuplicate && <Badge tone="warning">Duplicate</Badge>}
+          {m.isIncomplete && <Badge tone="danger">Incomplete</Badge>}
+          {!supported && (
+            <Badge tone="warning">
+              <AlertTriangle className="w-3 h-3" />
+              Label only
+            </Badge>
+          )}
+        </div>
+
+        <div>
+          <h3 className="text-xs font-semibold text-fg break-all leading-snug">
+            {info.name}
+          </h3>
+          <p className="text-[11px] text-fg-subtle truncate mt-0.5" title={m.filePath}>
+            {m.relativePath}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10px] text-fg-muted tabular-nums">
+          <span>{m.sizeBytes > 0 ? formatBytes(m.sizeBytes) : "External API"}</span>
+          {hwFit && hwFit.level !== "unknown" && (
+            <span
+              className={`inline-flex items-center gap-1 ${
+                hwFit.tone === "success"
+                  ? "text-success"
+                  : hwFit.tone === "danger"
+                    ? "text-danger"
+                    : "text-warning"
+              }`}
+              title={hwFit.detail}
+            >
+              <Cpu className="w-3 h-3 shrink-0" />
+              {hwFit.label}
+            </span>
+          )}
+          {loraCompatCount && (
+            <span className="text-fg-subtle">
+              {isBaseModel
+                ? `${loraCompatCount.total} LoRAs`
+                : `${loraCompatCount.total} base${loraCompatCount.total === 1 ? "" : "s"}`}
+            </span>
+          )}
+        </div>
+
+        {preset && (
+          <p className="text-[10px] font-mono text-fg-subtle truncate">
+            Preset: {preset.label}
+          </p>
+        )}
+
+        {deps && !deps.ready && (
+          <p className="text-[10px] text-warning leading-snug">{deps.summary}</p>
+        )}
+
+        {info.triggerWords.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {info.triggerWords.slice(0, 3).map((word) => (
+              <span
+                key={word}
+                className="px-1.5 py-0.5 rounded bg-well border border-border text-[10px] text-fg-muted"
+              >
+                {word}
+              </span>
+            ))}
+            {info.triggerWords.length > 3 && (
+              <span className="text-[10px] text-fg-subtle">
+                +{info.triggerWords.length - 3}
+              </span>
+            )}
+          </div>
+        )}
+
+        {compatNames.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {compatNames.map((name) => (
+              <Badge key={name} tone="neutral">
+                <CheckCircle2 className="w-2.5 h-2.5 text-success" />
+                {name}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-border/70">
+        <div className="flex items-center gap-0.5">
+          {!m.filePath.startsWith("comfy-api://") && (
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Open containing folder"
+              onClick={() => onOpenPath(m.sourceRoot)}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Edit metadata, preview & trigger words"
+            onClick={() => onOpenEditor(m)}
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            title={m.metadata?.favorite ? "Remove from favorites" : "Add to favorites"}
+            onClick={() => onToggleFavorite(m)}
+          >
+            <Star
+              className={`w-3.5 h-3.5 ${m.metadata?.favorite ? "fill-warning text-warning" : ""}`}
+            />
+          </Button>
+          {canDelete && (
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Delete app-managed model"
+              onClick={() => onRequestDelete(m)}
+            >
+              <Trash2 className="w-3.5 h-3.5 text-fg-muted hover:text-danger" />
+            </Button>
+          )}
+        </div>
+
+        {m.isIncomplete ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onSwitchToQueue?.()}
+            title="View and resume this download in the Downloads Queue"
+          >
+            <CloudDownload className="w-3.5 h-3.5 text-accent-hover" />
+            Resume
+          </Button>
+        ) : canAddLora ? (
+          <Button size="sm" variant="primary" onClick={() => onUseModel(m)}>
+            <Plus className="w-3.5 h-3.5" />
+            Add LoRA
+          </Button>
+        ) : canUse ? (
+          <Button size="sm" variant="primary" onClick={() => onUseModel(m)}>
+            <Sparkles className="w-3.5 h-3.5" />
+            Use Model
+          </Button>
+        ) : null}
+      </div>
+    </Card>
+  );
+});

@@ -6,15 +6,25 @@ import type {
   GeneratedImageRecord,
   GenerationJob,
   GenerationRequest,
+  GpuStats,
   HiresFixConfig,
   LoraRecipe,
   LoraRecipeInput,
+  ModelArchitecture,
+  ModelCategory,
   ModelRecord,
   PerformanceProfile,
   RuntimeState,
   UpscaleConfig,
   WorkflowTemplate,
 } from "../../../shared/types";
+
+export interface ModelHubFilterRequest {
+  mode?: "vault" | "hub" | "downloads";
+  vaultTab?: "installed" | "catalog";
+  category?: "all" | ModelCategory;
+  architecture?: "all" | ModelArchitecture;
+}
 
 export interface CreatePageProps {
   draft: GenerationRequest;
@@ -24,6 +34,7 @@ export interface CreatePageProps {
   models: ModelRecord[];
   workflows: WorkflowTemplate[];
   samplersAndSchedulers: { samplers: string[]; schedulers: string[] };
+  hardware?: GpuStats | null;
   jobs: GenerationJob[];
   images: GeneratedImageRecord[];
   recipes: LoraRecipe[];
@@ -48,6 +59,7 @@ export interface CreatePageProps {
     negativePrompt: string;
   }) => Promise<void>;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  onOpenModels?: (filter?: ModelHubFilterRequest) => void;
   onToast: (msg: string, tone?: "info" | "error") => void;
   nativeTxt2ImgOnly?: boolean;
 }

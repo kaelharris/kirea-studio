@@ -27,10 +27,16 @@ import {
   architectureBadgeTone,
   getEffectiveModelInfo,
 } from "../../../shared/model-utils";
+import {
+  countCompatibleBaseModelsForLora,
+  evaluateHardwareFit,
+} from "../../../shared/model-intelligence";
 import type {
   GeneratedImageRecord,
+  GpuStats,
   ModelArchitecture,
   ModelRecord,
+  ResourceProfile,
 } from "../../../shared/types";
 import {
   formatBytes,
@@ -62,10 +68,14 @@ interface CivitaiDetailsModalProps {
   detailVersions: CivitaiVersion[];
   sampleImages: string[];
   detailsLoading: boolean;
+  models?: ModelRecord[];
+  hardware?: GpuStats | null;
+  resourceProfile?: ResourceProfile;
   civitaiDownloads: CivitaiDownloadTask[];
   selectedVersionFor: (model: CivitaiModelSummary) => CivitaiVersion | null;
   setVersionSelection: React.Dispatch<React.SetStateAction<Record<number, number>>>;
   isVersionInstalled: (version: CivitaiVersion) => boolean;
+  onUseInCreate?: (version: CivitaiVersion) => void;
   onClose: () => void;
   onStartDownload: (model: CivitaiModelSummary, version: CivitaiVersion) => void;
   onCancelDownload: (task: CivitaiDownloadTask) => void;
@@ -78,10 +88,14 @@ export const CivitaiDetailsModal: React.FC<CivitaiDetailsModalProps> = ({
   detailVersions,
   sampleImages,
   detailsLoading,
+  models = [],
+  hardware = null,
+  resourceProfile = "adaptive",
   civitaiDownloads,
   selectedVersionFor,
   setVersionSelection,
   isVersionInstalled,
+  onUseInCreate,
   onClose,
   onStartDownload,
   onCancelDownload,
@@ -253,12 +267,42 @@ export const CivitaiDetailsModal: React.FC<CivitaiDetailsModalProps> = ({
                       </p>
                     )}
 
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
+                        {details.type === "LORA"
+                          ? (() => {
+                              const c = countCompatibleBaseModelsForLora(version.architecture, models);
+                              return `${c.total} compatible local base model${c.total === 1 ? "" : "s"}`;
+                            })()
+                          : evaluateHardwareFit({
+                              sizeBytes: version.sizeBytes,
+                              architecture: version.architecture,
+                              models,
+                              hardware,
+                              resourceProfile,
+                            }).detail}
+                      </span>
+                      <div className="flex items-center gap-2">
                       {installed ? (
-                        <Badge tone="success">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          In Vault
-                        </Badge>
+                        <>
+                          <Badge tone="success">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            In Vault
+                          </Badge>
+                          {onUseInCreate && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={() => {
+                                onClose();
+                                onUseInCreate(version);
+                              }}
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              Use in Create
+                            </Button>
+                          )}
+                        </>
                       ) : activeTask ? (
                         <Button
                           size="sm"
@@ -283,6 +327,7 @@ export const CivitaiDetailsModal: React.FC<CivitaiDetailsModalProps> = ({
                           Download to Vault
                         </Button>
                       )}
+                      </div>
                     </div>
                   </div>
                 );

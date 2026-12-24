@@ -43,6 +43,8 @@ import {
   getEffectiveModelInfo,
   isGenerationSupportedArchitecture,
 } from "../../shared/model-utils";
+import { evaluateModelDependencies } from "../../shared/model-intelligence";
+import type { ModelHubFilterRequest } from "../components/create/create-helpers";
 import type {
   AppSettings,
   CuratedModelCatalogItem,
@@ -96,6 +98,8 @@ interface ModelsPageProps {
   settings: AppSettings;
   hardware: GpuStats | null;
   workflows: WorkflowTemplate[];
+  initialFilter?: ModelHubFilterRequest | null;
+  onConsumeInitialFilter?: () => void;
   managedModelsRootHint: string;
   onScanModels: () => Promise<void>;
   onUseModel: (model: ModelRecord) => void;
@@ -120,6 +124,8 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
   settings,
   hardware,
   workflows,
+  initialFilter,
+  onConsumeInitialFilter,
   managedModelsRootHint,
   onScanModels,
   onUseModel,
@@ -137,7 +143,17 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
   const [architecture, setArchitecture] = useState<"all" | ModelArchitecture>("all");
   const [search, setSearch] = useState("");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [readinessFilter, setReadinessFilter] = useState<"all" | "ready" | "missing">("all");
   const [scanning, setScanning] = useState(false);
+
+  useEffect(() => {
+    if (!initialFilter) return;
+    if (initialFilter.mode) setMode(initialFilter.mode);
+    if (initialFilter.vaultTab) setVaultTab(initialFilter.vaultTab);
+    if (initialFilter.category) setCategory(initialFilter.category);
+    if (initialFilter.architecture) setArchitecture(initialFilter.architecture);
+    onConsumeInitialFilter?.();
+  }, [initialFilter, onConsumeInitialFilter]);
   const [deleteTarget, setDeleteTarget] = useState<ModelRecord | null>(null);
   const [editTarget, setEditTarget] = useState<ModelRecord | null>(null);
   const [editDraft, setEditDraft] = useState<MetadataDraft | null>(null);
@@ -205,6 +221,11 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
       const info = getEffectiveModelInfo(m);
       if (architecture !== "all" && info.architecture !== architecture) return false;
       if (favoritesOnly && !m.metadata?.favorite) return false;
+      if (readinessFilter !== "all" && (m.category === "checkpoint" || m.category === "diffusion_model")) {
+        const deps = evaluateModelDependencies(info.architecture, models);
+        if (readinessFilter === "ready" && !deps.ready) return false;
+        if (readinessFilter === "missing" && deps.ready) return false;
+      }
       if (!q) return true;
       const haystack = [
         info.name,
@@ -222,7 +243,7 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [models, category, architecture, favoritesOnly, search]);
+  }, [models, category, architecture, favoritesOnly, readinessFilter, search]);
 
   const installedFileNames = useMemo(() => {
     const names = new Set<string>();
@@ -688,6 +709,9 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
           setSearch={setSearch}
           favoritesOnly={favoritesOnly}
           setFavoritesOnly={setFavoritesOnly}
+          readinessFilter={readinessFilter}
+          setReadinessFilter={setReadinessFilter}
+          resourceProfile={settings.resourceProfile ?? "adaptive"}
           isManagedPath={isManagedPath}
           onUseModel={onUseModel}
           onToggleFavorite={(model) => void toggleFavorite(model)}
@@ -741,6 +765,9 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
           hubLoadingMore={hubLoadingMore}
           hubLoaded={hubLoaded}
           hubError={hubError}
+          models={models}
+          hardware={hardware}
+          resourceProfile={settings.resourceProfile ?? "adaptive"}
           civitaiDownloads={civitaiDownloads}
           versionSelection={versionSelection}
           setVersionSelection={setVersionSelection}
@@ -766,6 +793,10 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
           activeDownloads={activeDownloads}
           completedDownloads={completedDownloads}
           hfDownloads={downloads.filter((task) => task.sourceName === "huggingface")}
+          models={models}
+          onUseModel={onUseModel}
+          onScanModels={onScanModels}
+          onToast={onToast}
           onSwitchToHub={() => setMode("hub")}
           onSwitchToVault={() => setMode("vault")}
           onCancelDownload={(t) => void handleCancelCivitaiDownload(t)}
@@ -798,10 +829,14 @@ export const ModelsPage: React.FC<ModelsPageProps> = ({
         detailVersions={detailVersions}
         sampleImages={sampleImages}
         detailsLoading={detailsLoading}
+        models={models}
+        hardware={hardware}
+        resourceProfile={settings.resourceProfile ?? "adaptive"}
         civitaiDownloads={civitaiDownloads}
         selectedVersionFor={selectedVersionFor}
         setVersionSelection={setVersionSelection}
         isVersionInstalled={isVersionInstalled}
+        onUseInCreate={handleUseVersionInCreate}
         onClose={closeDetails}
         onStartDownload={(m, v) => void handleStartCivitaiDownload(m, v)}
         onCancelDownload={(t) => void handleCancelCivitaiDownload(t)}

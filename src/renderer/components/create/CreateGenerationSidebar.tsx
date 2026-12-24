@@ -81,12 +81,9 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
     samplersAndSchedulers,
     images,
     recipes,
-    characters,
-    activeCharacterId,
-    onSelectCharacter,
-    onOpenCharacters,
     activeRecipeId,
     onSelectRecipe,
+    onOpenModels,
     onSavePrompt,
     onInspectImage,
     onToggleFavorite,
@@ -170,6 +167,9 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
     isSamplingCustomized,
     restoreRecommendedSamplingProfile,
     samplingProfileValidation,
+    modelDependencies,
+    hardwareFit,
+    archCapabilities,
   } = ctrl;
   const [coreExpanded, setCoreExpanded] = useState(true);
   const [paramsExpanded, setParamsExpanded] = useState(true);
@@ -272,14 +272,55 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
                   </option>
                 ))}
               </Select>
-              {currentArch === "moss_image" &&
-                !isMossWorkflowReady(models, draft.workflowId) && (
-                  <div className="p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs space-y-1">
-                    <div className="font-semibold text-amber-300">Missing MOSS Requirements</div>
-                    <p className="text-[11px] text-amber-200/90 leading-snug">
-                      To generate with MOSS-Image, install the <strong>Qwen3.5-9B text encoder</strong> and <strong>FLUX.2 small VAE</strong> in your Model Vault.
-                    </p>
-                  </div>
+              {(!modelDependencies.ready ||
+                hardwareFit.level === "tight" ||
+                hardwareFit.level === "offload" ||
+                hardwareFit.level === "insufficient") && (
+                <div
+                  className={`border-l-2 pl-2.5 py-1 text-[11px] space-y-1 ${
+                    !modelDependencies.ready || hardwareFit.tone === "danger"
+                      ? "border-warning text-warning"
+                      : "border-border-strong text-fg-muted"
+                  }`}
+                >
+                  {!modelDependencies.ready && (
+                    <div className="space-y-0.5">
+                      <div className="font-semibold">{modelDependencies.summary}</div>
+                      {modelDependencies.missing.map((dep) => (
+                        <div key={dep.id} className="text-fg-subtle font-mono text-[10px]">
+                          Expected: {dep.hint}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(hardwareFit.level === "tight" ||
+                    hardwareFit.level === "offload" ||
+                    hardwareFit.level === "insufficient") && (
+                    <div className="text-fg-muted">
+                      <span className="font-medium text-fg">{hardwareFit.label}</span>{" "}
+                      — {hardwareFit.detail}
+                    </div>
+                  )}
+                  {onOpenModels && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenModels({
+                          mode: "vault",
+                          vaultTab: !modelDependencies.ready ? "catalog" : "installed",
+                        })
+                      }
+                      className="text-[11px] font-medium text-accent hover:underline cursor-pointer"
+                    >
+                      Manage in Model Hub
+                    </button>
+                  )}
+                </div>
+              )}
+              {modelDependencies.ready && modelDependencies.splitPipeline && (
+                <p className="text-[10px] font-mono text-fg-subtle">
+                  {archCapabilities.summary} · Ready
+                </p>
               )}
             </div>
 
@@ -350,119 +391,6 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
                 </div>
               )}
           </div>
-            {/* Character Identity */}
-              <div className="space-y-2 border-t border-divider pt-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-label">
-                    Character Identity
-                  </span>
-                  <Button size="sm" variant="ghost" onClick={onOpenCharacters}>
-                    <Users className="w-3.5 h-3.5" />
-                    Manage
-                  </Button>
-                </div>
-                <Select
-                  value={activeCharacterId ?? ""}
-                  onChange={(e) => onSelectCharacter(e.target.value || null)}
-                  className="h-8 text-xs"
-                >
-                  <option value="">No character — free-form prompt</option>
-                  {characters.map((character) => (
-                    <option key={character.id} value={character.id}>
-                      {character.favorite ? "★ " : ""}
-                      {character.name} ({ARCHITECTURE_LABELS[character.architecture]})
-                    </option>
-                  ))}
-                </Select>
-
-                {activeCharacter && (
-                  <div
-                    className={`space-y-2 border-l-2 pl-2 ${
-                      activeCharacterPlan?.active
-                        ? "border-accent/40"
-                        : "border-border"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={activeCharacterPlan?.active ? "accent" : "neutral"}>
-                        {activeCharacterPlan?.active
-                          ? "Img2img reference active"
-                          : "Identity text only"}
-                      </Badge>
-                      {activeCharacter.dna?.dnaLocked && (
-                        <Badge tone="accent">
-                          DNA LOCKED
-                        </Badge>
-                      )}
-                      {activeCharacter.dna?.triggerToken && (
-                        <span className="font-mono text-[10px] bg-accent/10 text-accent px-1.5 py-0.5 border border-accent/20">
-                          {activeCharacter.dna.triggerToken}
-                        </span>
-                      )}
-                      {activeCharacterPlan?.active && (
-                        <span className="text-[11px] text-fg-subtle tabular-nums">
-                          denoise {activeCharacterPlan.denoise}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Outfit Switcher */}
-                    {activeCharacter.outfits && activeCharacter.outfits.length > 0 && (
-                      <div className="pt-1.5 border-t border-border/50 space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-label">
-                          <span>Outfit</span>
-                          <span className="text-fg-subtle">{activeCharacter.outfits.length} available</span>
-                        </div>
-                        <Select
-                          value={activeOutfitId ?? ""}
-                          onChange={(e) => onSelectOutfit(e.target.value || null)}
-                          className="h-7 text-xs w-full"
-                        >
-                          <option value="">Default appearance</option>
-                          {activeCharacter.outfits.map((outfit) => (
-                            <option key={outfit.id} value={outfit.id}>
-                              {outfit.name} {outfit.isDefault ? "(Default)" : ""}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                    )}
-
-                    {activeCharacterPlan?.reason === "missing_primary" && (
-                      <p className="text-[11px] text-warning leading-relaxed">
-                        No primary reference saved. Add one in Character Hub to
-                        enable img2img conditioning.
-                      </p>
-                    )}
-                    {activeCharacterPlan?.reason === "unsupported_architecture" && (
-                      <p className="text-[11px] text-warning leading-relaxed">
-                        Stock img2img cannot drive{" "}
-                        {ARCHITECTURE_LABELS[currentArch]}; using prompt-only
-                        identity.
-                      </p>
-                    )}
-                    {activeCharacter.checkpointPath &&
-                      !primaryModels.some(
-                        (m) => m.relativePath === activeCharacter.checkpointPath
-                      ) && (
-                        <p className="text-[11px] text-warning leading-relaxed">
-                          Checkpoint '
-                          {getModelRefDisplayName(
-                            models,
-                            activeCharacter.checkpointPath
-                          ) || activeCharacter.checkpointName}
-                          ' is not installed; kept the current checkpoint.
-                        </p>
-                      )}
-
-                    <p className="text-[11px] text-fg-subtle truncate">
-                      {activeCharacterPlan?.active
-                        ? "Reference image and denoise are applied from the character profile."
-                        : "Prompt tokens, checkpoint, and LoRA recipe are injected from the character profile."}
-                    </p>
-                  </div>
-                )}
-              </div>
             {/* LoRA Recipe Bar */}
               <div className="space-y-2 border-t border-divider pt-3">
                 <div className="flex items-center justify-between gap-2">

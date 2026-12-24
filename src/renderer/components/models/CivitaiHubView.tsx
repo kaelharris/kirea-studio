@@ -37,6 +37,11 @@ import {
   ARCHITECTURE_LABELS,
   architectureBadgeTone,
 } from "../../../shared/model-utils";
+import {
+  countCompatibleBaseModelsForLora,
+  evaluateHardwareFit,
+} from "../../../shared/model-intelligence";
+import type { GpuStats, ModelRecord, ResourceProfile } from "../../../shared/types";
 import { formatBytes } from "../../utils/format";
 import {
   Badge,
@@ -183,6 +188,9 @@ interface CivitaiHubViewProps {
   hubLoadingMore: boolean;
   hubLoaded: boolean;
   hubError: string | null;
+  models?: ModelRecord[];
+  hardware?: GpuStats | null;
+  resourceProfile?: ResourceProfile;
   civitaiDownloads: CivitaiDownloadTask[];
   versionSelection: Record<number, number>;
   setVersionSelection: React.Dispatch<React.SetStateAction<Record<number, number>>>;
@@ -226,6 +234,9 @@ export const CivitaiHubView: React.FC<CivitaiHubViewProps> = ({
   hubLoadingMore,
   hubLoaded,
   hubError,
+  models = [],
+  hardware = null,
+  resourceProfile = "adaptive",
   civitaiDownloads,
   setVersionSelection,
   selectedVersionFor,
@@ -795,6 +806,22 @@ export const CivitaiHubView: React.FC<CivitaiHubViewProps> = ({
                             {version && version.sizeBytes > 0
                               ? formatBytes(version.sizeBytes)
                               : "Size unknown"}
+                            {version &&
+                              (model.type === "LORA"
+                                ? (() => {
+                                    const c = countCompatibleBaseModelsForLora(version.architecture, models);
+                                    return ` · ${c.total} local base${c.total === 1 ? "" : "s"}`;
+                                  })()
+                                : (() => {
+                                    const fit = evaluateHardwareFit({
+                                      sizeBytes: version.sizeBytes,
+                                      architecture: version.architecture,
+                                      models,
+                                      hardware,
+                                      resourceProfile,
+                                    });
+                                    return fit.level !== "unknown" ? ` · ${fit.label}` : "";
+                                  })())}
                             {anyInstalled && !installed && (
                               <span className="text-success"> (other installed)</span>
                             )}

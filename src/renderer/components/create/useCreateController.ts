@@ -37,6 +37,12 @@ import {
   isMossWorkflowReady,
 } from "../../../shared/moss-image";
 import {
+  countCompatibleLorasForModel,
+  evaluateHardwareFit,
+  evaluateModelDependencies,
+  getArchitectureCapabilities,
+} from "../../../shared/model-intelligence";
+import {
   detectModelVariant,
   isProfileCustomized,
   type ModelSamplingProfile,
@@ -191,7 +197,7 @@ export function useCreateController(props: CreatePageProps) {
           m.installed &&
           (m.category === "checkpoint" ||
             (m.category === "diffusion_model" &&
-              ["z_image", "anima", "moss_image"].includes(
+              ["z_image", "anima", "moss_image", "krea2"].includes(
                 getEffectiveArchitecture(m)
               ))) &&
           isGenerationSupportedArchitecture(getEffectiveArchitecture(m))
@@ -240,6 +246,61 @@ export function useCreateController(props: CreatePageProps) {
       samplersAndSchedulers.schedulers
     );
   }, [currentSamplingProfile, samplersAndSchedulers]);
+
+  const archCapabilities = useMemo(
+    () => getArchitectureCapabilities(currentArch),
+    [currentArch]
+  );
+
+  const modelDependencies = useMemo(
+    () => evaluateModelDependencies(currentArch, models, draft.workflowId),
+    [currentArch, models, draft.workflowId]
+  );
+
+  const hardwareFit = useMemo(
+    () =>
+      evaluateHardwareFit({
+        sizeBytes: currentCheckpointModel?.sizeBytes ?? 0,
+        architecture: currentArch,
+        models,
+        hardware: props.hardware ?? null,
+        resourceProfile: settings.resourceProfile ?? null,
+      }),
+    [currentCheckpointModel?.sizeBytes, currentArch, models, props.hardware, settings.resourceProfile]
+  );
+
+  const compatibleLoraCount = useMemo(
+    () =>
+      countCompatibleLorasForModel(
+        currentCheckpointModel ?? { architecture: currentArch, metadata: null },
+        models
+      ),
+    [currentCheckpointModel, currentArch, models]
+  );
+
+  const applyPresetPromptHints = useCallback(() => {
+    const preset = currentSamplingProfile.modelPreset;
+    if (!preset) return;
+    setDraft((prev) => {
+      const prefix = preset.positivePrefix?.trim();
+      const nextPrompt =
+        prefix && !prev.prompt.toLowerCase().includes(prefix.slice(0, 24).toLowerCase())
+          ? prev.prompt.trim()
+            ? `${prefix}, ${prev.prompt.trim()}`
+            : prefix
+          : prev.prompt;
+      const nextNegative =
+        preset.negativePrompt?.trim() && !prev.negativePrompt.trim()
+          ? preset.negativePrompt.trim()
+          : preset.negativePrompt?.trim() || prev.negativePrompt;
+      return {
+        ...prev,
+        prompt: nextPrompt,
+        negativePrompt: nextNegative,
+      };
+    });
+    onToast(`Applied ${preset.name} recipe prompt hints.`);
+  }, [currentSamplingProfile.modelPreset, setDraft, onToast]);
 
   const restoreRecommendedSamplingProfile = useCallback(() => {
     setDraft((prev) => ({
@@ -1536,6 +1597,11 @@ export function useCreateController(props: CreatePageProps) {
     isSamplingCustomized,
     restoreRecommendedSamplingProfile,
     samplingProfileValidation,
+    archCapabilities,
+    modelDependencies,
+    hardwareFit,
+    compatibleLoraCount,
+    applyPresetPromptHints,
     jobs,
     onDeleteImage,
     onDeleteJob,
