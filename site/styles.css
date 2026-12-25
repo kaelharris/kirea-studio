@@ -2597,6 +2597,68 @@ html.no-js .download-card {
   -webkit-backdrop-filter: blur(12px);
 }
 
+@media (max-width: 860px) {
+  .hero__meta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    text-align: center;
+  }
+  .hero__inner {
+    padding-bottom: 36px;
+  }
+}
+
+/* Liquid-glass precision rim & tabular numerals (Agent Wave inspired) */
+.hero__preview {
+  box-shadow:
+    0 38px 90px -34px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.metric-card__value,
+.compare-row__label span,
+.compare-parity-item strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: border-color 220ms var(--ease), transform 220ms var(--ease);
+}
+
+.metric-card:hover {
+  border-color: rgba(214, 198, 168, 0.32);
+  transform: translateY(-2px);
+}
+
+.site-footer__bottom-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+}
+
+.site-footer__studio-link {
+  color: var(--sand);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-decoration: none;
+  transition: opacity 180ms var(--ease);
+}
+
+.site-footer__studio-link:hover {
+  opacity: 0.85;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 /* ------------------------------------------- engineering evolution -- */
 
 .evolution {
@@ -2769,8 +2831,16 @@ html.no-js .download-card {
   background: rgba(245, 243, 238, 0.14);
 }
 
+.compare-bar--new {
+  padding-left: calc(var(--bar, 10%) + 12px);
+}
+
 .compare-bar--new::before {
-  background: linear-gradient(90deg, rgba(79, 123, 252, 0.85), rgba(52, 211, 153, 0.85));
+  background: linear-gradient(90deg, rgba(79, 123, 252, 0.92), rgba(52, 211, 153, 0.92));
+}
+
+.compare-bar--new span {
+  color: #f5f3ee;
 }
 
 .compare-bar span {

@@ -234,6 +234,7 @@ export function initHeroMiniDemo() {
   const fillEl = root.querySelector("[data-hdemo-fill]");
   const frameEl = root.querySelector("[data-hdemo-frame]");
   const vramEl = root.querySelector("[data-hdemo-vram]");
+  const vramFillEl = root.querySelector("[data-hdemo-vram-fill]");
   const chips = Array.from(root.querySelectorAll("[data-hdemo-model]"));
 
   const seq = ["29v8", "turbo", "kaleido"];
@@ -250,6 +251,7 @@ export function initHeroMiniDemo() {
     if (archEl) archEl.textContent = m.arch;
     if (presetEl) presetEl.textContent = m.preset;
     if (vramEl) vramEl.textContent = m.vramFree;
+    if (vramFillEl) vramFillEl.style.setProperty("--vram-pct", `${m.vramPct || 50}%`);
     if (imgEl) imgEl.src = m.image;
 
     if (reducedMotion()) {
@@ -1571,6 +1573,11 @@ export function initStudioDemos() {
     railButtons.forEach((r) => r.classList.toggle("is-active", r.dataset.railWs === ws));
     panes.forEach((p) => p.classList.toggle("is-active", p.dataset.simPane === ws));
     if (captionEl) captionEl.textContent = WORKSPACE_META[ws]?.caption || "";
+    const counterEl = document.querySelector("[data-demo-counter]");
+    if (counterEl) {
+      const idxLabel = String(WORKSPACE_ORDER.indexOf(ws) + 1).padStart(2, "0");
+      counterEl.textContent = `${idxLabel} / 07 · ${WORKSPACE_META[ws]?.label || ws}`;
+    }
 
     if (mVideo) {
       if (ws === "motion" && inView && !reducedMotion()) mVideo.play().catch(() => {});
@@ -1646,6 +1653,29 @@ export function initStudioDemos() {
     }
   });
   window.__kireaSelectDemoWorkspace = (ws) => selectWorkspace(ws, true);
+
+  // Mobile Prev/Next workspace stepper
+  document.querySelector("[data-demo-prev]")?.addEventListener("click", () => {
+    const cur = WORKSPACE_ORDER.indexOf(activeWs);
+    const prev = (cur - 1 + WORKSPACE_ORDER.length) % WORKSPACE_ORDER.length;
+    selectWorkspace(WORKSPACE_ORDER[prev], true);
+  });
+  document.querySelector("[data-demo-next]")?.addEventListener("click", () => {
+    const cur = WORKSPACE_ORDER.indexOf(activeWs);
+    const next = (cur + 1) % WORKSPACE_ORDER.length;
+    selectWorkspace(WORKSPACE_ORDER[next], true);
+  });
+
+  // Number keys 1-7 jump directly between workspaces while the demo is in view
+  window.addEventListener("keydown", (e) => {
+    if (!inView || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+    const num = Number(e.key);
+    if (num >= 1 && num <= 7) {
+      selectWorkspace(WORKSPACE_ORDER[num - 1], true);
+    }
+  });
 
   updateAutoUi();
   if (captionEl) captionEl.textContent = WORKSPACE_META.create.caption;

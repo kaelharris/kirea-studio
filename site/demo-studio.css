@@ -316,7 +316,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: 30px;
   padding: 0 10px;
   border-radius: 6px;
   border: 1px solid rgba(214, 198, 168, 0.35);
@@ -324,9 +324,38 @@
   color: var(--sim-sand);
   font-family: var(--font-mono);
   font-size: 9.5px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
   text-decoration: none;
-  transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.hero-sim__vram-bar {
+  display: inline-block;
+  width: 48px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(245, 243, 238, 0.12);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.hero-sim__vram-bar i {
+  display: block;
+  width: var(--vram-pct, 53%);
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4f7bfc, #34d399);
+  transition: width 420ms var(--ease);
+}
+
+.hero-sim__bar,
+.hero-sim__meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-mobile-nav {
+  display: none;
 }
 
 .hero-sim__launch:hover {
@@ -2008,6 +2037,46 @@
   }
   .demo-cursor {
     display: none !important;
+  }
+  .demo-mobile-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 6px;
+    border-radius: 12px;
+    border: 1px solid rgba(245, 243, 238, 0.14);
+    background: rgba(23, 24, 30, 0.92);
+  }
+  .demo-mobile-nav__btn {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(245, 243, 238, 0.16);
+    background: rgba(245, 243, 238, 0.05);
+    color: #f5f3ee;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .demo-mobile-nav__btn:active {
+    transform: scale(0.97);
+  }
+  .demo-mobile-nav__status {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #d6c6a8;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hero-sim__vram-bar {
+    display: none;
   }
 }
 

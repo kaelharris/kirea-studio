@@ -171,7 +171,7 @@
                     <span class="headline-line appear appear--mask" style="--d:0.36s">One native studio.</span>
                   </h1>
                   <p class="hero__lede appear appear--soft" style="--d:0.52s">
-                    A local-first Windows studio across seven workspaces — Create, Canvas, Motion,
+                    A local-first Windows studio across seven workspaces: Create, Canvas, Motion,
                     Model Hub, Library, Training, and System. Driven by your own ComfyUI.
                   </p>
                   <div class="hero__actions">
@@ -216,6 +216,7 @@
                   <span class="hero-sim__gpu">
                     <span class="hero-sim__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     NVIDIA GeForce RTX 4070 Ti SUPER · <span data-hdemo-vram>13.9 / 16 GB free</span>
+                    <span class="hero-sim__vram-bar" aria-hidden="true"><i data-hdemo-vram-fill></i></span>
                   </span>
                   <span class="hero-sim__status">
                     <span class="hero-sim__pill"><i></i>Online</span>
@@ -265,7 +266,7 @@
                         <span>er_sde · 30s · CFG 4.8</span>
                       </button>
                     </div>
-                    <a class="hero-sim__launch" href="#tour">Launch full 7-workspace demo ↓</a>
+                    <a class="hero-sim__launch" href="#tour">Open 7-workspace demo ↓</a>
                   </div>
                 </div>
               </div>
@@ -611,6 +612,12 @@
           <div class="demo-scene-caption">
             <span data-demo-caption>Prompt typing, Magic Danbooru enhancement, live latent sharpening, and zero-leak preset switching between 2.9V8 and V5 Turbo.</span>
             <span class="demo-scene-caption__state" data-demo-state>Auto-tour playing · click inside to take over</span>
+          </div>
+
+          <div class="demo-mobile-nav" data-demo-mobile-nav aria-label="Step between workspaces">
+            <button type="button" class="demo-mobile-nav__btn" data-demo-prev aria-label="Previous workspace">← Prev</button>
+            <span class="demo-mobile-nav__status" data-demo-counter>01 / 07 · Create</span>
+            <button type="button" class="demo-mobile-nav__btn" data-demo-next aria-label="Next workspace">Next →</button>
           </div>
         </div>
       </section>
@@ -1098,8 +1105,11 @@
         </div>
 
         <div class="site-footer__bottom">
-          <div class="shell">
+          <div class="shell site-footer__bottom-row">
             <p class="site-footer__copyright">© 2026 kaellabsstudio. Kirea Studio is MIT licensed.</p>
+            <a class="site-footer__studio-link" href="https://kaellabsstudio.com/">
+              A Kael Labs Studio product <span aria-hidden="true">↗</span>
+            </a>
           </div>
         </div>
       </footer>
