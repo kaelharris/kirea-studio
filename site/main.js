@@ -1,5 +1,6 @@
 import "./scrollcraft.js";
 import { initHeroMiniDemo, initStudioDemos } from "./demo-studio.js";
+import { initCompareLab } from "./compare-lab.js";
 
 const header = document.querySelector("[data-header]");
 const hero = document.querySelector("[data-hero]");
@@ -186,8 +187,10 @@ function initOrrery() {
   const copyEl = orbitSection.querySelector("[data-orrery-copy]");
   const techEl = orbitSection.querySelector("[data-orrery-tech]");
   const providersEl = orbitSection.querySelector("[data-orrery-providers]");
+  const jumpEl = orbitSection.querySelector("[data-orrery-jump]");
   const plateEl = orbitSection.querySelector("[data-orrery-plate]");
   const count = cards.length;
+  const WS_KEYS = ["create", "canvas", "motion", "models", "library", "training", "system"];
 
   if (!count || !path) return;
 
@@ -221,6 +224,11 @@ function initOrrery() {
 
     if (titleEl) titleEl.textContent = card.dataset.title || "";
     if (copyEl) copyEl.textContent = card.dataset.copy || "";
+    if (jumpEl) {
+      const wsKey = WS_KEYS[index] || "create";
+      jumpEl.dataset.orreryJump = wsKey;
+      jumpEl.innerHTML = `Try ${card.dataset.title || "Create"} live <span aria-hidden="true">→</span>`;
+    }
     const showProviders = Boolean(providersEl && card.hasAttribute("data-model-hub"));
     if (techEl) {
       techEl.textContent = card.dataset.tech || "";
@@ -288,6 +296,11 @@ function initOrrery() {
 
   setMode();
   setActive(0);
+
+  jumpEl?.addEventListener("click", () => {
+    const ws = jumpEl.dataset.orreryJump || "create";
+    window.dispatchEvent(new CustomEvent("kirea:select-workspace", { detail: ws }));
+  });
 
   const observer = new IntersectionObserver(
     (entries) => {
@@ -555,8 +568,71 @@ function initNavigation() {
 initAppearMotion();
 initHeroMiniDemo();
 initStudioDemos();
+initCompareLab();
 initWordFill();
 initCountUps();
+
+// Seamless infinite architecture marquee (duplicate group + constant speed)
+(() => {
+  const marquee = document.querySelector("[data-arch-marquee]");
+  if (!marquee) return;
+  const track = marquee.querySelector(".arch-marquee__track");
+  const group = track?.querySelector(".arch-marquee__group");
+  if (!track || !group) return;
+  const clone = group.cloneNode(true);
+  clone.setAttribute("aria-hidden", "true");
+  track.append(clone);
+  const dur = Math.max(18, group.scrollWidth / 48);
+  track.style.setProperty("--dur", `${dur.toFixed(1)}s`);
+})();
+
+// Scroll-reveal Engineering comparison bars
+(() => {
+  const panel = document.querySelector(".compare-panel");
+  if (!panel) return;
+  if (reducedMotion.matches) {
+    panel.classList.add("is-revealed");
+    return;
+  }
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        panel.classList.add("is-revealed");
+        io.disconnect();
+      }
+    },
+    { threshold: 0.2 }
+  );
+  io.observe(panel);
+})();
+
+// Hero subtle pointer parallax (desktop fine pointer only)
+(() => {
+  const frame = document.querySelector(".hero__frame");
+  const preview = document.querySelector(".hero__preview");
+  if (!frame || !window.matchMedia("(hover: hover) and (pointer: fine)").matches || reducedMotion.matches) return;
+  let tx = 0, ty = 0, sx = 0, sy = 0, raf = 0;
+  const tick = () => {
+    sx += (tx - sx) * 0.12;
+    sy += (ty - sy) * 0.12;
+    frame.style.setProperty("--px", `${sx.toFixed(2)}px`);
+    frame.style.setProperty("--py", `${sy.toFixed(2)}px`);
+    if (preview) {
+      preview.style.setProperty("--px", `${sx.toFixed(2)}px`);
+      preview.style.setProperty("--py", `${sy.toFixed(2)}px`);
+    }
+    raf = Math.abs(tx - sx) > 0.05 || Math.abs(ty - sy) > 0.05 ? window.requestAnimationFrame(tick) : 0;
+  };
+  document.querySelector(".hero")?.addEventListener(
+    "pointermove",
+    (e) => {
+      tx = (e.clientX / window.innerWidth - 0.5) * -14;
+      ty = (e.clientY / window.innerHeight - 0.5) * -10;
+      if (!raf) raf = window.requestAnimationFrame(tick);
+    },
+    { passive: true }
+  );
+})();
 
 const scrollCraft = window.ScrollCraft;
 

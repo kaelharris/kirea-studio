@@ -2838,3 +2838,182 @@ html.no-js .download-card {
     transform: none !important;
   }
 }
+
+/* ------------------------------------ flagship enhancements (Round 2) -- */
+
+/* Text-roll primary CTA with rotating circular arrow chip */
+.btn-roll {
+  gap: 12px;
+  padding: 6px 6px 6px 22px;
+  border-radius: 999px;
+}
+
+.btn-roll__label {
+  display: block;
+  height: 20px;
+  overflow: hidden;
+  line-height: 20px;
+}
+
+.btn-roll__inner {
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.5s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.btn-roll__inner > span {
+  display: block;
+  height: 20px;
+  white-space: nowrap;
+}
+
+.btn-roll:hover .btn-roll__inner,
+.btn-roll:focus-visible .btn-roll__inner {
+  transform: translateY(-50%);
+}
+
+.btn-roll__chip {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #f5f3ee;
+  color: #17181c;
+  flex-shrink: 0;
+}
+
+.btn-roll__chip svg {
+  transition: transform 0.45s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.btn-roll:hover .btn-roll__chip svg,
+.btn-roll:focus-visible .btn-roll__chip svg {
+  transform: rotate(-45deg);
+}
+
+/* Seamless infinite architecture ticker */
+.arch-marquee {
+  position: relative;
+  z-index: 6;
+  overflow: hidden;
+  padding-block: 16px;
+  border-block: 1px solid var(--line);
+  background: #0d0e13;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+
+.arch-marquee__track {
+  display: flex;
+  width: max-content;
+  animation: kirea-marquee var(--dur, 32s) linear infinite;
+}
+
+.arch-marquee:hover .arch-marquee__track {
+  animation-play-state: paused;
+}
+
+.arch-marquee__group {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 28px;
+  padding-right: 28px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.arch-marquee__group i {
+  font-style: normal;
+  color: var(--sand);
+  opacity: 0.65;
+}
+
+@keyframes kirea-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Orrery quick-jump link into live simulator */
+.orrery__plate {
+  pointer-events: none;
+}
+
+.orrery__jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(214, 198, 168, 0.35);
+  background: rgba(20, 21, 26, 0.78);
+  backdrop-filter: blur(10px);
+  color: var(--sand);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-decoration: none;
+  pointer-events: auto;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.orrery__jump:hover {
+  background: rgba(214, 198, 168, 0.16);
+  border-color: var(--sand);
+  transform: translateY(-1px);
+}
+
+/* Hero subtle pointer parallax layers */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hero__frame {
+    --px: 0px;
+    --py: 0px;
+  }
+  .hero__media {
+    transform: scale(calc(1.03 + var(--hero-art, 0) * 0.12)) translate3d(var(--px, 0px), calc(var(--hero-art, 0) * -1.5% + var(--py, 0px)), 0);
+  }
+  .hero__preview {
+    transform: translate3d(calc(-50% - var(--px, 0px) * 0.35), calc(var(--py, 0px) * -0.25), 0);
+  }
+}
+
+/* Scroll-animated Engineering comparison bars */
+.compare-panel .compare-bar::before {
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 850ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.compare-panel.is-revealed .compare-bar::before {
+  transform: scaleX(1);
+}
+
+.compare-panel.is-revealed .compare-row:nth-child(2) .compare-bar::before { transition-delay: 90ms; }
+.compare-panel.is-revealed .compare-row:nth-child(3) .compare-bar::before { transition-delay: 180ms; }
+.compare-panel.is-revealed .compare-row:nth-child(4) .compare-bar::before { transition-delay: 270ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-roll__inner,
+  .btn-roll__chip svg,
+  .compare-panel .compare-bar::before {
+    transition: none !important;
+    transform: none !important;
+  }
+  .compare-panel .compare-bar::before {
+    transform: scaleX(1) !important;
+  }
+  .arch-marquee {
+    overflow-x: auto;
+  }
+  .arch-marquee__track {
+    animation: none;
+  }
+}

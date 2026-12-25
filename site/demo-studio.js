@@ -331,6 +331,7 @@ function buildSimulatorMarkup() {
         </div>
         <div class="sim-model-card__body">
           <h4 class="sim-model-card__title">${m.name}</h4>
+          <span class="sim-model-card__fit">${m.note}</span>
           <span class="sim-model-card__meta">${m.meta}</span>
           <span class="sim-model-card__preset">${m.preset}</span>
           <button type="button" class="sim-btn sim-btn--sand" data-use-model="${m.selectable}" data-model-name="${m.name}">Use Model</button>
@@ -369,6 +370,7 @@ function buildSimulatorMarkup() {
         <span class="atelier-vram-bar" aria-hidden="true">
           <span class="atelier-vram-bar__fill" data-sim-vram-fill></span>
         </span>
+        <span class="atelier-gpu__therm" data-sim-therm>54°C · 39W</span>
       </div>
       <div class="atelier-topbar__right">
         <span class="sim-pill" data-sim-profile-pill>ADAPTIVE</span>
@@ -445,6 +447,7 @@ function buildSimulatorMarkup() {
           <div class="sim-create-thread">
             <div class="sim-create-render" data-create-render-wrap>
               <img src="${cafe29v8Url}" alt="Anima 2.9V8 live generated portrait" data-create-img />
+              <button type="button" class="sim-inspect-btn" data-create-inspect aria-label="Inspect generated render full size">↗ Inspect</button>
               <div class="sim-create-render__overlay">
                 <span data-create-step>32 / 32</span>
                 <span data-create-time>23.4s</span>
@@ -481,6 +484,7 @@ function buildSimulatorMarkup() {
                   <option value="kaleido">Kaleido 2.9B (BF16)</option>
                 </select>
                 <button type="button" class="sim-enhance-btn" data-create-enhance>✦ Magic Danbooru</button>
+                <button type="button" class="sim-lora-btn" data-create-lora aria-pressed="false">+ rimixao5050 (0.65)</button>
               </div>
               <button type="button" class="sim-btn sim-btn--accent" data-create-generate>Generate</button>
             </div>
@@ -511,6 +515,8 @@ function buildSimulatorMarkup() {
                   <button type="button" data-canvas-tool="outpaint">Outpaint O</button>
                 </div>
                 <div style="display:flex;gap:6px">
+                  <button type="button" class="sim-btn" data-canvas-undo>Undo</button>
+                  <button type="button" class="sim-btn" data-canvas-export>Export PNG</button>
                   <button type="button" class="sim-btn" data-canvas-clear>Clear</button>
                   <button type="button" class="sim-btn sim-btn--sand" data-canvas-send>Send to Create</button>
                 </div>
@@ -519,6 +525,7 @@ function buildSimulatorMarkup() {
                 <div class="sim-canvas-art-wrap" data-canvas-wrap>
                   <img src="${kyotoKaleidoUrl}" alt="Kyoto alley composition in Canvas Layer Studio" data-canvas-base />
                   <canvas width="360" height="526" data-canvas-pad aria-label="Interactive inpaint mask drawing canvas"></canvas>
+                  <span class="sim-brush-ring" data-brush-ring aria-hidden="true"></span>
                   <div class="sim-canvas-ref" data-canvas-ref><img src="${kyoto29v8Url}" alt="Reference overlay" /></div>
                   <div class="sim-canvas-note" data-canvas-note>Soft glow on lanterns</div>
                 </div>
@@ -752,8 +759,13 @@ function buildSimulatorMarkup() {
             <p data-sys-detail>${RESOURCE_PROFILES.adaptive.detail}</p>
             <div class="sim-reclaim-row">
               <button type="button" class="sim-btn" data-sys-unload>Unload Models (/free)</button>
+              <button type="button" class="sim-btn" data-sys-ext-gpu aria-pressed="false">Simulate External GPU App</button>
               <button type="button" class="sim-btn sim-btn--sand" data-sys-stop>Stop Engine</button>
               <span class="sim-reclaim-log" data-sys-log>External GPU guard active · 0 orphan PIDs</span>
+            </div>
+            <div class="sim-ext-warn" data-sys-ext-warn role="alert">
+              <span><strong>External GPU Warning:</strong> Another application (<code>llama-server.exe</code>) is occupying the GPU (13.5 GB used, 2.2 GB free of 16 GB). Close or pause it before generating.</span>
+              <span class="sim-chip sim-chip--warn">Guard triggered</span>
             </div>
           </div>
         </section>
@@ -790,6 +802,8 @@ export function initStudioDemos() {
   const toastEl = sim.querySelector("[data-sim-toast]");
   const vramText = sim.querySelector("[data-sim-vram-text]");
   const vramFill = sim.querySelector("[data-sim-vram-fill]");
+  const thermEl = sim.querySelector("[data-sim-therm]");
+  const viewportEl = sim.querySelector(".atelier-viewport");
   const statusPill = sim.querySelector("[data-sim-status-pill]");
   const statusText = sim.querySelector("[data-sim-status-text]");
   const profilePill = sim.querySelector("[data-sim-profile-pill]");
@@ -805,11 +819,14 @@ export function initStudioDemos() {
     toastTimer = window.setTimeout(() => toastEl.classList.remove("is-visible"), 2600);
   }
 
-  function setTelemetry({ vramPct, vramLabel, status, tone = "ok" }) {
+  function setTelemetry({ vramPct, vramLabel, status, tone = "ok", therm }) {
     if (vramFill && typeof vramPct === "number") {
       vramFill.style.setProperty("--vram-pct", `${vramPct}%`);
       vramFill.classList.toggle("is-busy", tone === "busy");
       vramFill.classList.toggle("is-warn", tone === "warn");
+    }
+    if (thermEl) {
+      thermEl.textContent = therm || (tone === "busy" ? "62°C · 214W" : tone === "warn" ? "58°C · 118W" : "54°C · 39W");
     }
     if (vramText && vramLabel) vramText.textContent = vramLabel;
     if (statusText && status) {
@@ -991,6 +1008,28 @@ export function initStudioDemos() {
     cEnhance.classList.add("is-done");
     showToast("Enhanced with Magic Danbooru tags");
   });
+  const cLoraBtn = sim.querySelector("[data-create-lora]");
+  let loraEnabled = false;
+  cLoraBtn?.addEventListener("click", () => {
+    loraEnabled = !loraEnabled;
+    cLoraBtn.classList.toggle("is-active", loraEnabled);
+    cLoraBtn.setAttribute("aria-pressed", String(loraEnabled));
+    cLoraBtn.textContent = loraEnabled ? "✓ rimixao5050 (0.65)" : "+ rimixao5050 (0.65)";
+    if (cPhase) cPhase.textContent = loraEnabled ? "LoRA stacked: rimixao5050.safetensors @ 0.65" : "Completed · bit-exact ComfyUI graph";
+    showToast(loraEnabled ? "Stacked verified Anima LoRA rimixao5050 @ 0.65" : "Removed rimixao5050 LoRA");
+  });
+  sim.querySelector("[data-create-inspect]")?.addEventListener("click", () => {
+    const lightbox = document.querySelector("[data-lightbox]");
+    const lImg = lightbox?.querySelector("[data-lightbox-image]");
+    const lCap = lightbox?.querySelector("[data-lightbox-caption]");
+    if (!lightbox || !lImg || !cImg) return;
+    lImg.src = cImg.currentSrc || cImg.src;
+    lImg.alt = cImg.alt;
+    if (lCap) lCap.textContent = `${DEMO_MODELS[currentModelKey]?.name || "Anima"} · ${DEMO_MODELS[currentModelKey]?.preset || ""}`;
+    lightbox.classList.remove("lightbox--fullscreen");
+    if (!lightbox.open) lightbox.showModal();
+    document.body.classList.add("is-locked");
+  });
   sim.querySelector("[data-create-generate]")?.addEventListener("click", () => {
     cMaskBanner?.classList.remove("is-visible");
     runCreateGeneration(0);
@@ -1009,8 +1048,18 @@ export function initStudioDemos() {
   const cRef = sim.querySelector("[data-canvas-ref]");
   const cNote = sim.querySelector("[data-canvas-note]");
   const cHistory = sim.querySelector("[data-canvas-history]");
+  const brushRing = sim.querySelector("[data-brush-ring]");
+  const undoStack = [];
   let canvasTool = "brush";
   let drawing = false;
+
+  function saveCanvasSnapshot() {
+    if (!ctx || !pad) return;
+    try {
+      undoStack.push(ctx.getImageData(0, 0, pad.width, pad.height));
+      if (undoStack.length > 12) undoStack.shift();
+    } catch {}
+  }
 
   function addHistory(entry) {
     if (!cHistory) return;
@@ -1060,15 +1109,23 @@ export function initStudioDemos() {
 
   pad?.addEventListener("pointerdown", (e) => {
     if (canvasTool === "move" || canvasTool === "outpaint") return;
+    saveCanvasSnapshot();
     drawing = true;
     const [x, y] = padPoint(e);
     strokeMask(x, y, canvasTool);
   });
   pad?.addEventListener("pointermove", (e) => {
+    const r = pad.getBoundingClientRect();
+    if (brushRing && canvasTool !== "move" && canvasTool !== "outpaint") {
+      brushRing.style.left = `${(e.clientX - r.left).toFixed(1)}px`;
+      brushRing.style.top = `${(e.clientY - r.top).toFixed(1)}px`;
+      brushRing.classList.add("is-visible");
+    }
     if (!drawing) return;
     const [x, y] = padPoint(e);
     strokeMask(x, y, canvasTool);
   });
+  pad?.addEventListener("pointerleave", () => brushRing?.classList.remove("is-visible"));
   window.addEventListener("pointerup", () => {
     if (drawing) {
       drawing = false;
@@ -1084,7 +1141,22 @@ export function initStudioDemos() {
       addHistory(`Tool → ${btn.textContent.trim()}`);
     });
   });
+  sim.querySelector("[data-canvas-undo]")?.addEventListener("click", () => {
+    const prev = undoStack.pop();
+    if (prev && ctx) {
+      ctx.putImageData(prev, 0, 0);
+      addHistory("Undo last stroke");
+      showToast("Undid last mask edit");
+    } else {
+      showToast("No more steps to undo");
+    }
+  });
+  sim.querySelector("[data-canvas-export]")?.addEventListener("click", () => {
+    addHistory("Exported 1024×1024 PNG");
+    showToast("Exported 1024×1024 PNG via WebView2 offscreen capture");
+  });
   sim.querySelector("[data-canvas-clear]")?.addEventListener("click", () => {
+    saveCanvasSnapshot();
     ctx?.clearRect(0, 0, pad.width, pad.height);
     addHistory("Cleared mask layer");
   });
@@ -1181,6 +1253,7 @@ export function initStudioDemos() {
         </div>
         <div class="sim-model-card__body">
           <h4 class="sim-model-card__title">${m.name}</h4>
+          <span class="sim-model-card__fit">${m.note}</span>
           <span class="sim-model-card__meta">${m.meta}</span>
           <span class="sim-model-card__preset">${m.preset}</span>
           <button type="button" class="sim-btn sim-btn--sand" data-use-model="${m.selectable}" data-model-name="${m.name}">Use Model</button>
@@ -1317,7 +1390,27 @@ export function initStudioDemos() {
       showToast(`Resource profile switched to ${p.label}`);
     });
   });
+  const sExtBtn = sim.querySelector("[data-sys-ext-gpu]");
+  const sExtWarn = sim.querySelector("[data-sys-ext-warn]");
+  let extGpuSimulated = false;
+  sExtBtn?.addEventListener("click", () => {
+    extGpuSimulated = !extGpuSimulated;
+    sExtBtn.setAttribute("aria-pressed", String(extGpuSimulated));
+    sExtWarn?.classList.toggle("is-visible", extGpuSimulated);
+    if (extGpuSimulated) {
+      setTelemetry({ vramPct: 84, vramLabel: "2.2 / 16 GB free", status: "GPU BUSY · EXTERNAL APP", tone: "warn", therm: "60°C · 142W" });
+      if (sLog) sLog.textContent = "Detected llama-server.exe occupying VRAM — warning surfaced in Create.";
+      showToast("External GPU warning triggered (llama-server.exe)");
+    } else {
+      setTelemetry({ vramPct: 16, vramLabel: "13.9 / 16 GB free", status: "ONLINE · 127.0.0.1:8188", tone: "ok" });
+      if (sLog) sLog.textContent = "External GPU guard active · 0 orphan PIDs";
+      showToast("External GPU cleared — full VRAM available");
+    }
+  });
   sim.querySelector("[data-sys-unload]")?.addEventListener("click", () => {
+    extGpuSimulated = false;
+    sExtBtn?.setAttribute("aria-pressed", "false");
+    sExtWarn?.classList.remove("is-visible");
     setTelemetry({ vramPct: 13, vramLabel: "14.0 / 16 GB free", status: "ONLINE · CACHE EMPTY", tone: "ok" });
     if (sLog) sLog.textContent = "Manual /free unload: +6,656 MiB VRAM freed (7,307 → 13,963 MiB).";
     showToast("Freed +6.66 GB VRAM via /free");
@@ -1336,6 +1429,16 @@ export function initStudioDemos() {
 
     if (ws === "create") {
       applyCreateModel("29v8", true);
+      if (cInput) {
+        cInput.value = "";
+        const targetText = DEMO_MODELS["29v8"].prompt;
+        for (let i = 1; i <= targetText.length; i += 4) {
+          if (myToken !== scriptToken) return;
+          cInput.value = targetText.slice(0, i);
+          await sleep(16);
+        }
+        cInput.value = targetText;
+      }
       await moveCursorTo("[data-create-enhance]", "Enhance with Danbooru tags");
       if (myToken !== scriptToken) return;
       await clickCursor();
@@ -1441,6 +1544,16 @@ export function initStudioDemos() {
     }
   }
 
+  const WS_GLOWS = {
+    create: "rgba(79, 123, 252, 0.11)",
+    canvas: "rgba(214, 198, 168, 0.10)",
+    motion: "rgba(99, 102, 241, 0.11)",
+    models: "rgba(214, 198, 168, 0.10)",
+    library: "rgba(52, 211, 153, 0.09)",
+    training: "rgba(79, 123, 252, 0.12)",
+    system: "rgba(52, 211, 153, 0.10)",
+  };
+
   function selectWorkspace(ws, fromUser = false) {
     if (!WORKSPACE_ORDER.includes(ws)) return;
     if (fromUser) pauseForUser();
@@ -1448,10 +1561,12 @@ export function initStudioDemos() {
     scriptToken += 1;
     const myToken = scriptToken;
 
+    if (viewportEl) viewportEl.style.setProperty("--ws-glow", WS_GLOWS[ws] || WS_GLOWS.create);
     tabs.forEach((t) => {
       const sel = t.dataset.demoWorkspace === ws;
       t.setAttribute("aria-selected", String(sel));
       t.tabIndex = sel ? 0 : -1;
+      t.style.setProperty("--tour-p", sel ? "1" : "0");
     });
     railButtons.forEach((r) => r.classList.toggle("is-active", r.dataset.railWs === ws));
     panes.forEach((p) => p.classList.toggle("is-active", p.dataset.simPane === ws));
@@ -1523,6 +1638,14 @@ export function initStudioDemos() {
     { threshold: 0.28 }
   );
   io.observe(sim);
+
+  window.addEventListener("kirea:select-workspace", (ev) => {
+    const ws = ev.detail;
+    if (typeof ws === "string" && WORKSPACE_ORDER.includes(ws)) {
+      selectWorkspace(ws, true);
+    }
+  });
+  window.__kireaSelectDemoWorkspace = (ws) => selectWorkspace(ws, true);
 
   updateAutoUi();
   if (captionEl) captionEl.textContent = WORKSPACE_META.create.caption;

@@ -655,6 +655,7 @@
 }
 
 .atelier-vram-bar {
+  display: block;
   width: 68px;
   height: 5px;
   border-radius: 99px;
@@ -664,6 +665,7 @@
 }
 
 .atelier-vram-bar__fill {
+  display: block;
   height: 100%;
   width: var(--vram-pct, 16%);
   border-radius: inherit;
@@ -2019,5 +2021,201 @@
   .hero-sim__prompt .sim-caret {
     animation: none;
     opacity: 0;
+  }
+}
+
+/* ------------------------------------------ flagship simulator polish -- */
+
+/* Liquid-glass top/bottom hairline lens rim around simulator shell */
+.atelier-sim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  border-radius: inherit;
+  padding: 1.4px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.1) 18%,
+    rgba(255, 255, 255, 0) 42%,
+    rgba(255, 255, 255, 0) 62%,
+    rgba(255, 255, 255, 0.08) 84%,
+    rgba(255, 255, 255, 0.24) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.atelier-sim[data-sim-theme="light"]::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.8) 0%,
+    rgba(27, 26, 24, 0.12) 25%,
+    transparent 50%,
+    rgba(27, 26, 24, 0.14) 100%
+  );
+}
+
+/* Workspace-tinted top ambient glow inside simulator viewport */
+.atelier-viewport::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 150px;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(62% 100% at 50% 0%, var(--ws-glow, rgba(79, 123, 252, 0.09)), transparent 75%);
+  transition: background 400ms var(--ease);
+}
+
+.atelier-viewport > .sim-pane {
+  position: relative;
+  z-index: 1;
+}
+
+/* Active tab auto-tour progress bar */
+.demo-tab {
+  position: relative;
+  overflow: hidden;
+}
+
+.demo-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: left;
+  transform: scaleX(var(--tour-p, 1));
+  transition: transform 180ms linear;
+}
+
+/* GPU thermals + wattage telemetry */
+.atelier-gpu__therm {
+  color: var(--sim-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Inspect full-res zoom chip on Create render */
+.sim-inspect-btn {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(245, 243, 238, 0.28);
+  background: rgba(11, 12, 16, 0.78);
+  backdrop-filter: blur(8px);
+  color: #f5f3ee;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  cursor: pointer;
+  opacity: 0.88;
+  transition: opacity 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.sim-inspect-btn:hover {
+  opacity: 1;
+  border-color: var(--sim-sand);
+}
+
+/* LoRA toggle chip */
+.sim-lora-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--sim-border-strong);
+  background: transparent;
+  color: var(--sim-muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.sim-lora-btn.is-active {
+  border-style: solid;
+  border-color: rgba(79, 123, 252, 0.5);
+  background: var(--sim-accent-soft);
+  color: #8ba8ff;
+}
+
+.atelier-sim[data-sim-theme="light"] .sim-lora-btn.is-active {
+  color: #2448b5;
+}
+
+/* Canvas live brush ring */
+.sim-brush-ring {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(245, 243, 238, 0.82);
+  box-shadow: 0 0 0 1px rgba(15, 16, 21, 0.55);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+  transition: opacity 120ms linear;
+}
+
+.sim-brush-ring.is-visible { opacity: 1; }
+
+/* Model Hub fit badge & note */
+.sim-model-card__fit {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--sim-ok-soft);
+  color: var(--sim-ok);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+/* External GPU warning callout in System */
+.sim-ext-warn {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: var(--sim-warn-soft);
+  color: var(--sim-fg);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.sim-ext-warn.is-visible {
+  display: flex;
+}
+
+.sim-ext-warn strong {
+  color: var(--sim-warn);
+}
+
+@media (max-width: 1080px) {
+  .atelier-gpu__therm {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .atelier-gpu__therm,
+  .sim-brush-ring {
+    display: none !important;
   }
 }

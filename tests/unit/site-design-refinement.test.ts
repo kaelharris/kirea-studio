@@ -129,6 +129,37 @@ describe("Kirea site design refinement", () => {
     expect(js).toContain("targetTilt");
   });
 
+  it("includes the Model Intelligence Before/After Compare Lab, marquee, Text-Roll CTA, and enhanced simulator controls", () => {
+    const html = read("site/index.html");
+    const js = read("site/main.js");
+    const compareJs = read("site/compare-lab.js");
+    const compareCss = read("site/compare-lab.css");
+    const demoJs = read("site/demo-studio.js");
+
+    // Before/After Model Intelligence Compare Lab
+    expect(html).toContain('id="quality"');
+    expect(html).toContain("data-compare-lab");
+    expect(html).toContain('data-compare-mode="split"');
+    expect(html).toContain('data-compare-mode="spotlight"');
+    expect(html).toContain("MSE = 0.0");
+    expect(js).toContain("initCompareLab");
+    expect(compareJs).toContain("initCompareLab");
+    expect(compareCss).toContain("prefers-reduced-motion");
+
+    // Hero Text-Roll CTA, architecture marquee, and Orrery-to-Simulator jump hook
+    expect(html).toContain("btn-roll");
+    expect(html).toContain("data-arch-marquee");
+    expect(html).toContain("data-orrery-jump");
+    expect(js).toContain("kirea:select-workspace");
+
+    // Enhanced simulator interactive controls
+    expect(demoJs).toContain("data-sys-ext-gpu");
+    expect(demoJs).toContain("data-canvas-undo");
+    expect(demoJs).toContain("data-canvas-export");
+    expect(demoJs).toContain("data-create-lora");
+    expect(demoJs).toContain("data-create-inspect");
+  });
+
   it("renders a taller standalone footer with bottom copyright and floating back-to-top", () => {
     const html = read("site/index.html");
     const css = read("site/styles.css");

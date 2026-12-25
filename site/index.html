@@ -42,6 +42,7 @@
     <link rel="stylesheet" href="./scrollcraft.css" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./demo-studio.css" />
+    <link rel="stylesheet" href="./compare-lab.css" />
     <script>
       document.documentElement.classList.remove("no-js");
       document.documentElement.classList.add("js");
@@ -80,8 +81,8 @@
         <nav class="site-header__nav site-header__nav--left" aria-label="Primary sections">
           <a href="#studios">Workspaces</a>
           <a href="#tour">Live Demo</a>
+          <a href="#quality">Quality</a>
           <a href="#engineering">Engineering</a>
-          <a href="#local">Local-first</a>
         </nav>
 
         <div class="site-header__center">
@@ -175,11 +176,19 @@
                   </p>
                   <div class="hero__actions">
                     <a
-                      class="button button--primary button--sheen appear appear--btn"
+                      class="button button--primary btn-roll appear appear--btn"
                       style="--d:0.64s"
                       href="https://github.com/kaelharris/kirea-studio/releases/download/v1.1.1/Kirea-Studio-Setup-1.1.1-win-x64.exe"
                     >
-                      Download for Windows
+                      <span class="btn-roll__label">
+                        <span class="btn-roll__inner">
+                          <span>Download for Windows</span>
+                          <span aria-hidden="true">Download for Windows</span>
+                        </span>
+                      </span>
+                      <span class="btn-roll__chip" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                      </span>
                     </a>
                     <a
                       class="button button--glass appear appear--side"
@@ -268,6 +277,27 @@
           </div>
         </div>
       </section>
+
+      <div class="arch-marquee" data-arch-marquee aria-label="Supported model architectures and desktop stack">
+        <div class="arch-marquee__track">
+          <div class="arch-marquee__group">
+            <span>Anima 2.9B</span><i aria-hidden="true">·</i>
+            <span>Anima 3.8B</span><i aria-hidden="true">·</i>
+            <span>Anima V5 Turbo</span><i aria-hidden="true">·</i>
+            <span>Illustrious-XL</span><i aria-hidden="true">·</i>
+            <span>Pony</span><i aria-hidden="true">·</i>
+            <span>Krea 2</span><i aria-hidden="true">·</i>
+            <span>MOSS-Image</span><i aria-hidden="true">·</i>
+            <span>SDXL</span><i aria-hidden="true">·</i>
+            <span>Wan 2.1</span><i aria-hidden="true">·</i>
+            <span>LTX-Video</span><i aria-hidden="true">·</i>
+            <span>Rust + Tauri 2</span><i aria-hidden="true">·</i>
+            <span>SQLite WAL</span><i aria-hidden="true">·</i>
+            <span>ComfyUI 0.45.2</span><i aria-hidden="true">·</i>
+            <span>Windows DPAPI</span><i aria-hidden="true">·</i>
+          </div>
+        </div>
+      </div>
 
       <section
         class="studios"
@@ -494,6 +524,7 @@
                   </span>
                 </span>
               </p>
+              <a class="orrery__jump" href="#tour" data-orrery-jump="create">Try Create live <span aria-hidden="true">→</span></a>
             </div>
           </div>
         </div>
@@ -550,6 +581,103 @@
           <div class="demo-scene-caption">
             <span data-demo-caption>Prompt typing, Magic Danbooru enhancement, live latent sharpening, and zero-leak preset switching between 2.9V8 and V5 Turbo.</span>
             <span class="demo-scene-caption__state" data-demo-state>Auto-tour playing · click inside to take over</span>
+          </div>
+        </div>
+      </section>
+
+      <section
+        class="quality-lab"
+        id="quality"
+        data-compare-lab
+        data-sc-act="flow"
+        data-sc-drift="#101116"
+        aria-labelledby="quality-title"
+        data-nav-section="quality"
+        tabindex="-1"
+      >
+        <div class="shell">
+          <div class="quality-lab__head" data-sc-in data-sc-stagger="60">
+            <div>
+              <p class="sc-label">Model Intelligence · Verified A/B</p>
+              <h2 id="quality-title" class="sc-display quality-lab__title">Same seed. Smarter engine.</h2>
+            </div>
+            <p class="quality-lab__sub">
+              Drag the split curtain or switch to the X-Ray Spotlight lens to inspect real
+              before-and-after renders from our RTX 4070 Ti SUPER qualification sweep.
+            </p>
+          </div>
+
+          <div class="compare-controls">
+            <div class="compare-pairs" role="group" aria-label="Select comparison pair">
+              <button type="button" data-compare-pair="kyoto" aria-pressed="true">Kaleido · Kyoto Alley</button>
+              <button type="button" data-compare-pair="cafe29v8" aria-pressed="false">2.9V8 · Warm Café</button>
+              <button type="button" data-compare-pair="hands" aria-pressed="false">Kaleido · Hand Anatomy</button>
+            </div>
+            <div class="compare-modes" role="group" aria-label="Inspection mode">
+              <button type="button" data-compare-mode="split" aria-pressed="true">Split Curtain</button>
+              <button type="button" data-compare-mode="spotlight" aria-pressed="false">Spotlight Lens</button>
+            </div>
+          </div>
+
+          <div class="compare-grid">
+            <div class="compare-viewport" data-compare-viewport>
+              <img class="compare-layer compare-layer--before" data-compare-before alt="" width="720" height="1052" loading="lazy" decoding="async" />
+              <img class="compare-layer compare-layer--after" data-compare-after alt="" width="720" height="1052" loading="lazy" decoding="async" />
+              <span class="compare-tag compare-tag--before">Before · Leaked SDXL</span>
+              <span class="compare-tag compare-tag--after">After · KIREA Auto-Preset</span>
+              <div class="compare-lens-ring" aria-hidden="true"></div>
+              <div class="compare-divider" aria-hidden="true"></div>
+              <button
+                type="button"
+                class="compare-handle"
+                data-compare-handle
+                role="slider"
+                aria-label="Drag to compare before and after render"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="50"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18-6-6 6-6"/><path d="m15 6 6 6-6 6"/></svg>
+              </button>
+            </div>
+
+            <aside class="compare-readout">
+              <div class="compare-readout__top">
+                <span class="compare-readout__eyebrow" data-compare-eyebrow>Prompt B · Seed 420420 · Full-body anatomy &amp; color</span>
+                <h3 data-compare-title>From neon distortion to golden-hour fidelity.</h3>
+                <p class="compare-readout__desc" data-compare-desc>
+                  When SDXL settings leaked into Anima flow-matching models, colors clipped neon green and cyan and full-body boots broke perspective. KIREA's zero-leak preset switch restores natural lighting, olive fabric, and clean anatomy automatically.
+                </p>
+
+                <div class="compare-diff-cards">
+                  <div class="compare-diff-card compare-diff-card--before">
+                    <span class="compare-diff-card__k">Before</span>
+                    <code data-compare-before-spec>dpmpp_2m_sde / karras · 28s · CFG 6.5</code>
+                    <p data-compare-before-note>Leaked SDXL defaults &amp; generic negative prompt. Blown sky, wrong jacket color, distorted perspective (27.6s).</p>
+                  </div>
+                  <div class="compare-diff-card compare-diff-card--after">
+                    <span class="compare-diff-card__k">After · KIREA</span>
+                    <code data-compare-after-spec>er_sde / sgm_uniform · 30s · CFG 4.8</code>
+                    <p data-compare-after-note>Verified Kaleido preset &amp; Anima negative. Accurate olive jacket, warm lanterns, crisp anatomy (21.9s).</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="compare-parity-strip">
+                <div class="compare-parity-item">
+                  <strong>MSE = 0.0</strong>
+                  <span>Bit-exact ComfyUI graph parity</span>
+                </div>
+                <div class="compare-parity-item">
+                  <strong>18 / 18</strong>
+                  <span>Installed Anima models tuned</span>
+                </div>
+                <div class="compare-parity-item">
+                  <strong>0 Leaks</strong>
+                  <span>Verified per-model switching</span>
+                </div>
+              </div>
+            </aside>
           </div>
         </div>
       </section>
