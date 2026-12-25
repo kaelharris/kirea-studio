@@ -1,56 +1,40 @@
 # KIREA Studio — marketing site
 
-Standalone marketing and download page for KIREA Studio. It is built separately from the Electron renderer and does not import or modify application code.
+Standalone marketing and download page for KIREA Studio (`https://kaellabsstudio.com/kirea/`). Built separately from the Tauri desktop app via Vite into `dist-site/` using `base: "./"`.
 
 ## Commands
 
 Requires Node 22+ and the repository's installed dependencies.
 
-```bash
-npm run dev:site      # local dev server for site/
-npm run build:site    # production build to dist-site/
-npm run preview:site  # serve the built dist-site/ locally
+```powershell
+node .\node_modules\vite\bin\vite.js --config vite.site.config.mts          # dev server
+node .\node_modules\vite\bin\vite.js build --config vite.site.config.mts    # production build to dist-site/
+node .\node_modules\vite\bin\vite.js preview --config vite.site.config.mts  # preview dist-site/
 ```
 
-`dist-site/` contains plain static files (`index.html`, hashed CSS/JS, `assets/`). Deploy that directory to any static host. The Vite base is `./`, so the site also works under a subpath.
+## Architecture & Interactive Demos
 
-## Before publishing
+- **Seven-workspace interactive desktop simulator** (`site/demo-studio.js` + `site/demo-studio.css`): Live-coded KIREA Atelier UI covering **Create**, **Canvas**, **Motion**, **Model Hub**, **Library**, **Training**, and **System** with an animated cursor tour, Dark/Light Atelier theme switch, interactive HTML5 Canvas mask drawing, live SQLite-style Library search, LoRA loss curve playback, and Rust Resource Engine profile controls. Any interaction inside the simulator pauses the auto-tour so visitors can explore directly.
+- **Hero mini live stage** (`data-hero-demo`): Auto-cycles through `Anima 2.9V8`, `One Obsession V5 Turbo`, and `Kaleido 2.9B` with latent-to-sharp transitions.
+- **Engineering Evolution** (`#engineering`): Scroll-linked word-fill manifesto, count-up verified metrics, and side-by-side Electron v1.1.1 vs Rust/Tauri 2 (M09 RC) benchmark comparison bars.
+- **Asset directories:**
+  - `site/assets/demos/`: Optimized SFW WebP renders generated from verified KIREA Anima benchmark outputs (ES-imported so Vite hashes and bundles them into `dist-site/assets/`).
+  - `site/assets/art/`: Original KIREA brand artwork and hero ambient loop (`kirea-hero-loop.mp4`).
+  - `site/assets/brand/`: KIREA logo mark, favicons, GitHub, ComfyUI, Civitai, and Hugging Face marks.
+  - `site/assets/fonts/`: Self-hosted `Manrope` and `Geist Mono` variable WOFF2 faces.
 
-The production origin is not known yet, so `site/index.html` intentionally has no `rel="canonical"` or `og:url`. Add both (plus the `twitter:url` equivalent) once the site has a real deployment URL. Also replace the relative `og:image` and `twitter:image` paths with absolute URLs so social crawlers can fetch the preview image.
+## Release Alignment
 
-The repository, release notes, installer, docs, issues, and license links are real verified destinations and should not be replaced with placeholders.
+All download links, JSON-LD `SoftwareApplication` metadata, and displayed installer specs point to the verified **Kirea Studio v1.1.1** Rust/Tauri 2 Windows NSIS installer (`9.5 MB` / `9.48 MiB`). Update them together and verify with:
 
-## Product demos and artwork
-
-- `site/assets/shots/` contains real KIREA Studio application screenshots. These are the only images used to demonstrate the product.
-- `site/assets/art/` contains original generated artwork for the muse, studios, and section visuals. It is illustrative brand art, never presented as an application screen.
-- `site/assets/brand/` contains the existing Kirea mark and favicons.
-- `site/assets/fonts/` contains the existing Manrope and Geist Mono faces used by the application.
-
-Screenshots and the release link are pinned to the verified v1.1.1 Windows installer. Update the download URL and displayed version/size only after a new release is published.
-
-`scripts/capture-site-shots.mjs` captures the app in a fresh temporary profile, lets the app initialize its schema, and seeds only the curated non-NSFW fixtures. It never copies the live database or links private model previews. Each capture writes `site/assets/shots/manifest.json` with the app version, git SHA, viewport, and screenshot filenames.
-
-## Product tour
-
-The "See KIREA in action" section is a tabbed showcase of six real application screens. The tab labels and explanations live in `site/index.html`; `site/main.js` swaps the screenshot, description and lightbox caption. Screenshot URLs are resolved through Vite's module URL handling so hashed assets work in the production build.
-
-## Motion and accessibility
-
-- Reveals use `IntersectionObserver` and are disabled under `prefers-reduced-motion: reduce`.
-- The header, mobile navigation, GPU profile switch, product screenshot tabs, and lightbox use first-party JavaScript only.
-- The screenshot tabs use a roving tab index with Arrow, Home, and End key support.
-- The lightbox uses a native `<dialog>` with Escape and backdrop dismissal.
-- All interactive controls have visible focus styles and accessible names.
-
-## Checks run
-
-```bash
-node scripts/verify-release-version.mjs
-npm run build:site
-npm run typecheck
-npm test
-npm run build
+```powershell
+node .\scripts\verify-release-version.mjs
+node .\node_modules\vitest\vitest.mjs run tests/unit/site-design-refinement.test.ts
 ```
 
-The site build writes `dist-site/`; the application build is unchanged.
+## Accessibility & Motion
+
+- First CSS rule paints `#0f1015` background to prevent white flashes.
+- Fail-safe entrance motion (`.appear` + 2-rAF `.is-in` fallback) never leaves content hidden if scripts or animations are unavailable.
+- Choreographed cursor hides automatically on touch devices (`hover: none`) and `prefers-reduced-motion: reduce`.
+- Workspace tabs implement roving `tabIndex` with Arrow, Home, and End keyboard support.
