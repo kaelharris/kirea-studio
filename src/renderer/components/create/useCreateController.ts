@@ -33,9 +33,6 @@ import {
   VAE_AUTO,
 } from "../../../shared/model-utils";
 import {
-  ANIMA_DEFAULT_NEGATIVE,
-} from "../../../shared/workflow-templates";
-import {
   isMossWorkflow,
   isMossWorkflowReady,
 } from "../../../shared/moss-image";
@@ -55,6 +52,7 @@ import {
   resolveAppliedClipSkip,
   resolveModelSamplingProfile,
 } from "../../../shared/model-presets";
+import { computeCheckpointSwitchPatch } from "../../../shared/preset-switch";
 import type {
   CharacterProfile,
   GenerationMode,
@@ -224,6 +222,8 @@ export function useCreateController(props: CreatePageProps) {
   }, [currentCheckpointModel, draft.checkpoint]);
 
   const [samplingMode, setSamplingMode] = useState<"automatic" | "custom">("automatic");
+  const [keepManualOverridesAcrossModels, setKeepManualOverridesAcrossModels] = useState(false);
+  const lastAutoNegativeRef = useRef<string | null>(null);
 
   const currentSamplingProfile = useMemo<ModelSamplingProfile>(() => {
     const variant = detectModelVariant(draft.checkpoint);
@@ -929,48 +929,6 @@ export function useCreateController(props: CreatePageProps) {
     });
 
     let nextWfId = draft.workflowId;
-    let extraOverrides: Partial<GenerationRequest> = {};
-    const prevVariant = detectModelVariant(draft.checkpoint);
-    const switchedArchOrVariant =
-      arch !== currentArch ||
-      (arch === "anima" && (variant === "turbo") !== (prevVariant === "turbo"));
-
-    if (samplingMode === "automatic" || switchedArchOrVariant) {
-      extraOverrides = {
-        ...extraOverrides,
-        steps: profile.sampling.steps,
-        sampler: profile.sampling.sampler,
-        scheduler: profile.sampling.scheduler,
-        cfg: profile.sampling.cfg,
-        modelShift: profile.sampling.modelShift ?? null,
-        denoise:
-          draft.mode === "img2img"
-            ? arch === "moss_image"
-              ? 1.0
-              : profile.sampling.denoise ?? draft.denoise
-            : 1.0,
-      };
-      if (switchedArchOrVariant) {
-        setSamplingMode("automatic");
-      }
-    } else {
-      if (profile.lockedParameters?.includes("cfg")) {
-        extraOverrides.cfg = profile.sampling.cfg;
-      }
-      if (profile.lockedParameters?.includes("steps")) {
-        extraOverrides.steps = profile.sampling.steps;
-      }
-    }
-
-    if (
-      arch === "anima" &&
-      (!draft.negativePrompt.trim() ||
-        draft.negativePrompt.trim() ===
-          "blurry, lowres, watermark, artifacts, distorted anatomy")
-    ) {
-      extraOverrides.negativePrompt =
-        profile.modelPreset?.negativePrompt ?? ANIMA_DEFAULT_NEGATIVE;
-    }
 
     // Prefer the resolved profile's workflow when it exists for the active mode
     // (covers per-model presets and architectures like Krea 2).
@@ -1055,22 +1013,37 @@ export function useCreateController(props: CreatePageProps) {
     );
 
     let trimmedDueToCapacity = 0;
+    let didResetSamplingMode = false;
     setDraft((prev) => {
       const compatibleLoras = prev.loras.filter(
         (sel) => !incompatible.some((dropped) => dropped.name === sel.name)
       );
       const finalLoras = compatibleLoras.slice(0, maxAllowed);
       trimmedDueToCapacity = compatibleLoras.length - finalLoras.length;
+      const result = computeCheckpointSwitchPatch({
+        prevDraft: prev,
+        nextCheckpoint: relPath,
+        prevArch: currentArch,
+        nextArch: arch,
+        prevProfile: currentSamplingProfile,
+        nextProfile: profile,
+        nextWorkflowId: nextWfId,
+        nextDims: dims,
+        nextLoras: finalLoras,
+        uiMode,
+        keepManualOverridesAcrossModels,
+        lastAutoNegative: lastAutoNegativeRef.current,
+      });
+      didResetSamplingMode = result.resetSamplingMode;
+      lastAutoNegativeRef.current = result.nextAutoNegative;
       return {
         ...prev,
-        checkpoint: relPath,
-        workflowId: nextWfId,
-        width: dims.width,
-        height: dims.height,
-        ...extraOverrides,
-        loras: finalLoras,
+        ...result.patch,
       };
     });
+    if (didResetSamplingMode) {
+      setSamplingMode("automatic");
+    }
 
     if (incompatible.length > 0) {
       onToast(
@@ -1623,6 +1596,8 @@ export function useCreateController(props: CreatePageProps) {
     currentSamplingProfile,
     samplingMode,
     setSamplingMode,
+    keepManualOverridesAcrossModels,
+    setKeepManualOverridesAcrossModels,
     isSamplingCustomized,
     restoreRecommendedSamplingProfile,
     samplingProfileValidation,

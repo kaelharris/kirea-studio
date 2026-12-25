@@ -12,6 +12,7 @@ import {
   getEffectiveModelInfo,
 } from "../shared/model-utils";
 import { resolveModelSamplingProfile } from "../shared/model-presets";
+import { computeCheckpointSwitchPatch } from "../shared/preset-switch";
 import { detectModelVariant } from "../shared/sampling-profiles";
 import type { GeneratedImageRecord, PerformanceProfile } from "../shared/types";
 import type { CanvasToCreatePayload } from "./components/canvas/CanvasStudioWorkspace";
@@ -23,7 +24,6 @@ import { SidebarNav } from "./app/SidebarNav";
 import { JobStatusAnnouncer } from "./app/JobStatusAnnouncer";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { useAppController } from "./app/useAppController";
-import { INITIAL_DRAFT } from "./app/app-constants";
 
 const LibraryPage = React.lazy(() =>
   import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage }))
@@ -807,29 +807,38 @@ export const App: React.FC = () => {
                 });
                 const droppedCount = draft.loras.length - Math.min(compatibleLoras.length, maxLoras);
 
-                setDraft((p) => ({
-                  ...p,
-                  mode: "txt2img",
-                  workspaceWorkflow: "generate",
-                  workflowId: wfId,
-                  checkpoint: model.relativePath,
-                  width: dims.width,
-                  height: dims.height,
-                  steps: profile.sampling.steps,
-                  cfg: profile.sampling.cfg,
-                  sampler: profile.sampling.sampler,
-                  scheduler: profile.sampling.scheduler,
-                  modelShift: profile.sampling.modelShift ?? null,
-                  negativePrompt:
-                    arch === "anima" &&
-                    (!p.negativePrompt.trim() ||
-                      p.negativePrompt.trim() === INITIAL_DRAFT.negativePrompt.trim())
-                      ? profile.modelPreset?.negativePrompt ??
-                        "worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration"
-                      : p.negativePrompt,
-                  denoise: 1.0,
-                  loras: compatibleLoras.slice(0, maxLoras),
-                }));
+                setDraft((p) => {
+                  const prevArch = getEffectiveArchitecture(
+                    models.find((m) => m.relativePath === p.checkpoint) ?? model
+                  );
+                  const prevProfile = resolveModelSamplingProfile({
+                    modelPath: p.checkpoint,
+                    family: prevArch,
+                    variant: detectModelVariant(p.checkpoint),
+                    task: p.mode,
+                  });
+                  const result = computeCheckpointSwitchPatch({
+                    prevDraft: { ...p, mode: "txt2img" },
+                    nextCheckpoint: model.relativePath,
+                    prevArch,
+                    nextArch: arch,
+                    prevProfile,
+                    nextProfile: profile,
+                    nextWorkflowId: wfId,
+                    nextDims: dims,
+                    nextLoras: compatibleLoras.slice(0, maxLoras),
+                    uiMode: "creative",
+                    keepManualOverridesAcrossModels: false,
+                    lastAutoNegative: null,
+                  });
+                  return {
+                    ...p,
+                    mode: "txt2img",
+                    workspaceWorkflow: "generate",
+                    ...result.patch,
+                    denoise: 1.0,
+                  };
+                });
                 setActivePage("create");
                 const presetNote = profile.modelPreset ? ` (${profile.modelPreset.name} preset)` : "";
                 const prunedNote = droppedCount > 0 ? ` · ${droppedCount} incompatible LoRA${droppedCount === 1 ? "" : "s"} cleared` : "";

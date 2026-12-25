@@ -166,6 +166,7 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
           currentArch={ctrl.currentArch}
           modelDependencies={ctrl.modelDependencies}
           hardwareFit={ctrl.hardwareFit}
+          externalVramWarning={props.hardware?.externalVramWarning ?? null}
           currentSamplingProfile={ctrl.currentSamplingProfile}
           isSamplingCustomized={ctrl.isSamplingCustomized}
           compatibleLoraCount={ctrl.compatibleLoraCount}

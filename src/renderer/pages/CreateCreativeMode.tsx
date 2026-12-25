@@ -119,6 +119,7 @@ interface CreateCreativeModeProps {
   currentArch?: ModelArchitecture;
   modelDependencies?: ModelDependencyStatus;
   hardwareFit?: HardwareFitAssessment;
+  externalVramWarning?: string | null;
   currentSamplingProfile?: ModelSamplingProfile;
   isSamplingCustomized?: boolean;
   compatibleLoraCount?: CompatibilityCounts;
@@ -167,6 +168,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
   currentArch,
   modelDependencies,
   hardwareFit,
+  externalVramWarning,
   currentSamplingProfile,
   isSamplingCustomized = false,
   compatibleLoraCount,
@@ -1189,6 +1191,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
 
           {(visibleBlockingErrors.length > 0 ||
             warnings.length > 0 ||
+            externalVramWarning ||
             promptPending) && (
             <div className="space-y-1">
               {visibleBlockingErrors.slice(0, 2).map((issue, index) => (
@@ -1201,16 +1204,28 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
                   {issue.message}
                 </p>
               ))}
+              {externalVramWarning && (
+                <p
+                  role="status"
+                  className="flex items-center gap-1.5 rounded-md bg-warning-soft px-2 py-1 text-caption font-normal text-warning"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{externalVramWarning}</span>
+                </p>
+              )}
               {visibleBlockingErrors.length === 0 &&
-                warnings.slice(0, 1).map((issue, index) => (
-                  <p
-                    key={`warn-${index}`}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-warning-soft px-2 py-1 text-caption font-normal text-warning"
-                  >
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    {issue.message}
-                  </p>
-                ))}
+                warnings
+                  .filter((w) => !(externalVramWarning && w.field === "vram"))
+                  .slice(0, 2)
+                  .map((issue, index) => (
+                    <p
+                      key={`warn-${index}`}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-warning-soft px-2 py-1 text-caption font-normal text-warning"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      {issue.message}
+                    </p>
+                  ))}
               {visibleBlockingErrors.length === 0 && promptPending && (
                 <p className="text-caption font-normal text-fg-subtle">
                   Write a brief to enable Generate.

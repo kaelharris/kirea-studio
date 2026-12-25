@@ -30,6 +30,7 @@ struct CachedGpuSample {
     gpu_utilization_pct: Option<f64>,
     gpu_temp_c: Option<f64>,
     gpu_power_w: Option<f64>,
+    external_gpu_apps: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -74,6 +75,8 @@ pub(crate) struct GpuStats {
     pub(crate) disk_free_gb: BTreeMap<String, f64>,
     pub(crate) recommended_max_batch: u32,
     pub(crate) advisories: Vec<String>,
+    pub(crate) external_gpu_apps: Vec<String>,
+    pub(crate) external_vram_warning: Option<String>,
 }
 
 #[cfg(windows)]
@@ -319,6 +322,90 @@ fn parse_optional_f64(raw: &str) -> Option<f64> {
     trimmed.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+const IGNORED_GPU_APPS: &[&str] = &[
+    "explorer.exe",
+    "dwm.exe",
+    "searchhost.exe",
+    "startmenuexperiencehost.exe",
+    "shellhost.exe",
+    "shellexperiencehost.exe",
+    "textinputhost.exe",
+    "crossdeviceresume.exe",
+    "chxsmartscreen.exe",
+    "nvidia overlay.exe",
+    "nvcontainer.exe",
+    "msedgewebview2.exe",
+    "kirea-studio.exe",
+    "brave.exe",
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "antigravity ide.exe",
+    "cefviewwing.exe",
+    "code.exe",
+    "electron.exe",
+    "hermes.exe",
+];
+
+pub(crate) fn parse_external_gpu_apps(csv: &str, ignored_pids: &HashSet<u32>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut apps = Vec::new();
+    for line in csv.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Some((pid_raw, path_raw)) = line.split_once(',') else {
+            continue;
+        };
+        if let Ok(pid) = pid_raw.trim().parse::<u32>() {
+            if ignored_pids.contains(&pid) {
+                continue;
+            }
+        }
+        let cleaned = path_raw.trim().trim_matches('"');
+        if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("[Not Found]") {
+            continue;
+        }
+        let basename = cleaned.rsplit(['\\', '/']).next().unwrap_or(cleaned).trim();
+        let lower = basename.to_ascii_lowercase();
+        if lower.is_empty() || IGNORED_GPU_APPS.contains(&lower.as_str()) {
+            continue;
+        }
+        if seen.insert(lower) {
+            apps.push(basename.to_string());
+        }
+    }
+    apps
+}
+
+pub(crate) fn build_external_vram_warning(
+    vram_total_mb: u64,
+    vram_free_mb: u64,
+    vram_used_mb: u64,
+    comfy_running: bool,
+    external_apps: &[String],
+) -> Option<String> {
+    if vram_total_mb == 0 {
+        return None;
+    }
+    if !external_apps.is_empty()
+        && (vram_free_mb < 6_000 || (!comfy_running && vram_used_mb >= 4_000))
+    {
+        return Some(format!(
+            "Another application ({}) is occupying the GPU ({:.1} GB used, {:.1} GB free of {:.0} GB). Close or pause it before generating to prevent slowdowns or OOM.",
+            external_apps.join(", "),
+            vram_used_mb as f64 / 1024.0,
+            vram_free_mb as f64 / 1024.0,
+            vram_total_mb as f64 / 1024.0,
+        ));
+    }
+    if !comfy_running && vram_used_mb >= 4_500 && vram_free_mb < 6_000 {
+        return Some(format!(
+            "External GPU memory usage is high ({:.1} GB used, only {:.1} GB VRAM free while ComfyUI is stopped). Close other GPU applications before generating.",
+            vram_used_mb as f64 / 1024.0,
+            vram_free_mb as f64 / 1024.0,
+        ));
+    }
+    None
+}
+
 async fn sample_gpu_cached(force_refresh: bool) -> (CachedGpuSample, String) {
     let cache = HARDWARE_CACHE.get_or_init(|| Mutex::new(None));
     if !force_refresh {
@@ -369,6 +456,17 @@ async fn sample_gpu_cached(force_refresh: bool) -> (CachedGpuSample, String) {
                 if parts.len() >= 8 {
                     sample.gpu_power_w = parse_optional_f64(parts[7]);
                 }
+            }
+        }
+        // Only query compute apps when VRAM usage is elevated or headroom is tight.
+        if sample.available && (sample.vram_used_mb >= 3_000 || sample.vram_free_mb < 6_000) {
+            if let Some(apps_csv) =
+                run_nvidia_smi(&["--query-compute-apps=pid,process_name", "--format=csv,noheader"])
+                    .await
+            {
+                let mut ignored = HashSet::new();
+                ignored.insert(std::process::id());
+                sample.external_gpu_apps = parse_external_gpu_apps(&apps_csv, &ignored);
             }
         }
         // Only query full nvidia-smi once per process to extract CUDA Version.
@@ -483,6 +581,17 @@ async fn detect_hardware_stats_inner(paths_to_check: &[String], force_refresh: b
         1
     };
 
+    let external_vram_warning = build_external_vram_warning(
+        sample.vram_total_mb,
+        sample.vram_free_mb,
+        sample.vram_used_mb,
+        false,
+        &sample.external_gpu_apps,
+    );
+    if let Some(ref warning) = external_vram_warning {
+        advisories.insert(0, warning.clone());
+    }
+
     GpuStats {
         available: sample.available,
         name: sample.name,
@@ -502,6 +611,8 @@ async fn detect_hardware_stats_inner(paths_to_check: &[String], force_refresh: b
         disk_free_gb,
         recommended_max_batch,
         advisories,
+        external_gpu_apps: sample.external_gpu_apps,
+        external_vram_warning,
     }
 }
 
@@ -533,5 +644,33 @@ mod tests {
         let mem = process_tree_memory_mb(std::process::id());
         assert!(mem.process_count >= 1);
         assert!(mem.working_set_mb > 0.0);
+    }
+
+    #[test]
+    fn detects_external_gpu_apps_and_builds_vram_warning() {
+        use super::{build_external_vram_warning, parse_external_gpu_apps};
+        use std::collections::HashSet;
+
+        let csv = "\
+10584, C:\\Windows\\explorer.exe
+21056, C:\\Program Files\\BraveSoftware\\brave.exe
+756036, C:\\Users\\Harris\\AppData\\Local\\hermes\\tools\\llama-server.exe
+99999, C:\\Tools\\ollama.exe
+4242, C:\\Tools\\python.exe
+";
+        let mut ignored = HashSet::new();
+        ignored.insert(4242);
+        let apps = parse_external_gpu_apps(csv, &ignored);
+        assert_eq!(apps, vec!["llama-server.exe", "ollama.exe"]);
+
+        let warn = build_external_vram_warning(16_376, 2_269, 13_793, false, &apps)
+            .expect("expected warning when external app uses GPU");
+        assert!(warn.contains("llama-server.exe"));
+        assert!(warn.contains("2.2 GB free"));
+
+        assert!(build_external_vram_warning(16_376, 14_100, 1_900, false, &[]).is_none());
+        let unknown_warn = build_external_vram_warning(16_376, 3_200, 13_000, false, &[])
+            .expect("expected high-usage warning even without named app");
+        assert!(unknown_warn.contains("External GPU memory usage is high"));
     }
 }

@@ -73,7 +73,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       resolution: "832×1216, 1024×1024 (1 MP class)",
       notes:
-        "28-block FP16 Anima 2B Turbo checkpoint: use 8–10 steps, Euler / Simple, and CFG strictly at 1.0. Raising CFG above 1.5–2.0 burns distilled turbo weights.",
+        "28-block FP16 Anima 2B Turbo checkpoint: use 8–10 steps, Euler / Simple, and CFG strictly at 1.0 (2.4x faster than 20s CFG 4.5 with cleaner, softer highlights). Raising CFG above 1.5–2.0 burns distilled turbo weights; note subtle prompt-color drift can occur on complex prompts vs full-CFG models.",
     },
     description:
       "One Obsession Anima V5 Turbo (28-block FP16): distilled 8-step Euler / Simple at CFG 1.0.",
@@ -150,8 +150,8 @@ export const MODEL_PRESETS: ModelPreset[] = [
     family: "anima",
     variant: "base",
     workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
-    txt2img: { steps: 30, sampler: "euler_ancestral", scheduler: "normal", cfg: 4.5 },
-    img2img: { steps: 28, sampler: "euler_ancestral", scheduler: "normal", cfg: 4.5, denoise: 0.55 },
+    txt2img: { steps: 30, sampler: "er_sde", scheduler: "simple", cfg: 4.5 },
+    img2img: { steps: 28, sampler: "er_sde", scheduler: "simple", cfg: 4.5, denoise: 0.55 },
     recommendedRanges: {
       steps: { min: 25, max: 35 },
       cfg: { min: 3.0, max: 5.5 },
@@ -162,13 +162,13 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       resolution: "832×1216, 896×1152, 768×1344, 1024×1536",
       notes:
-        "40-block BF16 Anima 2.9B merge: creator recommends Euler a, 25–35 steps, CFG 3–6. 28-block LoRAs affect only the base stem without a remap patch.",
+        "40-block BF16 Anima 2.9B merge: visual sweeps promote ER SDE / Simple (30 steps, CFG 4.5) for crisper eyes, hair strands, hand anatomy, and lighting; Euler a / Normal gives softer painterly portraits. 28-block LoRAs affect only the base stem without a remap patch.",
     },
     description:
-      "One Obsession Anima 2.9B v2 (40-block BF16): 30-step Euler a / Normal, CFG 4.5.",
+      "One Obsession Anima 2.9B v2 (40-block BF16): verified 30-step ER SDE / Simple, CFG 4.5.",
     provenance: {
-      source: "One Obsession Anima 2.9B v2 creator notes (Civitai)",
-      sourceRevision: "oneobs-anima29b-v2-2026",
+      source: "One Obsession Anima 2.9B v2 creator notes + KIREA visual comparison sweep",
+      sourceRevision: "oneobs-anima29b-v2-2026-r2",
       confidence: "kirea-verified",
       url: "https://civitai.com/models/1318945",
     },
@@ -180,8 +180,8 @@ export const MODEL_PRESETS: ModelPreset[] = [
     family: "anima",
     variant: "base",
     workflowId: { txt2img: "t2i_anima_base", img2img: "i2i_anima_base" },
-    txt2img: { steps: 32, sampler: "euler_ancestral", scheduler: "simple", cfg: 4.5 },
-    img2img: { steps: 30, sampler: "euler_ancestral", scheduler: "simple", cfg: 4.5, denoise: 0.55 },
+    txt2img: { steps: 32, sampler: "er_sde", scheduler: "sgm_uniform", cfg: 4.5 },
+    img2img: { steps: 30, sampler: "er_sde", scheduler: "sgm_uniform", cfg: 4.5, denoise: 0.55 },
     recommendedRanges: {
       steps: { min: 28, max: 44 },
       cfg: { min: 3.5, max: 5.5 },
@@ -193,13 +193,13 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       resolution: "832×1216, 1024×1024 up to 1536px (1 MP class)",
       notes:
-        "40-block BF16 Anima-2.9B merge: creator recommends 30–40 steps, CFG 4–5, Euler a or DPM++ 2M with simple/sgm_uniform. Avoid CFG 6.5 or dpmpp_2m_sde/karras (causes severe orange/contrast burn).",
+        "40-block BF16 Anima-2.9B merge: visual sweeps promote ER SDE / SGM Uniform (32 steps, CFG 4.5, native shift) for sharper eyes, filigree, and faster renders (~23s vs ~26s Euler a); Euler a / Simple is a strong alternative. Avoid CFG 6.5 or dpmpp_2m_sde/karras (causes severe orange/contrast burn).",
     },
     description:
-      "Anima 2.9B anime merge (40-block BF16): 32-step Euler a / Simple, CFG 4.5 with dramatic-lighting prefix.",
+      "Anima 2.9B anime merge (40-block BF16): verified 32-step ER SDE / SGM Uniform, CFG 4.5 with dramatic-lighting prefix.",
     provenance: {
-      source: "Anima 2.9V8 creator notes (Civitai) + Anima official settings (ComfyUI Wiki)",
-      sourceRevision: "anima-2.9v8-2026",
+      source: "Anima 2.9V8 creator notes (Civitai) + KIREA multi-prompt visual comparison sweep",
+      sourceRevision: "anima-2.9v8-2026-r2",
       confidence: "kirea-verified",
       url: "https://civitai.com/models/2898169",
     },
@@ -605,7 +605,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       triggerWords: ["hentai_studio_quality", "shiny skin"],
       resolution: "1024×1024 class",
-      notes: "28-block BF16 checkpoint. Trigger words are optional but improve the glossy-skinned house style.",
+      notes: "28-block BF16 checkpoint. Trigger words are optional but improve the glossy-skinned house style. Note: CFG 5.0 can run slightly bright on porcelain/white highlights; try CFG 4.0–4.5 if highlights clip.",
     },
     description:
       "Hentai Quality Studio Anima checkpoint: 30-step ER SDE / Simple, CFG 5.0 (creator-specified).",

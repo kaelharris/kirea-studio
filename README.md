@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-d9c9a8?style=flat-square&labelColor=17171a" /></a>
   <img alt="Tauri 2 + Rust" src="https://img.shields.io/badge/Tauri%202-Rust-d9c9a8?style=flat-square&labelColor=17171a" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-4f7bfc?style=flat-square&labelColor=17171a" />
-  <img alt="278 JS + 181 Rust tests" src="https://img.shields.io/badge/tests-278%20JS%20%2B%20181%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
+  <img alt="281 JS + 182 Rust tests" src="https://img.shields.io/badge/tests-281%20JS%20%2B%20182%20Rust-3f9b6e?style=flat-square&labelColor=17171a" />
   <img alt="Local first, no telemetry" src="https://img.shields.io/badge/local--first-no%20telemetry-8b877e?style=flat-square&labelColor=17171a" />
 </p>
 

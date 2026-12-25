@@ -1119,6 +1119,27 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
         return;
     }
 
+    let hw_pre = crate::hardware_stats::detect_hardware_stats_fresh(&[]).await;
+    let comfy_already_running = crate::native_runtime::process_snapshot(&ctx.process)
+        .ok()
+        .is_some_and(|(pid, _)| pid.is_some());
+    if let Some(warning) = crate::hardware_stats::build_external_vram_warning(
+        hw_pre.vram_total_mb,
+        hw_pre.vram_free_mb,
+        hw_pre.vram_used_mb,
+        comfy_already_running,
+        &hw_pre.external_gpu_apps,
+    ) {
+        ctx.process.append_log(&format!("[vram-warn] {warning}"));
+        let _ = ctx.app.emit(
+            "resource-updated",
+            json!({
+                "reason": "external_vram_warning",
+                "at": chrono_now(),
+            }),
+        );
+    }
+
     job["status"] = json!("SUBMITTING");
     commit_job(&ctx.app, &job, &ctx.deleted_ids);
 
@@ -2058,10 +2079,44 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
 }
 
 #[tauri::command]
-pub(crate) fn validate_job(request: Value) -> Result<Vec<ValidationIssue>, String> {
+pub(crate) async fn validate_job(
+    request: Value,
+    process: State<'_, RuntimeProcess>,
+) -> Result<Vec<ValidationIssue>, String> {
     let conn = open_vault_db()?;
     let models = list_models_from_db(&conn, None)?;
-    Ok(validate_generation_request(&request, &models))
+    let mut issues = validate_generation_request(&request, &models);
+    let comfy_running = crate::native_runtime::process_snapshot(process.inner())
+        .ok()
+        .is_some_and(|(pid, _)| pid.is_some());
+    let hw = crate::hardware_stats::detect_hardware_stats(&[]).await;
+    if hw.available {
+        if let Some(warning) = crate::hardware_stats::build_external_vram_warning(
+            hw.vram_total_mb,
+            hw.vram_free_mb,
+            hw.vram_used_mb,
+            comfy_running,
+            &hw.external_gpu_apps,
+        ) {
+            issues.push(ValidationIssue {
+                field: "vram",
+                severity: "warning",
+                message: warning,
+            });
+        } else if !comfy_running && hw.vram_free_mb > 0 && hw.vram_free_mb < 4_500 {
+            issues.push(ValidationIssue {
+                field: "vram",
+                severity: "warning",
+                message: format!(
+                    "Only {:.1} GB VRAM is currently free ({:.1} GB used of {:.0} GB). Close other GPU applications before generating to prevent slowdowns or OOM.",
+                    hw.vram_free_mb as f64 / 1024.0,
+                    hw.vram_used_mb as f64 / 1024.0,
+                    hw.vram_total_mb as f64 / 1024.0,
+                ),
+            });
+        }
+    }
+    Ok(issues)
 }
 
 #[tauri::command]

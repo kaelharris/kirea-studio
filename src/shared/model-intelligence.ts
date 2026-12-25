@@ -555,6 +555,32 @@ export function evaluateHardwareFit(input: {
   }
 
   const vramTotalGB = Math.round((hardware.vramTotalMB / 1024) * 10) / 10;
+  const vramFreeGB =
+    hardware.vramFreeMB > 0
+      ? Math.round((hardware.vramFreeMB / 1024) * 10) / 10
+      : vramTotalGB;
+  if (hardware.externalVramWarning) {
+    return {
+      level: vramFreeGB < 3.5 ? "insufficient" : "offload",
+      tone: vramFreeGB < 3.5 ? "danger" : "warning",
+      estimatedVramGB,
+      vramTotalGB,
+      recommendedProfile: "eco",
+      label: `${vramFreeGB.toFixed(1)} GB free · GPU busy`,
+      detail: hardware.externalVramWarning,
+    };
+  }
+  if (hardware.vramFreeMB > 0 && estimatedVramGB > vramFreeGB + 1.0) {
+    return {
+      level: vramFreeGB < 3.5 ? "insufficient" : "offload",
+      tone: vramFreeGB < 3.5 ? "danger" : "warning",
+      estimatedVramGB,
+      vramTotalGB,
+      recommendedProfile: "eco",
+      label: `~${estimatedVramGB.toFixed(1)} GB est. · ${vramFreeGB.toFixed(1)} GB free`,
+      detail: `Only ${vramFreeGB.toFixed(1)} GB VRAM is currently free of ${vramTotalGB.toFixed(1)} GB; expect offloading or OOM.`,
+    };
+  }
   if (estimatedVramGB <= vramTotalGB * 0.78) {
     const recommendedProfile: ResourceProfile =
       vramTotalGB >= 15.5 && estimatedVramGB <= 11.0 ? "performance" : "adaptive";

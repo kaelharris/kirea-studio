@@ -191,6 +191,8 @@ export interface GpuStats {
   diskFreeGB: Record<string, number>;
   recommendedMaxBatch: number;
   advisories: string[];
+  externalGpuApps?: string[];
+  externalVramWarning?: string | null;
 }
 
 export interface ComfyDeviceInfo {

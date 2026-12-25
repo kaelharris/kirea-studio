@@ -164,6 +164,8 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
     currentSamplingProfile,
     samplingMode,
     setSamplingMode,
+    keepManualOverridesAcrossModels,
+    setKeepManualOverridesAcrossModels,
     isSamplingCustomized,
     restoreRecommendedSamplingProfile,
     samplingProfileValidation,
@@ -1143,6 +1145,16 @@ export const CreateGenerationSidebar: React.FC<{ ctrl: CreateController }> = ({ 
                       </p>
                     </div>
                   )}
+
+                  <label className="flex items-center gap-2 pt-1.5 border-t border-border/50 text-[10px] text-fg-subtle cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={keepManualOverridesAcrossModels}
+                      onChange={(e) => setKeepManualOverridesAcrossModels(e.target.checked)}
+                      className="accent-accent shrink-0"
+                    />
+                    <span>Keep custom overrides when switching models (same family)</span>
+                  </label>
                 </div>
               )}
             </div>
