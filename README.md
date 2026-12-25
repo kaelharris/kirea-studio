@@ -106,6 +106,14 @@ No accounts, no analytics, and no telemetry. Outbound traffic occurs only when y
 | [UI System Design](docs/UI_SYSTEM_DESIGN.md) | KIREA Atelier tokens, typography, theme model, performance & layout rules |
 | [Third-Party Notices](THIRD_PARTY_NOTICES.md) | Dependencies, licenses, and integration boundaries |
 
+## Release Verification (`v1.1.1`)
+
+- **Installer:** `Kirea-Studio-Setup-1.1.1-win-x64.exe` (Rust + Tauri 2 NSIS)
+- **Size:** `9,937,419` bytes (`9.48 MiB`) — replaces legacy Electron v1.1.1 (`146.9 MB`)
+- **SHA-256:** `ecf65602127e83451b12d9c42dfa7f124ac4c97204039826c83dfc97afd9b01b`
+- **Download:** https://github.com/kaelharris/kirea-studio/releases/tag/v1.1.1
+- **Website:** https://kirea.kaellabsstudio.com/
+
 ## License
 
 MIT © 2026 [kaellabsstudio](LICENSE). Kirea Studio is an independent application. ComfyUI is a separate GPL-3.0 project and is not bundled or linked; see [Third-Party Notices](THIRD_PARTY_NOTICES.md).
