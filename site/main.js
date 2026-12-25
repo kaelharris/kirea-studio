@@ -339,7 +339,6 @@ function initHero(acts) {
   if (!heroAct) return;
 
   const act = heroAct.el;
-  const nextAct = acts.find(({ el }) => el === act.nextElementSibling);
   const video = act.querySelector(".hero__video");
   let frame = 0;
   let shouldPlay = false;
@@ -361,10 +360,10 @@ function initHero(acts) {
       return;
     }
 
-    const nextTop = nextAct?.top ?? heroAct.top + heroAct.height;
+    const nextTop = heroAct.top + heroAct.height;
     const end = nextTop - window.innerHeight * 0.45;
     const progress = clamp01((window.scrollY - heroAct.top) / Math.max(1, end - heroAct.top));
-    const visibility = 1 - smoothstep(0, 1, progress ** 2);
+    const visibility = 1 - smoothstep(0.25, 1, progress);
 
     act.style.setProperty("--hero-art", progress.toFixed(4));
     act.style.setProperty("--hero-visibility", visibility.toFixed(4));

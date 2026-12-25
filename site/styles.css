@@ -52,7 +52,7 @@ body {
 :root {
   color-scheme: dark;
 
-  --sc-canvas: #141419;
+  --sc-canvas: #0f1015;
   --sc-surface: #1c1c21;
   --sc-ink: #f5f3ee;
   --sc-ink-soft: #aaa8a2;
@@ -264,15 +264,15 @@ code {
   padding-block: 0;
   border-bottom: 1px solid var(--line);
   background: rgba(15, 16, 21, 0.96);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   transition:
     height 280ms var(--ease),
     background-color 240ms var(--ease);
 }
 
 .site-header.is-scrolled {
-  background: rgba(16, 16, 20, 0.92);
+  background: rgba(15, 16, 21, 0.96);
 }
 
 .site-header.is-compact {
@@ -494,8 +494,17 @@ code {
   padding-block: var(--header-height) 0;
   isolation: isolate;
   background: var(--bg-deep);
-  opacity: var(--hero-visibility, 1);
   visibility: var(--hero-stage-visibility, visible);
+}
+
+.hero__stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--bg-deep);
+  opacity: calc(1 - var(--hero-visibility, 1));
+  pointer-events: none;
 }
 
 .hero__shell {
@@ -544,7 +553,7 @@ code {
 }
 
 .hero.is-video-ready .hero__video {
-  opacity: 1;
+  opacity: 0.94;
 }
 
 .hero__haze {

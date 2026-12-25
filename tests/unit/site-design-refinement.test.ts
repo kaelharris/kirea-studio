@@ -160,6 +160,20 @@ describe("Kirea site design refinement", () => {
     expect(demoJs).toContain("data-create-inspect");
   });
 
+  it("prevents scroll-triggered color shifts via uniform dark canvas and hero exit veil", () => {
+    const html = read("site/index.html");
+    const css = read("site/styles.css");
+    expect(css).toContain("--sc-canvas: #0f1015;");
+    expect(html).toContain('data-sc-drift="#0f1015"');
+    const heroStage = css.match(/\.hero__stage\s*\{([^}]*)\}/)?.[1] || "";
+    expect(heroStage).not.toContain("opacity: var(--hero-visibility");
+    expect(css).toContain(".hero__stage::after");
+    const heroVideoReady = css.match(/\.hero\.is-video-ready \.hero__video\s*\{([^}]*)\}/)?.[1] || "";
+    expect(heroVideoReady).toContain("opacity: 0.94;");
+    const header = css.match(/\.site-header\s*\{([^}]*)\}/)?.[1] || "";
+    expect(header).not.toContain("saturate(140%)");
+  });
+
   it("renders a taller standalone footer with bottom copyright and floating back-to-top", () => {
     const html = read("site/index.html");
     const css = read("site/styles.css");
