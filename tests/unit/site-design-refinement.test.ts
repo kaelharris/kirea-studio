@@ -146,9 +146,27 @@ describe("Kirea site design refinement", () => {
     expect(compareJs).toContain("initCompareLab");
     expect(compareCss).toContain("prefers-reduced-motion");
 
-    // Hero Text-Roll CTA, architecture marquee, and Orrery-to-Simulator jump hook
+    // Hero Text-Roll CTA, brand logo marquee, and Orrery-to-Simulator jump hook
     expect(html).toContain("btn-roll");
     expect(html).toContain("data-arch-marquee");
+    expect(html).toContain("arch-logo__mark");
+    const marqueeBlock = html.match(/<div class="arch-marquee"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/)?.[0] || "";
+    expect(marqueeBlock).not.toContain("Anima 2.9B");
+    for (const logo of [
+      "comfyui-mark.svg",
+      "nvidia-mark.svg",
+      "hugging-face-mark.svg",
+      "civitai-mark.svg",
+      "pytorch-mark.svg",
+      "rust-mark.svg",
+      "tauri-mark.svg",
+      "sqlite-mark.svg",
+      "ffmpeg-mark.svg",
+      "windows-mark.svg",
+      "github-mark.svg",
+    ]) {
+      expect(marqueeBlock).toContain(`./assets/brand/${logo}`);
+    }
     expect(html).toContain("data-orrery-jump");
     expect(js).toContain("kirea:select-workspace");
 
