@@ -642,7 +642,14 @@ export function generateCreativeExpansions(
   const existing = new Set(tokens.map((t) => t.toLowerCase()));
   const checkpoint = resolveCheckpointIntelligence(ctx, prompt);
   const clusters = detectConceptClusters(prompt);
-  const primaryCluster: ConceptCluster = clusters[0] ?? (checkpoint.supportsDanbooruTags ? "portrait_glamour" : "editorial_studio");
+  const hasHumanSubject = /\b(1girl|1boy|1woman|1man|2girls|2boys|girl|boy|woman|man|portrait|face|smile|character|person|samurai|knight|witch|model|dancer)\b/i.test(prompt);
+  const primaryCluster: ConceptCluster =
+    clusters[0] ??
+    (hasHumanSubject
+      ? checkpoint.supportsDanbooruTags
+        ? "portrait_glamour"
+        : "editorial_studio"
+      : "architectural_vista");
   const secondaryCluster: ConceptCluster = clusters[1] ?? primaryCluster;
   const variation = ctx.variationIndex ?? 0;
 

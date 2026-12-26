@@ -1216,6 +1216,8 @@ pub fn run() {
             workflow_civitai::get_civitai_workflow_details,
             workflow_civitai::prepare_civitai_workflow_import,
             tag_intelligence::get_tag_intelligence_status,
+            tag_intelligence::get_tag_model_catalog,
+            tag_intelligence::download_tag_model_pack,
             tag_intelligence::probe_local_tag_llm,
             tag_intelligence::release_tag_intelligence_llm,
             tag_intelligence::ai_suggest_tags

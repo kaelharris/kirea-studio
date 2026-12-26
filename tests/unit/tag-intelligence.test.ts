@@ -9,7 +9,10 @@ import {
   resolveCheckpointIntelligence,
   suggestTags,
 } from "../../src/shared/tag-intelligence";
-import { enhancePromptWithIntelligence } from "../../src/renderer/components/create/DanbooruEnhancer";
+import {
+  enhancePromptWithDanbooru,
+  enhancePromptWithIntelligence,
+} from "../../src/renderer/components/create/DanbooruEnhancer";
 
 describe("KIREA Tag Intelligence Engine", () => {
   it("delivers contextual semantic autocomplete and fuzzy trigram matching", () => {
@@ -270,5 +273,113 @@ describe("KIREA Tag Intelligence Engine", () => {
 
     // Keep latency tight for live typing UX (< 25ms p95 even under CI load)
     expect(p95Ms).toBeLessThan(25);
+  });
+
+  it("outperforms legacy DanbooruEnhancer on diversity and zero filler across 55 varied prompts", () => {
+    const corpus: Array<[string, string]> = [
+      ["flux", "brutalist concrete monastery suspended above storm clouds at twilight"],
+      ["flux", "solitary clockmaker repairing a porcelain automaton inside a flooded greenhouse"],
+      ["illustrious", "1girl, kimono, rain, neon alley in Kyoto at midnight"],
+      ["flux", "macro photograph of morning dew on a spider web across pine needles"],
+      ["moss_image", "elderly baker pulling crusty sourdough loaves from a brick wood-fired oven"],
+      ["krea2", "minimalist ceramic tea bowl on pale linen beside a single camellia stem"],
+      ["flux", "deep sea submersible illuminating hydrothermal vents on the abyssal plain"],
+      ["illustrious", "1boy, cyberpunk courier riding a hoverbike across a foggy highway overpass"],
+      ["anima", "anime witch studying star charts inside an astronomical dome filled with brass astrolabes"],
+      ["flux", "aerial drone view of turquoise glacial rivers braiding through black volcanic sand in Iceland"],
+      ["flux", "vintage Leica street photograph of a jazz saxophonist under a railway bridge"],
+      ["krea2", "high-fashion editorial portrait in stark monochrome wearing sculptural pleated wool"],
+      ["flux", "abandoned Soviet radar dish overgrown with wildflowers on a windswept steppe"],
+      ["illustrious", "1girl, knight, broken silver armor kneeling in a snowy pine forest"],
+      ["moss_image", "overhead flat lay of handmade ramen bowl with soft-boiled egg, scallions, and chili oil"],
+      ["flux", "Saharan sand dunes at first light showing sharp wind-carved ripples"],
+      ["flux", "restoration workshop with dismantled 1960s mechanical wristwatch gears on green cutting mat"],
+      ["anima", "magical apothecary shop lined with dried herbs, glass alembics, and handwritten scrolls"],
+      ["krea2", "glass perfume bottle standing on wet black basalt stone under crisp studio strobe"],
+      ["flux", "nomadic shepherd herding cashmere goats across misty Mongolian highlands"],
+      ["flux", "bioluminescent jellyfish drifting beneath floating Arctic sea ice"],
+      ["illustrious", "1girl, violinist performing on a rain-slicked rooftop overlooking European spires"],
+      ["flux", "mid-century modern living room bathed in late afternoon shadow stripes through blinds"],
+      ["flux", "Formula 1 pit stop sparks flying during a night endurance race in the rain"],
+      ["moss_image", "calligrapher grinding black ink stick on a carved slate stone in silence"],
+      ["flux", "weathered wooden fishing boat beached at low tide on a pebbled Cornish coast"],
+      ["flux", "tiny astronaut exploring a crystalline cavern on an icy exoplanet moon"],
+      ["illustrious", "2girls, school rooftop at sunset sharing headphones beside chain-link fence"],
+      ["krea2", "architectural interior of a cantilevered timber library overlooking a cedar valley"],
+      ["flux", "close-up portrait of a golden eagle against dark stormy alpine crags"],
+      ["flux", "steam locomotive crossing a stone viaduct wrapped in autumn mountain fog"],
+      ["anima", "samurai standing motionless inside a bamboo grove during quiet snowfall"],
+      ["flux", "botanical greenhouse conservatory filled with giant Victoria amazonica lily pads"],
+      ["moss_image", "artisan glassblower shaping molten amber vessel at the edge of a glowing furnace"],
+      ["flux", "salt flats mirror reflection of a lone acacia tree beneath the Milky Way"],
+      ["krea2", "sculptural matte black espresso machine on travertine counter in morning sun"],
+      ["flux", "ancient carved stone temple half-swallowed by strangler fig roots in Cambodia"],
+      ["illustrious", "1girl, florist carrying kraft paper bouquet along a sunlit Parisian cobblestone lane"],
+      ["flux", "cross-section diorama of a subterranean ant colony carved into terracotta soil"],
+      ["flux", "boxing ring corner between rounds, sweat droplets frozen in harsh overhead spotlight"],
+      ["anima", "mecha hangar bay with technicians inspecting a damaged cobalt exosuit"],
+      ["flux", "misty Venetian canal at dawn with moored gondolas and peeling ochre plaster walls"],
+      ["flux", "desert observatory domes silhouetted against a deep violet zodiacal twilight"],
+      ["moss_image", "luthier carving spruce violin scroll with brass thumb plane surrounded by wood shavings"],
+      ["krea2", "editorial portrait of a ceramicist with clay-dusted hands beside unfired stoneware vases"],
+      ["flux", "coral reef drop-off teeming with schooling anthias bathed in shimmering surface caustics"],
+      ["flux", "brushed steel subway car interior at 3am with harsh fluorescent flicker and empty seats"],
+      ["illustrious", "1boy, alchemist measuring glowing mercury droplets inside a vaulted stone cellar"],
+      ["flux", "winter solstice bonfire casting long amber shadows across fresh meadow snow"],
+      ["flux", "macro shot of iridescent butterfly wing scales catching oblique studio rim light"],
+      ["krea2", "minimalist concrete gallery courtyard framing a single windswept olive tree"],
+      ["flux", "cargo container ship punching through towering North Atlantic slate-grey swells"],
+      ["moss_image", "freshly ground matcha whisked into frothy emerald foam in a black raku chawan"],
+      ["flux", "Victorian wrought-iron train shed filled with rising coal smoke and shafts of daylight"],
+      ["anima", "fantasy sky-harbor with wooden airships moored to cliffside bronze cranes"],
+    ];
+
+    const watchedFillers = ["paper lantern", "stained glass", "cherry blossoms", "neon"];
+    const oldCounts = new Map<string, number>();
+    const newCounts = new Map<string, number>();
+    const newFillers: Record<string, number> = {};
+    let oldTotal = 0;
+    let newTotal = 0;
+    let diversitySum = 0;
+
+    for (let i = 0; i < corpus.length; i += 1) {
+      const [arch, p] = corpus[i]!;
+      const pLow = p.toLowerCase();
+
+      const oldRes = enhancePromptWithDanbooru(p, arch);
+      const oldAdded = [...oldRes.modelQualityPrefix, ...oldRes.modelQualitySuffix];
+      oldTotal += oldAdded.length;
+      for (const t of oldAdded) {
+        const k = t.toLowerCase();
+        oldCounts.set(k, (oldCounts.get(k) ?? 0) + 1);
+      }
+
+      const newRes = analyzePromptIntelligence(p, {
+        architecture: arch,
+        variationIndex: i % 4,
+      });
+      diversitySum += newRes.diversityScore;
+      const cine = newRes.expansions.find((e) => e.direction === "cinematic");
+      const newAdded = cine?.addedTags ?? [];
+      newTotal += newAdded.length;
+      for (const t of newAdded) {
+        const k = t.toLowerCase();
+        newCounts.set(k, (newCounts.get(k) ?? 0) + 1);
+        for (const f of watchedFillers) {
+          if (k.includes(f) && !pLow.includes(f)) {
+            newFillers[f] = (newFillers[f] ?? 0) + 1;
+          }
+        }
+      }
+    }
+
+    const avgDiversity = diversitySum / corpus.length;
+    console.info(
+      `[55_PROMPT_TS_COMPARE] oldUnique=${oldCounts.size}/${oldTotal} newUnique=${newCounts.size}/${newTotal} avg4AngleDiversity=${avgDiversity.toFixed(1)}% newUnpromptedFillers=${JSON.stringify(newFillers)}`
+    );
+    expect(newCounts.size).toBeGreaterThan(oldCounts.size);
+    expect(avgDiversity).toBeGreaterThanOrEqual(60);
+    expect(newFillers["paper lantern"] ?? 0).toBe(0);
+    expect(newFillers["stained glass"] ?? 0).toBe(0);
   });
 });

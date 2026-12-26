@@ -20,11 +20,14 @@ import {
 } from "../../../shared/tag-intelligence";
 import { VERIFIED_TAG_VOCABULARY } from "../../../shared/tag-vocabulary";
 import {
+  downloadTagModelPack,
   getTagIntelligenceStatus,
+  getTagModelCatalog,
   releaseTagIntelligenceLlm,
   runAiSuggestTags,
   type AiSuggestResponse,
   type TagIntelligenceStatus,
+  type TagModelPackInfo,
 } from "../../api/tag-intelligence-client";
 import type { ModelArchitecture } from "../../../shared/types";
 
@@ -68,6 +71,8 @@ export const MagicPromptModal: React.FC<MagicPromptModalProps> = ({
   const [editedPrompt, setEditedPrompt] = useState("");
   const [copied, setCopied] = useState(false);
   const [aiStatus, setAiStatus] = useState<TagIntelligenceStatus | null>(null);
+  const [aiModels, setAiModels] = useState<TagModelPackInfo[]>([]);
+  const [aiDownloading, setAiDownloading] = useState<string | null>(null);
   const [aiResponse, setAiResponse] = useState<AiSuggestResponse | null>(null);
   const [aiRunning, setAiRunning] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -108,15 +113,38 @@ export const MagicPromptModal: React.FC<MagicPromptModalProps> = ({
       void getTagIntelligenceStatus().then((status) => {
         if (status) setAiStatus(status);
       });
+      void getTagModelCatalog().then((packs) => {
+        setAiModels(packs);
+      });
     }
   }, [open, currentPrompt]);
+
+  const handleDownloadPack = async (packId: string) => {
+    setAiDownloading(packId);
+    setAiError(null);
+    try {
+      const status = await downloadTagModelPack(packId);
+      if (status) setAiStatus(status);
+      const packs = await getTagModelCatalog();
+      setAiModels(packs);
+      onToast?.(`Downloaded ${packId} (Apache-2.0, SHA-256 verified).`);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAiDownloading(null);
+    }
+  };
 
   const handleRunLocalAi = async () => {
     if (!workingPrompt.trim()) return;
     setAiRunning(true);
     setAiError(null);
     try {
-      const candidateTags = VERIFIED_TAG_VOCABULARY.slice(0, 120).map((e) => e.tag);
+      // Pass the FULL architecture-compatible vocabulary (never sliced to character-heavy head)
+      const supportsBooru = report.checkpoint.supportsDanbooruTags;
+      const candidateTags = VERIFIED_TAG_VOCABULARY.filter((e) =>
+        supportsBooru ? true : e.syntax !== "booru"
+      ).map((e) => e.tag);
       const res = await runAiSuggestTags({
         prompt: workingPrompt,
         architecture,
@@ -287,9 +315,25 @@ export const MagicPromptModal: React.FC<MagicPromptModalProps> = ({
                       : "Embedded MiniLM Semantic Retrieval"}
                   </span>
                   <span className="font-mono text-[10px] text-fg-subtle">
-                    embed {aiResponse.embedLatencyMs.toFixed(0)}ms · llm {aiResponse.llmLatencyMs.toFixed(0)}ms · {aiResponse.tokensPerSec.toFixed(1)} tok/s · {aiResponse.vramMb} MB VRAM
+                    embed {aiResponse.embedLatencyMs.toFixed(0)}ms{aiResponse.cacheHit ? " (cached)" : ""} · llm {aiResponse.llmLatencyMs.toFixed(0)}ms · {aiResponse.tokensPerSec.toFixed(1)} tok/s · {aiResponse.vramMb} MB VRAM · RSS {aiResponse.processRssMb} MB
                   </span>
                 </div>
+                {aiResponse.semanticHits.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] text-fg-subtle">
+                    <span className="font-mono uppercase tracking-wider mr-1">Semantic:</span>
+                    {aiResponse.semanticHits.slice(0, 6).map((hit) => (
+                      <button
+                        key={`sem-${hit.tag}`}
+                        type="button"
+                        onClick={() => handleToggleTag(hit.tag)}
+                        className="rounded border border-border/70 bg-bg/60 px-1.5 py-0.2 hover:border-accent/60 hover:text-fg cursor-pointer"
+                        title={`Cosine similarity ${hit.similarity.toFixed(2)}`}
+                      >
+                        {hit.tag} <span className="opacity-60">{hit.similarity.toFixed(2)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {aiResponse.llmTags.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {aiResponse.llmTags.map((tag) => {
@@ -314,6 +358,31 @@ export const MagicPromptModal: React.FC<MagicPromptModalProps> = ({
                 )}
               </>
             ) : null}
+          </div>
+        )}
+
+        {/* First-Run Local Model Download Panel (only shown if models are missing) */}
+        {aiModels.length > 0 && aiModels.some((p) => p.defaultPack && !p.installed) && (
+          <div className="rounded-xl border border-border bg-surface-subtle p-2.5 space-y-2">
+            <div className="text-[11px] font-semibold text-fg">
+              Optional Local CPU AI Packs (Apache-2.0 · SHA-256 verified · 0 MB VRAM)
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {aiModels
+                .filter((p) => !p.installed)
+                .map((pack) => (
+                  <Button
+                    key={pack.id}
+                    size="sm"
+                    variant="secondary"
+                    loading={aiDownloading === pack.id}
+                    disabled={aiDownloading !== null}
+                    onClick={() => void handleDownloadPack(pack.id)}
+                  >
+                    Download {pack.name} ({Math.round(pack.totalBytes / 1_048_576)} MB)
+                  </Button>
+                ))}
+            </div>
           </div>
         )}
 

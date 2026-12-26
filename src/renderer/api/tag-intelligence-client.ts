@@ -11,8 +11,20 @@ export interface TagIntelligenceStatus {
   idleUnloadSeconds: number;
   vramEstimateMb: number;
   ramEstimateMb: number;
+  processRssMb: number;
   unloadCount: number;
   lastProbeNote: string;
+}
+
+export interface TagModelPackInfo {
+  id: string;
+  name: string;
+  role: "semantic_retriever" | "local_llm";
+  license: string;
+  sourceRepo: string;
+  totalBytes: number;
+  installed: boolean;
+  defaultPack: boolean;
 }
 
 export interface AiSuggestRequest {
@@ -37,12 +49,15 @@ export interface AiSuggestResponse {
   modelName: string | null;
   semanticHits: SemanticTagHit[];
   llmTags: string[];
+  rejectedTags: string[];
   creativeExpansion: string | null;
   embedLatencyMs: number;
   llmLatencyMs: number;
+  cacheHit: boolean;
   tokensGenerated: number;
   tokensPerSec: number;
   vramMb: number;
+  processRssMb: number;
 }
 
 function isTauriRuntime(): boolean {
@@ -56,6 +71,24 @@ export async function getTagIntelligenceStatus(): Promise<TagIntelligenceStatus 
   } catch {
     return null;
   }
+}
+
+export async function getTagModelCatalog(): Promise<TagModelPackInfo[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<TagModelPackInfo[]>("get_tag_model_catalog");
+  } catch {
+    return [];
+  }
+}
+
+export async function downloadTagModelPack(
+  packId: string
+): Promise<TagIntelligenceStatus | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<TagIntelligenceStatus>("download_tag_model_pack", {
+    packId,
+  });
 }
 
 export async function probeLocalTagLlm(
