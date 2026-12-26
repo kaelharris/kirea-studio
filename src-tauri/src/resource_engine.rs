@@ -852,6 +852,9 @@ impl ResourceEngine {
             interval.tick().await;
             loop {
                 interval.tick().await;
+                if let Some(tag_intel) = app.try_state::<crate::tag_intelligence::TagIntelligenceState>() {
+                    let _ = tag_intel.release_llm(false).await;
+                }
                 let Ok((store, defaults, _)) = settings_context(&app) else {
                     continue;
                 };

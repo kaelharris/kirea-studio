@@ -15,6 +15,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 aes-gcm = "0.10"
 base64 = "0.22"
+# Embedded CPU inference for Tag Intelligence (semantic retrieval + small local LLM).
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+candle-transformers = "0.11.1"
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 flate2 = "1"
 futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }

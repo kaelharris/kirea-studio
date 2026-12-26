@@ -603,6 +603,22 @@ export const CreateCenterStage: React.FC<{ ctrl: CreateController }> = ({ ctrl }
             blockingErrors={blockingErrors}
             warnings={warnings}
             architecture={currentArch}
+            modelPath={draft.checkpoint || undefined}
+            modelName={currentCheckpointInfo?.name || undefined}
+            loras={(draft.loras || []).map((sel) => {
+              const matched = models.find((m) => m.relativePath === sel.name || m.name === sel.name);
+              const info = matched ? getEffectiveModelInfo(matched) : null;
+              return {
+                name: info?.name || sel.name,
+                triggerWords: info?.triggerWords ?? [],
+                strength: sel.strengthModel,
+                architecture: matched ? getEffectiveArchitecture(matched) : undefined,
+              };
+            })}
+            historyPrompts={(images || [])
+              .slice(0, 60)
+              .map((img) => img.prompt)
+              .filter(Boolean)}
             onSavePrompt={() => {
               const title =
                 draft.prompt.trim().slice(0, 40) || "Studio Prompt";

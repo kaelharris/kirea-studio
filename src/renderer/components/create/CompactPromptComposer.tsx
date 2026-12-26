@@ -1,16 +1,15 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
   BookmarkPlus,
   ChevronDown,
   ChevronUp,
-  Copy,
   Eraser,
-  Lock,
   Sparkles,
   Square,
   Wand2,
+  Wrench,
 } from "lucide-react";
 import {
   Button,
@@ -18,6 +17,13 @@ import {
   type ContextMenuItem,
 } from "../ui/Primitives";
 import { PROMPT_SNIPPETS } from "../../../shared/presets";
+import {
+  detectContradictions,
+  suggestTags,
+  type LoraContext,
+  type TagEngineContext,
+  type TagSuggestion,
+} from "../../../shared/tag-intelligence";
 import { MagicPromptModal } from "./MagicPromptModal";
 import type { ModelArchitecture, ValidationIssue } from "../../../shared/types";
 
@@ -32,11 +38,32 @@ export interface CompactPromptComposerProps {
   blockingErrors: ValidationIssue[];
   warnings: ValidationIssue[];
   architecture?: ModelArchitecture | "unknown";
+  modelPath?: string;
+  modelName?: string;
+  loras?: LoraContext[];
+  historyPrompts?: string[];
   onSavePrompt?: () => void;
   onToast: (msg: string) => void;
   isEngineOnline?: boolean;
   activeJob?: boolean;
   docked?: boolean;
+}
+
+function getActiveTokenAtCaret(
+  value: string,
+  caret: number
+): { start: number; end: number; token: string } {
+  const safeCaret = Math.max(0, Math.min(value.length, caret));
+  let start = safeCaret;
+  while (start > 0 && value[start - 1] !== "," && value[start - 1] !== "\n" && value[start - 1] !== ";") {
+    start -= 1;
+  }
+  let end = safeCaret;
+  while (end < value.length && value[end] !== "," && value[end] !== "\n" && value[end] !== ";") {
+    end += 1;
+  }
+  const rawSegment = value.slice(start, end);
+  return { start, end, token: rawSegment.trim() };
 }
 
 export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
@@ -50,6 +77,10 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
   blockingErrors,
   warnings,
   architecture = "illustrious",
+  modelPath,
+  modelName,
+  loras,
+  historyPrompts,
   onSavePrompt,
   onToast,
   isEngineOnline = true,
@@ -61,6 +92,41 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
   const [isHovered, setIsHovered] = useState(false);
   const [showNegative, setShowNegative] = useState(false);
   const [magicModalOpen, setMagicModalOpen] = useState(false);
+  const [caretPos, setCaretPos] = useState(prompt.length);
+  const [acDismissed, setAcDismissed] = useState(false);
+  const [acIndex, setAcIndex] = useState(0);
+
+  const engineContext: TagEngineContext = useMemo(
+    () => ({
+      architecture,
+      modelPath,
+      modelName,
+      loras,
+      historyPrompts,
+    }),
+    [architecture, modelPath, modelName, loras, historyPrompts]
+  );
+
+  const activeSegment = useMemo(
+    () => getActiveTokenAtCaret(prompt, caretPos),
+    [prompt, caretPos]
+  );
+
+  const suggestions: TagSuggestion[] = useMemo(() => {
+    if (!isFocused || acDismissed) return [];
+    const q = activeSegment.token;
+    if (q.length < 2) return [];
+    return suggestTags(q, prompt, engineContext, 7);
+  }, [isFocused, acDismissed, activeSegment.token, prompt, engineContext]);
+
+  const contradictions = useMemo(
+    () => (prompt.trim() ? detectContradictions(prompt, engineContext) : []),
+    [prompt, engineContext]
+  );
+
+  useEffect(() => {
+    setAcIndex(0);
+  }, [activeSegment.token, suggestions.length]);
 
   const negativeTagCount = negativePrompt
     .split(/[,;\n]+/)
@@ -85,11 +151,58 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
     el.style.height = `${nextHeight}px`;
   }, [prompt, isExpanded, isMultiLine]);
 
+  const acceptSuggestion = (suggestion: TagSuggestion) => {
+    const before = prompt.slice(0, activeSegment.start);
+    const after = prompt.slice(activeSegment.end);
+    const leadingSpace = before.endsWith(",") ? " " : "";
+    const replacement = `${leadingSpace}${suggestion.tag}`;
+    const suffix = after.trimStart().startsWith(",") ? "" : ", ";
+    const nextPrompt = `${before}${replacement}${suffix}${after.trimStart()}`;
+    onPromptChange(nextPrompt);
+    setAcDismissed(true);
+    const nextCaret = before.length + replacement.length + suffix.length;
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextCaret, nextCaret);
+        setCaretPos(nextCaret);
+      }
+    });
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
+      setAcDismissed(true);
       if (!submitting && blockingErrors.length === 0) {
         onGenerate();
+      }
+      return;
+    }
+
+    if (suggestions.length > 0 && !acDismissed) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setAcIndex((prev) => (prev + 1) % suggestions.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setAcIndex((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        const picked = suggestions[acIndex];
+        if (picked) {
+          e.preventDefault();
+          acceptSuggestion(picked);
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setAcDismissed(true);
+        return;
       }
     }
   };
@@ -100,6 +213,8 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
     onPromptChange(updated);
     textareaRef.current?.focus();
   };
+
+  const primaryAlert = contradictions[0];
 
   const { showContextMenu } = useContextMenu();
 
@@ -192,7 +307,7 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
       },
       {
         id: "prompt-magic",
-        label: "Magic Prompt Enhancement...",
+        label: "Tag Intelligence / Magic Prompt...",
         icon: <Wand2 className="w-3.5 h-3.5 text-accent" />,
         onClick: () => setMagicModalOpen(true),
       },
@@ -343,12 +458,12 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
             Prompt
           </span>
 
-          {/* Magic Danbooru Enhancer Trigger */}
+          {/* Tag Intelligence / Magic Danbooru Enhancer Trigger */}
           <button
             type="button"
             onClick={() => setMagicModalOpen(true)}
             className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent-soft/40 px-2 py-0.5 font-medium text-accent hover:bg-accent-soft hover:border-accent transition-colors cursor-pointer text-[11px]"
-            title="Enhance natural language into model-aware Danbooru tags"
+            title="Open Tag Intelligence Engine — checkpoint-aware expansion, contradiction fixes & 4 creative angles"
           >
             <Sparkles className="h-3 w-3 animate-pulse" />
             <span>Magic Danbooru</span>
@@ -420,34 +535,99 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
         </div>
       </div>
 
-      {/* Main Prompt Input Field (Single-line to Multi-line Auto-expanding) */}
-      <div className="relative overflow-hidden rounded-lg border border-border bg-bg/90 transition-colors focus-within:border-accent">
-        <textarea
-          ref={textareaRef}
-          value={prompt}
-          onChange={(e) => onPromptChange(e.target.value)}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
-          onKeyDown={handleKeyDown}
-          onContextMenu={handlePromptContextMenu}
-          placeholder="Describe your scene, characters, lighting, framing, aesthetic mood... (Ctrl+Enter to render)"
-          style={{
-            minHeight: isExpanded ? "96px" : "76px",
-            maxHeight: "220px",
-          }}
-          className="block w-full resize-none bg-transparent px-3 pt-2 pr-36 pb-12 text-xs text-fg leading-relaxed placeholder:text-fg-subtle focus:outline-none transition-[min-height] duration-200 ease-out"
-        />
-        <Button
-          variant="accent"
-          size="md"
-          className="absolute bottom-2 right-2 z-10"
-          loading={submitting}
-          disabled={blockingErrors.length > 0}
-          onClick={onGenerate}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          {activeJob ? "Queue Another" : "Generate Image"}
-        </Button>
+      {/* Main Prompt Input Field (Single-line to Multi-line Auto-expanding) + Inline Semantic Autocomplete */}
+      <div className="relative">
+        <div className="relative overflow-hidden rounded-lg border border-border bg-bg/90 transition-colors focus-within:border-accent">
+          <textarea
+            ref={textareaRef}
+            value={prompt}
+            onChange={(e) => {
+              onPromptChange(e.target.value);
+              setCaretPos(e.target.selectionStart ?? e.target.value.length);
+              setAcDismissed(false);
+            }}
+            onClick={(e) => setCaretPos(e.currentTarget.selectionStart ?? prompt.length)}
+            onKeyUp={(e) => {
+              if (!["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) {
+                setCaretPos(e.currentTarget.selectionStart ?? prompt.length);
+              }
+            }}
+            onFocus={(e) => {
+              setIsFocused(true);
+              setCaretPos(e.currentTarget.selectionStart ?? prompt.length);
+            }}
+            onBlur={() => {
+              setIsFocused(false);
+              // Allow mouse click inside dropdown before hiding
+              window.setTimeout(() => setAcDismissed(true), 120);
+            }}
+            onKeyDown={handleKeyDown}
+            onContextMenu={handlePromptContextMenu}
+            placeholder="Describe your scene, characters, lighting, framing, aesthetic mood... (Ctrl+Enter to render)"
+            style={{
+              minHeight: isExpanded ? "96px" : "76px",
+              maxHeight: "220px",
+            }}
+            className="block w-full resize-none bg-transparent px-3 pt-2 pr-36 pb-12 text-xs text-fg leading-relaxed placeholder:text-fg-subtle focus:outline-none transition-[min-height] duration-200 ease-out"
+          />
+          <Button
+            variant="accent"
+            size="md"
+            className="absolute bottom-2 right-2 z-10"
+            loading={submitting}
+            disabled={blockingErrors.length > 0}
+            onClick={onGenerate}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {activeJob ? "Queue Another" : "Generate Image"}
+          </Button>
+        </div>
+
+        {/* Inline Semantic Autocomplete Dropdown */}
+        {isFocused && !acDismissed && suggestions.length > 0 && (
+          <div
+            role="listbox"
+            aria-label="Semantic tag suggestions"
+            className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-lg border border-border-strong bg-surface-elevated shadow-[var(--shadow-float)]"
+          >
+            <div className="flex items-center justify-between border-b border-border/70 bg-surface-subtle px-2.5 py-1 text-[10px] text-fg-subtle">
+              <span>
+                Tag suggestions for <strong className="text-fg font-mono">{activeSegment.token}</strong>
+              </span>
+              <span>↑↓ navigate · Tab/Enter insert · Esc close</span>
+            </div>
+            <ul className="max-h-48 overflow-y-auto py-0.5">
+              {suggestions.map((s, idx) => {
+                const active = idx === acIndex;
+                return (
+                  <li key={`${s.tag}-${idx}`}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        acceptSuggestion(s);
+                      }}
+                      onMouseEnter={() => setAcIndex(idx)}
+                      className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                        active ? "bg-accent-soft text-fg" : "text-fg-muted hover:bg-surface-subtle"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-medium text-fg">{s.tag}</span>
+                        <span className="shrink-0 rounded bg-surface-subtle px-1.5 py-0.2 font-mono text-[9px] uppercase tracking-wider text-fg-subtle">
+                          {s.category}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[10px] text-accent">
+                        {s.reasonLabel}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* Collapsible Negative Prompt Field */}
@@ -488,7 +668,46 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
               </span>
             ))}
 
-          {blockingErrors.length === 0 && warnings.length === 0 && (
+          {blockingErrors.length === 0 && primaryAlert && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] ${
+                primaryAlert.severity === "error"
+                  ? "bg-danger-soft text-danger"
+                  : "bg-warning-soft text-warning"
+              }`}
+              title={primaryAlert.explanation}
+            >
+              <AlertTriangle className="h-3 w-3 shrink-0" />
+              <span className="truncate">{primaryAlert.label}</span>
+              {primaryAlert.applyFix && primaryAlert.fixLabel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fixed = primaryAlert.applyFix?.(prompt);
+                    if (typeof fixed === "string") {
+                      onPromptChange(fixed);
+                      onToast(`Applied fix: ${primaryAlert.fixLabel}`);
+                    }
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded bg-bg/60 px-1.5 py-0.2 font-semibold text-fg hover:bg-bg cursor-pointer"
+                >
+                  <Wrench className="h-2.5 w-2.5" />
+                  {primaryAlert.fixLabel}
+                </button>
+              )}
+              {contradictions.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setMagicModalOpen(true)}
+                  className="underline opacity-80 hover:opacity-100 cursor-pointer"
+                >
+                  +{contradictions.length - 1}
+                </button>
+              )}
+            </span>
+          )}
+
+          {blockingErrors.length === 0 && warnings.length === 0 && !primaryAlert && (
             <span className="inline-flex items-center gap-1.5 text-[11px] text-fg-subtle">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
@@ -513,12 +732,16 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
         )}
       </div>
 
-      {/* Magic Danbooru Prompt Modal */}
+      {/* Tag Intelligence / Magic Danbooru Prompt Modal */}
       <MagicPromptModal
         open={magicModalOpen}
         onClose={() => setMagicModalOpen(false)}
         currentPrompt={prompt}
         architecture={architecture}
+        modelPath={modelPath}
+        modelName={modelName}
+        loras={loras}
+        historyPrompts={historyPrompts}
         onApply={(newPrompt) => {
           onPromptChange(newPrompt);
           setMagicModalOpen(false);

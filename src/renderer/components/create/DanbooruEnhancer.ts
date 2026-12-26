@@ -17,6 +17,11 @@
  */
 
 import type { ModelArchitecture } from "../../../shared/types";
+import {
+  analyzePromptIntelligence,
+  type PromptIntelligenceReport,
+  type TagEngineContext,
+} from "../../../shared/tag-intelligence";
 
 export type TagCategory =
   | "general"
@@ -618,5 +623,24 @@ export function enhancePromptWithDanbooru(
     preservedTokens,
     naturalLanguageFragments: unmappedFragments,
   };
+}
+
+/**
+ * Bridge to the full KIREA Tag Intelligence Engine.
+ * Preserves 100% compatibility with existing `enhancePromptWithDanbooru` callers
+ * while exposing contextual suggestions, checkpoint presets, LoRA trigger checks,
+ * contradiction detection, and 4 diverse creative expansions.
+ */
+export function enhancePromptWithIntelligence(
+  rawPrompt: string,
+  context: TagEngineContext = {}
+): {
+  legacy: EnhancementResult;
+  intelligence: PromptIntelligenceReport;
+} {
+  const arch = context.architecture ?? "illustrious";
+  const legacy = enhancePromptWithDanbooru(rawPrompt, arch);
+  const intelligence = analyzePromptIntelligence(rawPrompt, context);
+  return { legacy, intelligence };
 }
 

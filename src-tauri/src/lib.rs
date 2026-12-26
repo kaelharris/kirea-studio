@@ -33,6 +33,7 @@ mod runtime_lifecycle;
 pub mod settings_store;
 mod story_planner;
 mod story_store;
+mod tag_intelligence;
 mod time_util;
 mod training_manager;
 mod training_store;
@@ -1020,6 +1021,7 @@ pub fn run() {
         .manage(runtime_lifecycle::ManagedInstallState::default())
         .manage(native_generation::GenerationOrchestrator::default())
         .manage(resource_engine::ResourceEngine::new())
+        .manage(tag_intelligence::TagIntelligenceState::default())
         .manage(training_manager::TrainingManager::new())
         .setup(|app| {
             native_generation::reconcile_startup_interrupted_jobs(&app.handle().clone());
@@ -1212,7 +1214,11 @@ pub fn run() {
             workflow_import::reimport_installed_workflow,
             workflow_civitai::search_civitai_workflows,
             workflow_civitai::get_civitai_workflow_details,
-            workflow_civitai::prepare_civitai_workflow_import
+            workflow_civitai::prepare_civitai_workflow_import,
+            tag_intelligence::get_tag_intelligence_status,
+            tag_intelligence::probe_local_tag_llm,
+            tag_intelligence::release_tag_intelligence_llm,
+            tag_intelligence::ai_suggest_tags
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kirea Studio Tauri preview");
