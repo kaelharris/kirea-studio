@@ -157,6 +157,12 @@ fn main() {
             "search_civitai_workflows",
             "get_civitai_workflow_details",
             "prepare_civitai_workflow_import",
+            "get_tag_intelligence_status",
+            "get_tag_model_catalog",
+            "download_tag_model_pack",
+            "probe_local_tag_llm",
+            "release_tag_intelligence_llm",
+            "ai_suggest_tags",
         ]),
     ))
     .expect("failed to build Tauri application metadata");

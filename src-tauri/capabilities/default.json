@@ -163,6 +163,12 @@
     "allow-reimport-installed-workflow",
     "allow-search-civitai-workflows",
     "allow-get-civitai-workflow-details",
-    "allow-prepare-civitai-workflow-import"
+    "allow-prepare-civitai-workflow-import",
+    "allow-get-tag-intelligence-status",
+    "allow-get-tag-model-catalog",
+    "allow-download-tag-model-pack",
+    "allow-probe-local-tag-llm",
+    "allow-release-tag-intelligence-llm",
+    "allow-ai-suggest-tags"
   ]
 }

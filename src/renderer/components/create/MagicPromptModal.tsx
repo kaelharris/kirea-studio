@@ -260,10 +260,13 @@ export const MagicPromptModal: React.FC<MagicPromptModalProps> = ({
             </span>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-fg truncate">
-                {report.checkpoint.presetName}{" "}
-                <span className="uppercase text-accent font-mono text-[10px] ml-1">
-                  {report.checkpoint.architecture}
-                </span>
+                {report.checkpoint.presetName}
+                {report.checkpoint.presetName.toLowerCase() !==
+                  report.checkpoint.architecture.toLowerCase() && (
+                  <span className="uppercase text-accent font-mono text-[10px] ml-1">
+                    {report.checkpoint.architecture}
+                  </span>
+                )}
               </p>
               <p className="text-[11px] text-fg-subtle truncate">
                 Local semantic ontology · 0 MB VRAM · {report.latencyMs.toFixed(2)} ms · Quality {report.qualityScore}/100 · Diversity {report.diversityScore}%
@@ -442,7 +445,8 @@ export const MagicPromptModal: React.FC<MagicPromptModalProps> = ({
         )}
 
         {/* 4 Distinct Creative Expansion Tabs */}
-        <div>
+        {report.expansions.length > 0 && (
+          <div>
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-xs font-medium text-fg">
               Choose a creative direction (Variation #{variationIndex + 1})
@@ -477,7 +481,8 @@ export const MagicPromptModal: React.FC<MagicPromptModalProps> = ({
               );
             })}
           </div>
-        </div>
+          </div>
+        )}
 
         {/* Toggleable Verified Contextual Tag Suggestions */}
         {report.contextualSuggestions.length > 0 && (

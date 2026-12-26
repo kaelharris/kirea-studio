@@ -583,12 +583,12 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
           </Button>
         </div>
 
-        {/* Inline Semantic Autocomplete Dropdown */}
+        {/* Inline Semantic Autocomplete Dropdown (opens upward so it never clips off bottom of viewport) */}
         {isFocused && !acDismissed && suggestions.length > 0 && (
           <div
             role="listbox"
             aria-label="Semantic tag suggestions"
-            className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-lg border border-border-strong bg-surface-elevated shadow-[var(--shadow-float)]"
+            className="absolute bottom-full left-0 right-0 z-30 mb-1.5 overflow-hidden rounded-lg border border-border-strong bg-surface-elevated shadow-[var(--shadow-float)]"
           >
             <div className="flex items-center justify-between border-b border-border/70 bg-surface-subtle px-2.5 py-1 text-[10px] text-fg-subtle">
               <span>

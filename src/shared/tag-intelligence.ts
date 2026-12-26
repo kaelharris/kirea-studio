@@ -185,6 +185,7 @@ function removeConceptFromPrompt(prompt: string, target: string): string {
     .join("")
     .replace(/\s*,\s*,+/g, ", ")
     .replace(/^\s*,\s*|\s*,\s*$/g, "")
+    .replace(/\s{2,}/g, " ")
     .trim();
 }
 
