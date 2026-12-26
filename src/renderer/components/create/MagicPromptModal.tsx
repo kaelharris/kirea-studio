@@ -14,6 +14,7 @@ import {
 import { Badge, Button, Modal } from "../ui/Primitives";
 import {
   analyzePromptIntelligence,
+  appendUniquePromptTags,
   type ExpansionDirection,
   type LoraContext,
   type TagEngineContext,
@@ -225,12 +226,15 @@ export const MagicPromptModal: React.FC<MagicPromptModalProps> = ({
   };
 
   const handleApplyAppend = () => {
-    const combined = currentPrompt.trim()
-      ? `${currentPrompt.trim()}, ${editedPrompt}`
-      : editedPrompt;
+    const combined = appendUniquePromptTags(currentPrompt, editedPrompt);
+    const changed = combined.trim() !== currentPrompt.trim();
     onAppend(combined);
     onClose();
-    onToast?.("Appended enhanced tags to existing prompt.");
+    onToast?.(
+      changed
+        ? "Appended new unique tags to existing prompt."
+        : "No new tags to append — existing prompt already contains them."
+    );
   };
 
   const editedTokenSet = useMemo(

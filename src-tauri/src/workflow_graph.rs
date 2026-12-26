@@ -6,6 +6,7 @@ use std::path::Path;
 const ANIMA_DEFAULT_NEGATIVE: &str =
     "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia";
 const MOSS_DEFAULT_NEGATIVE: &str = "nsfw, worst quality, bad anatomy, watermark, jpeg artifact";
+const MAX_PROMPT_CHARS: usize = 10_000;
 const REFINER_CREATIVITY_MIN: f64 = 0.2;
 const REFINER_CREATIVITY_MAX: f64 = 0.5;
 const LATENT_UPSCALER_BICUBIC: &str = "latent_bicubic";
@@ -1029,6 +1030,29 @@ pub(crate) fn validate_generation_request(
             field: "prompt",
             severity: "error",
             message: "Prompt cannot be empty.".into(),
+        });
+    } else if prompt.chars().count() > MAX_PROMPT_CHARS {
+        let len = prompt.chars().count();
+        issues.push(ValidationIssue {
+            field: "prompt",
+            severity: "error",
+            message: format!(
+                "Prompt exceeds the 10,000-character limit (currently {len} characters). Remove duplicate or excess tags before generating."
+            ),
+        });
+    }
+    let negative_prompt = req
+        .get("negativePrompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if negative_prompt.chars().count() > MAX_PROMPT_CHARS {
+        let len = negative_prompt.chars().count();
+        issues.push(ValidationIssue {
+            field: "negativePrompt",
+            severity: "error",
+            message: format!(
+                "Negative prompt exceeds the 10,000-character limit (currently {len} characters). Shorten it before generating."
+            ),
         });
     }
 
@@ -3878,5 +3902,31 @@ mod tests {
                 .expect("moss layout graph");
         assert!(layout_graph.get("27").is_none());
         assert_eq!(layout_graph["3"]["inputs"]["positive"][0], "52");
+    }
+
+    #[test]
+    fn validates_prompt_and_negative_length_limit_clearly() {
+        let models = vec![sample_model(
+            "illustrious\\demo.safetensors",
+            "checkpoint",
+            "illustrious",
+        )];
+        let too_long = "a".repeat(10_050);
+        let req = json!({
+            "workflowId": "t2i_sdxl_base", "mode": "txt2img",
+            "prompt": too_long, "negativePrompt": too_long,
+            "checkpoint": "illustrious\\demo.safetensors",
+            "width": 1024, "height": 1024, "steps": 20, "cfg": 6.0,
+            "sampler": "euler", "scheduler": "normal", "batchSize": 1, "loras": []
+        });
+        let issues = validate_generation_request(&req, &models);
+        let p_err = issues.iter().find(|i| i.field == "prompt").expect("prompt error");
+        let n_err = issues
+            .iter()
+            .find(|i| i.field == "negativePrompt")
+            .expect("negative error");
+        assert!(p_err.message.contains("10,000-character limit"));
+        assert!(p_err.message.contains("10050"));
+        assert!(n_err.message.contains("10,000-character limit"));
     }
 }

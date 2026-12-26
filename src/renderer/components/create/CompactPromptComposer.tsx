@@ -18,6 +18,7 @@ import {
 } from "../ui/Primitives";
 import { PROMPT_SNIPPETS } from "../../../shared/presets";
 import {
+  appendUniquePromptTags,
   detectContradictions,
   suggestTags,
   type LoraContext,
@@ -208,8 +209,7 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
   };
 
   const handleApplySnippet = (snippetText: string) => {
-    const trimmed = prompt.trim();
-    const updated = trimmed ? `${trimmed}, ${snippetText}` : snippetText;
+    const updated = appendUniquePromptTags(prompt, snippetText);
     onPromptChange(updated);
     textareaRef.current?.focus();
   };

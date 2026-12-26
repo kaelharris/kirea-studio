@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { appendUniquePromptTags } from "../../../shared/tag-intelligence";
 import {
   ASPECT_RATIOS,
   CUSTOM_ASPECT_ID,
@@ -722,7 +723,7 @@ export function useCreateController(props: CreatePageProps) {
   const appendToPrompt = (text: string): void => {
     setDraft((p) => ({
       ...p,
-      prompt: p.prompt.trim() ? `${p.prompt.trim()}, ${text}` : text,
+      prompt: appendUniquePromptTags(p.prompt, text),
     }));
   };
 

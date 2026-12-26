@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzePromptIntelligence,
+  appendUniquePromptTags,
   buildUserTagProfile,
   detectConceptClusters,
   detectContradictions,
@@ -381,5 +382,38 @@ describe("KIREA Tag Intelligence Engine", () => {
     expect(avgDiversity).toBeGreaterThanOrEqual(60);
     expect(newFillers["paper lantern"] ?? 0).toBe(0);
     expect(newFillers["stained glass"] ?? 0).toBe(0);
+  });
+
+  it("deduplicates repeated Magic Prompt Append Tags and trigger clicks without exponential growth", () => {
+    let prompt = "1girl, kimono, rain, neon alley in Kyoto at midnight";
+    const originalLen = prompt.length;
+
+    // Simulate clicking Magic Prompt "Append Tags" 10 times in a row (where editedPrompt already contains currentPrompt)
+    for (let i = 0; i < 10; i += 1) {
+      const report = analyzePromptIntelligence(prompt, {
+        architecture: "illustrious",
+        variationIndex: 0,
+      });
+      const expanded = report.expansions[0]!.prompt;
+      prompt = appendUniquePromptTags(prompt, expanded);
+    }
+
+    // Before the fix, 10 clicks doubled the prompt exponentially (>100,000 chars).
+    // With deduplication, only genuinely new unique neighbor tags are added (no duplicates).
+    expect(prompt.length).toBeLessThan(600);
+    const tokens = prompt.split(",").map((s) => s.trim().toLowerCase());
+    expect(new Set(tokens).size).toBe(tokens.length);
+
+    // Repeating the same expansion click is strictly idempotent
+    const sameExp = analyzePromptIntelligence(prompt, { architecture: "illustrious", variationIndex: 0 }).expansions[0]!.prompt;
+    const once = appendUniquePromptTags(prompt, sameExp);
+    const twice = appendUniquePromptTags(once, sameExp);
+    expect(twice).toBe(once);
+
+    // Repeating a LoRA trigger chip click must be idempotent
+    const trigOnce = appendUniquePromptTags(prompt, "kirea_wc, watercolor wash");
+    const trigTwice = appendUniquePromptTags(trigOnce, "kirea_wc, watercolor wash");
+    expect(trigTwice).toBe(trigOnce);
+    expect(originalLen).toBeGreaterThan(0);
   });
 });

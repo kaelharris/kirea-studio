@@ -138,6 +138,44 @@ export function tokenizePrompt(prompt: string): {
   return { tokens, preservedLoras, cleanText };
 }
 
+/**
+ * Append only tokens from `incoming` that are not already present in `existing`
+ * (case-insensitive, preserving existing prompt order and `<lora:...>` tokens).
+ * Prevents exponential prompt doubling when Magic Prompt "Append Tags" or trigger
+ * chips are applied repeatedly.
+ */
+export function appendUniquePromptTags(existing: string, incoming: string): string {
+  const baseTrimmed = existing.trim();
+  const incomingTrimmed = incoming.trim();
+  if (!incomingTrimmed) return baseTrimmed;
+  if (!baseTrimmed) return incomingTrimmed;
+
+  const seen = new Set<string>();
+  const baseTokens = baseTrimmed
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const tok of baseTokens) {
+    seen.add(tok.toLowerCase());
+  }
+
+  const additions: string[] = [];
+  const incomingTokens = incomingTrimmed
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const tok of incomingTokens) {
+    const key = tok.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      additions.push(tok);
+    }
+  }
+
+  if (additions.length === 0) return baseTrimmed;
+  return `${baseTrimmed.replace(/,\s*$/, "")}, ${additions.join(", ")}`;
+}
+
 /** Compute normalized character trigrams for fast fuzzy/semantic matching. */
 function trigrams(input: string): Set<string> {
   const s = `  ${input.toLowerCase().trim()}  `;
