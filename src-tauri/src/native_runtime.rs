@@ -698,11 +698,20 @@ async fn start_runtime_inner(
     if flags.fast && res_profile == crate::resource_engine::ResourceProfile::Performance {
         args.push("--fast".into());
     }
-    if settings.runtime_mode == "managed" && flags.extra_model_paths_config {
-        let managed_yaml = layout.comfy_dir.join("extra_model_paths.yaml");
-        if managed_yaml.is_file() {
-            args.push("--extra-model-paths-config".into());
-            args.push(managed_yaml.to_string_lossy().into_owned());
+    if flags.extra_model_paths_config {
+        if let Ok(remap_yaml) = crate::anima_lora_remap::ensure_remapped_loras_yaml(&user_data_dir)
+        {
+            if remap_yaml.is_file() {
+                args.push("--extra-model-paths-config".into());
+                args.push(remap_yaml.to_string_lossy().into_owned());
+            }
+        }
+        if settings.runtime_mode == "managed" {
+            let managed_yaml = layout.comfy_dir.join("extra_model_paths.yaml");
+            if managed_yaml.is_file() {
+                args.push("--extra-model-paths-config".into());
+                args.push(managed_yaml.to_string_lossy().into_owned());
+            }
         }
     }
 

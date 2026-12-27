@@ -1320,21 +1320,6 @@ pub(crate) fn validate_generation_request(
                 message: "dpmpp_2m_sde + karras degrades Anima flow schedules and causes severe contrast burn/anatomy errors. Prefer er_sde/simple or euler_ancestral/normal.".into(),
             });
         }
-
-        let is_expanded_anima = ckpt_lower.contains("2.9")
-            || ckpt_lower.contains("29b")
-            || ckpt_lower.contains("kaleido")
-            || ckpt_lower.contains("novacartoonam")
-            || ckpt_lower.contains("iroka")
-            || ckpt_lower.contains("3.8b")
-            || ckpt_lower.contains("deltamix");
-        if is_expanded_anima && !req_loras.is_empty() {
-            issues.push(ValidationIssue {
-                field: "loras",
-                severity: "warning",
-                message: "28-block Anima LoRAs target only the base stem of 40-block (2.9B) / 52-block (3.8B) checkpoints without a block-remap patch; try strength 0.5–0.7.".into(),
-            });
-        }
     }
 
     issues
@@ -2615,10 +2600,7 @@ pub(crate) fn build_comfy_prompt_graph(
             }
         }
 
-        let effective_cfg = request
-            .get("cfg")
-            .and_then(Value::as_f64)
-            .unwrap_or(1.0);
+        let effective_cfg = request.get("cfg").and_then(Value::as_f64).unwrap_or(1.0);
         // At CFG <= 1.0 (Turbo / distilled SFT presets), guidance is disabled:
         // SkipLayerGuidanceDiTSimple and encoding a negative prompt waste GPU time
         // and Qwen3.5-9B passes without affecting output. Verified 1.65x faster
@@ -3535,9 +3517,8 @@ mod tests {
         assert!(bad_issues
             .iter()
             .any(|i| i.field == "sampler" && i.severity == "warning"));
-        assert!(bad_issues
-            .iter()
-            .any(|i| i.field == "loras" && i.severity == "warning"));
+        // 28-block Anima LoRAs are now auto-remapped natively, so no manual remap warning is emitted.
+        assert!(bad_issues.iter().all(|i| i.field != "loras"));
 
         // Non-turbo CFG 1.0 warning & turbo CFG > 2.0 warning.
         let mut low_cfg = anima_req.clone();
@@ -3844,11 +3825,27 @@ mod tests {
     #[test]
     fn moss_turbo_skips_slg_and_zeroes_negative_at_cfg_one() {
         let models = vec![
-            sample_model("moss_image\\mix.safetensors", "diffusion_model", "moss_image"),
-            sample_model("qwen3.5_9b_w4a8_gptq.safetensors", "text_encoder", "moss_image"),
+            sample_model(
+                "moss_image\\mix.safetensors",
+                "diffusion_model",
+                "moss_image",
+            ),
+            sample_model(
+                "qwen3.5_9b_w4a8_gptq.safetensors",
+                "text_encoder",
+                "moss_image",
+            ),
             sample_model("flux2-vae_small.safetensors", "vae", "moss_image"),
-            sample_model("moss_image\\moss_image_sft_4_steps_lora_v2.safetensors", "lora", "moss_image"),
-            sample_model("moss_image\\moss_image_color_depth_control.safetensors", "lora", "moss_image"),
+            sample_model(
+                "moss_image\\moss_image_sft_4_steps_lora_v2.safetensors",
+                "lora",
+                "moss_image",
+            ),
+            sample_model(
+                "moss_image\\moss_image_color_depth_control.safetensors",
+                "lora",
+                "moss_image",
+            ),
         ];
 
         // Turbo CFG 1.0: skips SkipLayerGuidanceDiTSimple & uses ConditioningZeroOut
@@ -3861,7 +3858,10 @@ mod tests {
         let (_, turbo_graph) =
             build_comfy_prompt_graph(&turbo_req, None, None, &models, "kirea", 42, true)
                 .expect("moss turbo graph");
-        assert!(turbo_graph.get("31").is_none(), "SLG must be skipped at CFG 1.0");
+        assert!(
+            turbo_graph.get("31").is_none(),
+            "SLG must be skipped at CFG 1.0"
+        );
         assert_eq!(turbo_graph["33"]["class_type"], "ConditioningZeroOut");
 
         // SFT CFG 2.5: keeps SkipLayerGuidanceDiTSimple & encodes negative prompt
@@ -3885,9 +3885,16 @@ mod tests {
             "sampler": "er_sde", "scheduler": "beta", "batchSize": 1, "loras": [],
             "inputImagePath": "depth.png"
         });
-        let (_, depth_graph) =
-            build_comfy_prompt_graph(&depth_req, Some("depth.png"), None, &models, "kirea", 44, true)
-                .expect("moss depth graph");
+        let (_, depth_graph) = build_comfy_prompt_graph(
+            &depth_req,
+            Some("depth.png"),
+            None,
+            &models,
+            "kirea",
+            44,
+            true,
+        )
+        .expect("moss depth graph");
         assert_eq!(depth_graph["49"]["class_type"], "EmptyFlux2LatentImage");
 
         // Layout workflow: does not leave orphaned empty CLIPTextEncode node 27
@@ -3920,7 +3927,10 @@ mod tests {
             "sampler": "euler", "scheduler": "normal", "batchSize": 1, "loras": []
         });
         let issues = validate_generation_request(&req, &models);
-        let p_err = issues.iter().find(|i| i.field == "prompt").expect("prompt error");
+        let p_err = issues
+            .iter()
+            .find(|i| i.field == "prompt")
+            .expect("prompt error");
         let n_err = issues
             .iter()
             .find(|i| i.field == "negativePrompt")
@@ -3928,5 +3938,32 @@ mod tests {
         assert!(p_err.message.contains("10,000-character limit"));
         assert!(p_err.message.contains("10050"));
         assert!(n_err.message.contains("10,000-character limit"));
+    }
+
+    #[test]
+    fn expanded_anima_with_lora_emits_no_block_remap_warning() {
+        let models = vec![
+            sample_model("anima\\2.9V8.safetensors", "checkpoint", "anima"),
+            sample_model("anima\\DeltaMix 3.8B V8.safetensors", "checkpoint", "anima"),
+            sample_model("anima\\rimixao5050.safetensors", "lora", "anima"),
+        ];
+        for ckpt in [
+            "anima\\2.9V8.safetensors",
+            "anima\\DeltaMix 3.8B V8.safetensors",
+        ] {
+            let req = json!({
+                "workflowId": "t2i_anima_base", "mode": "txt2img",
+                "prompt": "1girl, cafe", "negativePrompt": "lowres",
+                "checkpoint": ckpt,
+                "width": 832, "height": 1216, "steps": 30, "cfg": 4.5,
+                "sampler": "er_sde", "scheduler": "sgm_uniform", "batchSize": 1,
+                "loras": [{ "name": "anima\\rimixao5050.safetensors", "strengthModel": 0.7, "strengthClip": 0.7 }]
+            });
+            let issues = validate_generation_request(&req, &models);
+            assert!(
+                issues.iter().all(|i| i.field != "loras"),
+                "expected no LoRA warning for {ckpt}, got {issues:?}"
+            );
+        }
     }
 }

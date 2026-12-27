@@ -132,7 +132,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       resolution: "1024×1024, 896×1152, or 1152×896",
       notes:
-        "40-block BF16 Anima 2.9B merge (embedded metadata: er_sde + sgm_uniform, 30 steps, CFG 4.5–5.0). Drop CFG to 4.0–4.5 when stacking LoRAs; 28-block LoRAs affect only the base stem without a remap patch.",
+        "40-block BF16 Anima 2.9B merge (embedded metadata: er_sde + sgm_uniform, 30 steps, CFG 4.5–5.0). Drop CFG to 4.0–4.5 when stacking LoRAs; KIREA automatically remaps 28-block Anima LoRAs to match 40-block models.",
     },
     description:
       "Kaleido 2.9B hybrid anime/anthro merge: author-recommended 30-step ER SDE / SGM Uniform, CFG 4.8.",
@@ -162,7 +162,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       resolution: "832×1216, 896×1152, 768×1344, 1024×1536",
       notes:
-        "40-block BF16 Anima 2.9B merge: visual sweeps promote ER SDE / Simple (30 steps, CFG 4.5) for crisper eyes, hair strands, hand anatomy, and lighting; Euler a / Normal gives softer painterly portraits. 28-block LoRAs affect only the base stem without a remap patch.",
+        "40-block BF16 Anima 2.9B merge: visual sweeps promote ER SDE / Simple (30 steps, CFG 4.5) for crisper eyes, hair strands, hand anatomy, and lighting; Euler a / Normal gives softer painterly portraits. KIREA automatically remaps 28-block Anima LoRAs to match 40-block models.",
     },
     description:
       "One Obsession Anima 2.9B v2 (40-block BF16): verified 30-step ER SDE / Simple, CFG 4.5.",
@@ -223,7 +223,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
       negativePrompt: ANIMA_NEGATIVE,
       resolution: "1024-class and up, as VRAM allows",
       notes:
-        "52-block BF16 DiT: requires native qwen_3_06b_base text encoder + qwen_image_vae (do not use Qwen3.5-4B or expanded adapter). 28-block LoRAs require a 52-block remap patch (start around 0.65 strength).",
+        "52-block BF16 DiT: requires native qwen_3_06b_base text encoder + qwen_image_vae (do not use Qwen3.5-4B or expanded adapter). KIREA automatically remaps 28-block Anima LoRAs to match 52-block models.",
     },
     description:
       "Anima 3.8B DeltaMix V8 (52-block BF16): 32-step Euler a / SGM Uniform, CFG 4.5.",

@@ -1284,8 +1284,114 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
         .unwrap_or_else(next_random_seed_u32);
     let filename_prefix = format!("kirea_{job_id}");
 
+    // Transparently remap mismatched Anima LoRAs (28 <-> 40 <-> 52 DiT blocks) into KIREA's
+    // cache directory while leaving original `req` intact for Library/History provenance.
+    let mut effective_req = req.clone();
+    let ckpt_ref = effective_req
+        .get("checkpoint")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let ckpt_rec = installed_models.iter().find(|m| {
+        m.category != "lora"
+            && (m.relative_path.eq_ignore_ascii_case(&ckpt_ref)
+                || m.name.eq_ignore_ascii_case(&ckpt_ref))
+    });
+    let ckpt_is_anima = ckpt_rec
+        .and_then(|m| {
+            m.metadata
+                .as_ref()
+                .and_then(|md| md.architecture_override.as_deref())
+                .or(Some(m.architecture.as_str()))
+        })
+        .map(|a| a.eq_ignore_ascii_case("anima"))
+        .unwrap_or_else(|| {
+            let wf = effective_req
+                .get("workflowId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            wf.to_ascii_lowercase().contains("anima")
+        });
+    if ckpt_is_anima {
+        let target_blocks = crate::anima_lora_remap::infer_anima_checkpoint_blocks(
+            ckpt_rec.map(|m| Path::new(m.file_path.as_str())),
+            &ckpt_ref,
+        );
+        if let (Some(target_blocks), Ok(user_data_dir)) =
+            (target_blocks, crate::resolve_legacy_user_data_dir())
+        {
+            let cache_dir = crate::anima_lora_remap::remapped_loras_dir(&user_data_dir);
+            let mut pending_swaps: Vec<(
+                usize,
+                String,
+                crate::anima_lora_remap::RemappedLoraResult,
+            )> = Vec::new();
+            if let Some(loras_arr) = effective_req.get("loras").and_then(Value::as_array) {
+                for (idx, lora) in loras_arr.iter().enumerate() {
+                    let orig_name = lora.get("name").and_then(Value::as_str).unwrap_or_default();
+                    let Some(lora_rec) = installed_models.iter().find(|m| {
+                        m.category == "lora"
+                            && (m.relative_path.eq_ignore_ascii_case(orig_name)
+                                || m.name.eq_ignore_ascii_case(orig_name))
+                    }) else {
+                        continue;
+                    };
+                    match crate::anima_lora_remap::ensure_remapped_anima_lora(
+                        Path::new(&lora_rec.file_path),
+                        target_blocks,
+                        &cache_dir,
+                    ) {
+                        Ok(Some(res)) => pending_swaps.push((idx, orig_name.to_string(), res)),
+                        Ok(None) => {}
+                        Err(err) => ctx.process.append_log(&format!(
+                            "[anima] Skipped auto-remap for '{orig_name}': {err}"
+                        )),
+                    }
+                }
+            }
+            if !pending_swaps.is_empty() {
+                let live_loras = client
+                    .list_models_in_folder("loras")
+                    .await
+                    .unwrap_or_default();
+                let mut warned_missing = false;
+                if let Some(loras_mut) =
+                    effective_req.get_mut("loras").and_then(Value::as_array_mut)
+                {
+                    for (idx, orig_name, res) in pending_swaps {
+                        let matched_name = live_loras.iter().find(|candidate| {
+                            let c_norm = candidate.replace('\\', "/");
+                            c_norm.eq_ignore_ascii_case(&res.file_name)
+                                || c_norm
+                                    .rsplit('/')
+                                    .next()
+                                    .is_some_and(|leaf| leaf.eq_ignore_ascii_case(&res.file_name))
+                        });
+                        if let Some(live_name) = matched_name {
+                            if let Some(slot) =
+                                loras_mut.get_mut(idx).and_then(Value::as_object_mut)
+                            {
+                                slot.insert("name".into(), Value::String(live_name.clone()));
+                            }
+                            let cache_note = if res.from_cache { " (cached)" } else { "" };
+                            ctx.process.append_log(&format!(
+                                "[anima] Auto-remapped LoRA '{orig_name}' ({}-block -> {}-block){cache_note}.",
+                                res.source_blocks, res.target_blocks
+                            ));
+                        } else if !warned_missing {
+                            warned_missing = true;
+                            ctx.process.append_log(
+                                "[anima] Attached ComfyUI does not have KIREA's remapped-loras path registered; restart the Engine in System to enable automatic Anima LoRA block remapping.",
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let (spec, graph) = match build_comfy_prompt_graph(
-        &req,
+        &effective_req,
         uploaded_input_name.as_deref(),
         uploaded_mask_name.as_deref(),
         &installed_models,

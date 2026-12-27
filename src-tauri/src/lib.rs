@@ -12,6 +12,7 @@ use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+mod anima_lora_remap;
 mod canvas_export;
 mod canvas_studio;
 mod civitai;
