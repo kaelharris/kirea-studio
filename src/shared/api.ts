@@ -199,6 +199,16 @@ export interface KireaDesktopApi {
     defaultCaption?: string;
     approved?: boolean;
   }): Promise<CharacterReference[]>;
+  importTrainingDatasetFolder(input: {
+    datasetId: string;
+    folderPath: string;
+    approved?: boolean;
+  }): Promise<{
+    addedCount: number;
+    captionedCount: number;
+    totalCount: number;
+    items: CharacterReference[];
+  }>;
   updateTrainingDatasetItem(input: {
     datasetId: string;
     itemId: string;
@@ -226,6 +236,7 @@ export interface KireaDesktopApi {
     characterId: string,
     config: CharacterTrainingConfig
   ): Promise<CharacterTrainingJob>;
+  pauseCharacterTraining(jobId: string): Promise<CharacterTrainingJob | null>;
   cancelCharacterTraining(jobId: string): Promise<boolean>;
   listTrainingCheckpoints(characterId?: string): Promise<TrainingCheckpointSummary[]>;
   deleteTrainingCheckpoint(checkpointPath: string): Promise<boolean>;

@@ -388,6 +388,21 @@ export function installNativeImageStudioBridge(): void {
         defaultCaption: input.defaultCaption ?? null,
         approved: input.approved ?? null,
       }),
+    importTrainingDatasetFolder: (input: {
+      datasetId: string;
+      folderPath: string;
+      approved?: boolean;
+    }) =>
+      invoke<{
+        addedCount: number;
+        captionedCount: number;
+        totalCount: number;
+        items: import("../../shared/types").CharacterReference[];
+      }>("import_training_dataset_folder", {
+        datasetId: input.datasetId,
+        folderPath: input.folderPath,
+        approved: input.approved ?? null,
+      }),
     updateTrainingDatasetItem: (input: {
       datasetId: string;
       itemId: string;
@@ -437,6 +452,8 @@ export function installNativeImageStudioBridge(): void {
       }),
     startCharacterTraining: (characterId: string, config: CharacterTrainingConfig) =>
       invoke<CharacterTrainingJob>("start_character_training", { characterId, config }),
+    pauseCharacterTraining: (jobId: string) =>
+      invoke<CharacterTrainingJob | null>("pause_character_training", { jobId }),
     cancelCharacterTraining: (jobId: string) =>
       invoke<boolean>("cancel_character_training", { jobId }),
     listTrainingCheckpoints: (characterId?: string) =>

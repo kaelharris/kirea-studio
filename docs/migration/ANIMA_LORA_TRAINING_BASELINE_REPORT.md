@@ -7,9 +7,12 @@
 
 ---
 
-## 1. Preserved Kuroha Training Baseline
+## 1. Frozen Kuroha Epoch 24 Training Baseline
 
-All validated training artifacts and environments are preserved untouched outside git:
+All validated training artifacts and environments are frozen and preserved untouched outside git:
+
+- **Freeze manifest:** `%APPDATA%\ai-image-studio-desktop\training\anima-baseline-kuroha-ep24.json` (Windows `+R` read-only)
+- **Frozen LoRA:** `ComfyUI\models\loras\anima\kuroha_anima.safetensors` (Windows `+R` read-only, SHA-256 `2DF15A9B24919A52D52C5F90F34444CA2255A8BA39B2A237D122459A444260EF`)
 
 | Artifact | Path | Details |
 | --- | --- | --- |
@@ -74,9 +77,29 @@ Reuses the existing training architecture with zero UI redesign and zero new dep
 
 ## 4. Verification Evidence
 
-- **Python adapter dry-run & compile:** `py_compile` + unit check verified `shuffle_caption = false`, `keep_tokens = 1`, `bucket_reso_steps = 16`, `networks.lora_anima`, `network_reg_lrs=.*llm_adapter.*=5e-05`, sample prompt generation, `anima_train_network.py` resolution, and `avr_loss=` regex parsing.
+### Automated Unit & Build Checks
+- **Python adapter dry-run & compile:** `py_compile` + unit check verified `--qwen_image_vae_2d`, `--network_train_unet_only`, `--save_state`, `--save_last_n_epochs_state=1`, `--resume=`, `--n` negative prompt in Anima sample prompts, `shuffle_caption = false`, `keep_tokens = 1`, `bucket_reso_steps = 16`, `networks.lora_anima`, `network_reg_lrs=.*llm_adapter.*=5e-05`, `anima_train_network.py` resolution, and `avr_loss=` regex parsing.
 - **TypeScript:** `tsc --noEmit` passed (`0` errors).
-- **Frontend unit tests:** `vitest run` passed **29/29 files, 292/292 tests** (including 6 tests in `training-presets.test.ts`).
-- **Rust tests:** `cargo test --lib` passed **198 passed, 0 failed, 4 ignored** (12/12 in `training_manager::tests`, including Anima config validation, DiT block-count inspection, preview matching, and `loras/anima` install subdir).
-- **Clippy & formatting:** `rustfmt --edition 2021` clean; `0` Clippy warnings in `training_manager.rs` after fixing 2 hints (`sort_by_key` and identical `if`/`else if` blocks). Pre-existing unrelated edits/warnings in `resource_engine.rs` and `tag_intelligence.rs` were left untouched.
-- **Production build:** `vite build` (`789ms`) + `cargo build --release` (`1m 06s`). Updated installed binary at `C:\Users\Harris\AppData\Local\Kirea Studio\kirea-studio.exe` and adapter at `C:\Users\Harris\AppData\Local\Kirea Studio\training\sd_scripts_adapter.py`.
+- **Frontend unit tests:** `vitest run` passed **29/29 files, 292/292 tests**.
+- **Rust tests:** `cargo test --lib` passed **200 passed, 0 failed, 4 ignored** (including `anima_dataset_folder_import_sidecar_and_no_double_trigger` and `resume_state_lookup_and_mark_paused_behavior`).
+- **Clippy & formatting:** `rustfmt --edition 2021` clean; `0` Clippy warnings in `training_store.rs`, `training_manager.rs`, and `lib.rs`. Pre-existing unrelated edits/warnings in `resource_engine.rs` and `tag_intelligence.rs` were left untouched.
+- **Standalone Tauri production build:** `node .\node_modules\@tauri-apps\cli\tauri.js build --no-bundle` (`58.59s`, embeds `dist/` via `custom-protocol`). Installed `C:\Users\Harris\AppData\Local\Kirea Studio\kirea-studio.exe` (`36,502,528` bytes) and synced `sd_scripts_adapter.py` to both `target\release\training\` and `C:\Users\Harris\AppData\Local\Kirea Studio\training\`.
+
+### Real Bugs Caught & Fixed During Live E2E
+1. Bare `cargo build --release` omitted Tauri's `custom-protocol` feature (binary tried to load `http://localhost:5173`). Fixed by building with `tauri build --no-bundle`.
+2. `import_training_dataset_folder` and `pause_character_training` were missing from `src-tauri/build.rs` and `src-tauri/capabilities/default.json`, causing Tauri ACL rejection at runtime. Added both permissions.
+3. The Anima branch of `external/training/sd_scripts_adapter.py` omitted `--network_train_unet_only`, triggering `anima_train_network.py`'s assertion when `--cache_text_encoder_outputs` is enabled (`llm_adapter` lives inside the DiT and remains trained).
+4. `src-tauri/target/release/training/sd_scripts_adapter.py` had a stale pre-fix copy preferred over `external/training/`. Synced both `target/release/training/` and installed `AppData\Local\Kirea Studio\training\`.
+5. Also fixed: `create_dataset_in_db` rejecting `"anima"` architecture, `build_dataset_items` double-prefixing existing trigger tokens, sidecar `.txt` caption loading on folder import, and persistent `kirea-media://` access for `character_references` across restarts.
+
+### Live End-to-End Verification Through `kirea-studio.exe` (`scripts/verify-anima-training-e2e.mjs`)
+- **Zero console errors / zero runtime exceptions** (`errors: []`).
+- **Frozen Kuroha check:** `frozen: true`, SHA-256 `2DF15A9B24919A52D52C5F90F34444CA2255A8BA39B2A237D122459A444260EF`.
+- **Dataset import & captions:** `architecture: "anima"`, `addedCount: 2`, `captionedCount: 2`, `kirea-media://` thumbnail loaded (`1024×1024`), caption edit + bulk trigger prefix verified.
+- **Preflight:** `ready: true`, `anima-venv\Scripts\python.exe`, `torch=2.11.0+cu128`, auto-resolved `qwen_3_06b_base.safetensors` & `qwen_image_vae.safetensors`.
+- **Run 1 + Live Telemetry + Pause:** `40s` to Epoch 1 checkpoint → `PAUSED`, `3` progress & `3` telemetry events, `lastLoss: 0.0877`, **`peakVramUsedMB: 7494`** (`~7.3 GiB`), `stateDirExists: true`, `procsAfterPause: 0`, GPU reclaimed (`13,821 MiB` free).
+- **Run 2 Resume + Preview + State Cleanup:** `58s` → `COMPLETED`, `resumedFromStateInLogs: true` (`--resume=`), `finalLoss: 0.1`, real **`896×1152`** checkpoint preview loaded via `kirea-media://`, `stateDirCleanedAfterComplete: true`.
+- **Model Hub install:** Installed to `models\loras\anima\kirea_anima_e2e_temp_probe.safetensors` (`architecture: "anima"`).
+- **40-block auto-remap generation:** `submitJob` (`t2i_anima_base`) on `2.9V8.safetensors` completed in `35s`; runtime log confirmed:
+  `[anima] Auto-remapped LoRA 'anima\kirea_anima_e2e_temp_probe.safetensors' (28-block -> 40-block).`
+- **Cleanup & idle state:** Temporary dataset, jobs, checkpoints, installed probe LoRA, generated image, and remapped cache removed. Final GPU: **`0%` utilization, `13,889 MiB` free VRAM**, **`0` residual training processes**.

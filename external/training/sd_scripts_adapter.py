@@ -48,6 +48,7 @@ def parse_args():
     parser.add_argument("--lr_scheduler", default="cosine", choices=["cosine", "constant", "constant_with_warmup"], help="LR scheduler")
     parser.add_argument("--lr_warmup_steps", type=int, default=40, help="LR warmup steps")
     parser.add_argument("--blocks_to_swap", type=int, default=0, help="Number of DiT blocks to swap to CPU for lower VRAM")
+    parser.add_argument("--resume_state", default=None, help="Optional sd-scripts saved state directory for exact pause/resume")
     parser.add_argument("--sample_prompt", default="", help="Optional prompt for epoch checkpoint preview renders")
     return parser.parse_args()
 
@@ -136,7 +137,8 @@ def create_sample_prompts_file(sample_prompt: str, base_model_family: str) -> st
     clean_prompt = " ".join(sample_prompt.replace("\r", " ").replace("\n", " ").split())
     cfg = 4.0 if base_model_family == "anima" else 5.5
     steps = 24
-    prompt_line = f"{clean_prompt} --w 896 --h 1152 --d 42 --s {steps} --l {cfg}\n"
+    neg = "worst quality, low quality, blurry" if base_model_family == "anima" else "lowres, blurry, worst quality"
+    prompt_line = f"{clean_prompt} --n {neg} --w 896 --h 1152 --d 42 --s {steps} --l {cfg}\n"
     fd, path = tempfile.mkstemp(prefix="kirea_sample_prompts_", suffix=".txt")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(prompt_line)
@@ -185,6 +187,7 @@ def validate_output_paths(args):
 
 
 def build_command(args, train_script: str, dataset_toml: str, sample_prompts_path: str | None = None):
+    resume_state = getattr(args, "resume_state", None)
     if args.base_model_family == "anima":
         cmd = [
             sys.executable,
@@ -192,6 +195,7 @@ def build_command(args, train_script: str, dataset_toml: str, sample_prompts_pat
             f"--pretrained_model_name_or_path={args.base_model_path}",
             f"--qwen3={os.path.abspath(args.qwen3_path)}",
             f"--vae={os.path.abspath(args.vae_path)}",
+            "--qwen_image_vae_2d",
             "--vae_chunk_size=32",
             "--vae_disable_cache",
             f"--dataset_config={dataset_toml}",
@@ -212,6 +216,7 @@ def build_command(args, train_script: str, dataset_toml: str, sample_prompts_pat
             f"--timestep_sampling={args.timestep_sampling}",
             f"--discrete_flow_shift={args.discrete_flow_shift}",
             "--sdpa",
+            "--network_train_unet_only",
             "--cache_latents",
             "--cache_latents_to_disk",
             "--cache_text_encoder_outputs",
@@ -232,7 +237,11 @@ def build_command(args, train_script: str, dataset_toml: str, sample_prompts_pat
             cmd.append(f"--blocks_to_swap={args.blocks_to_swap}")
         if args.save_every_n_epochs > 0:
             cmd.append(f"--save_every_n_epochs={args.save_every_n_epochs}")
-        if args.network_weights:
+            cmd.append("--save_state")
+            cmd.append("--save_last_n_epochs_state=1")
+        if resume_state and os.path.isdir(resume_state):
+            cmd.append(f"--resume={os.path.abspath(resume_state)}")
+        elif args.network_weights:
             cmd.append(f"--network_weights={os.path.abspath(args.network_weights)}")
         if sample_prompts_path and args.save_every_n_epochs > 0:
             cmd.extend([
@@ -270,7 +279,11 @@ def build_command(args, train_script: str, dataset_toml: str, sample_prompts_pat
         cmd.append("--network_train_unet_only")
     if args.save_every_n_epochs > 0:
         cmd.append(f"--save_every_n_epochs={args.save_every_n_epochs}")
-    if args.network_weights:
+        cmd.append("--save_state")
+        cmd.append("--save_last_n_epochs_state=1")
+    if resume_state and os.path.isdir(resume_state):
+        cmd.append(f"--resume={os.path.abspath(resume_state)}")
+    elif args.network_weights:
         cmd.append(f"--network_weights={os.path.abspath(args.network_weights)}")
     if sample_prompts_path and args.save_every_n_epochs > 0:
         cmd.extend([
@@ -486,6 +499,18 @@ def main():
         t_err.join(timeout=2)
 
         if return_code == 0 and os.path.exists(output_safetensors) and os.path.getsize(output_safetensors) > 0:
+            # Clean up temporary optimizer state snapshots on successful completion
+            import shutil
+            try:
+                prefix = f"{args.output_name}-"
+                for entry in os.listdir(args.output_dir):
+                    if entry.startswith(prefix) and entry.endswith("-state"):
+                        state_dir = os.path.join(args.output_dir, entry)
+                        if os.path.isdir(state_dir) and not os.path.islink(state_dir):
+                            shutil.rmtree(state_dir, ignore_errors=True)
+            except Exception as cleanup_err:
+                sys.stderr.write(f"[ADAPTER] State cleanup warning: {cleanup_err}\n")
+
             total_elapsed = round(time.time() - start_time, 2)
             sys.stderr.write(f"[ADAPTER] Training completed successfully in {total_elapsed}s. Output: {output_safetensors}\n")
             emit_json({

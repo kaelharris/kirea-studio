@@ -708,6 +708,31 @@ impl TrainingManager {
         }
     }
 
+    fn mark_paused(&self, job_id: &str) -> Option<Value> {
+        let job = self.with_slot(|slot| {
+            if slot.job_id.as_deref() != Some(job_id) {
+                return None;
+            }
+            let mut job = slot
+                .job
+                .clone()
+                .or_else(|| get_training_job_by_id(job_id))?;
+            let status = job["status"].as_str().unwrap_or("");
+            if status != "RUNNING" && status != "QUEUED" {
+                return None;
+            }
+            job["status"] = json!("PAUSED");
+            job["errorMessage"] = Value::Null;
+            if let Some(checkpoint) = slot.last_saved_checkpoint.clone() {
+                job["outputAdapterPath"] = json!(checkpoint);
+            }
+            slot.job = Some(job.clone());
+            Some(job)
+        })?;
+        let _ = save_training_job(&job);
+        Some(job)
+    }
+
     fn mark_cancelled(&self, job_id: &str) -> bool {
         let job = self.with_slot(|slot| {
             if slot.job_id.as_deref() != Some(job_id) {
@@ -1743,6 +1768,13 @@ fn handle_adapter_message(ctx: &JobContext, parsed: &Value) -> Result<(), String
         if let Some(job) = job {
             let _ = save_training_job(&job);
         }
+        ctx.emit(
+            "training-checkpoint",
+            json!({
+                "jobId": ctx.job_id,
+                "path": resolved_text,
+            }),
+        );
         return Ok(());
     }
 
@@ -1990,12 +2022,32 @@ fn spawn_close_watcher(ctx: Arc<JobContext>) {
         let temp_dir = manager.snapshot_temp_dir(&ctx.job_id);
         manager.release_reservation(&ctx.job_id);
         TrainingManager::cleanup_dir(temp_dir);
+        ctx.emit(
+            "resource-updated",
+            json!({ "reason": "training_released", "jobId": ctx.job_id }),
+        );
     });
 }
 
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
+
+fn find_matching_resume_state_dir(
+    resume_checkpoint_path: &Path,
+    output_dir: &Path,
+) -> Option<PathBuf> {
+    let stem = resume_checkpoint_path.file_stem()?.to_str()?;
+    let candidate = output_dir.join(format!("{stem}-state"));
+    let meta = std::fs::symlink_metadata(&candidate).ok()?;
+    if crate::path_safety::is_reparse_point(&meta) || !meta.is_dir() {
+        return None;
+    }
+    if !is_inside_any_root(&candidate, std::slice::from_ref(&output_dir.to_path_buf())) {
+        return None;
+    }
+    Some(crate::path_safety::strip_windows_verbatim_prefix(candidate))
+}
 
 #[tauri::command]
 pub(crate) async fn start_character_training(
@@ -2331,8 +2383,19 @@ async fn start_flow(
         args.push(sample_prompt.to_string());
     }
     if let Some(ref resume_path) = resume_checkpoint_path {
-        args.push("--network_weights".into());
-        args.push(resume_path.clone());
+        let resume_pb = PathBuf::from(resume_path);
+        let state_dir = find_matching_resume_state_dir(&resume_pb, &output_dir).or_else(|| {
+            resume_pb
+                .parent()
+                .and_then(|parent| find_matching_resume_state_dir(&resume_pb, parent))
+        });
+        if let Some(state_dir) = state_dir {
+            args.push("--resume_state".into());
+            args.push(state_dir.to_string_lossy().into_owned());
+        } else {
+            args.push("--network_weights".into());
+            args.push(resume_path.clone());
+        }
     }
 
     let mut job_running = manager
@@ -2392,6 +2455,44 @@ async fn start_flow(
     spawn_close_watcher(ctx);
 
     Ok(job_running)
+}
+
+#[tauri::command]
+pub(crate) fn pause_character_training(
+    app: AppHandle,
+    manager: State<'_, Arc<TrainingManager>>,
+    job_id: String,
+) -> Result<Option<Value>, String> {
+    validate_bridged_id(&job_id)?;
+    let manager = manager.inner().clone();
+    let pid = manager.with_slot(|slot| {
+        if slot.job_id.as_deref() == Some(job_id.as_str()) {
+            slot.child.as_ref().and_then(Child::id)
+        } else {
+            None
+        }
+    });
+    if pid.is_none() {
+        return Ok(None);
+    }
+    let Some(paused_job) = manager.mark_paused(&job_id) else {
+        return Ok(None);
+    };
+    let output_path = paused_job["outputAdapterPath"].clone();
+    terminate_process(manager, job_id.clone(), pid);
+    let _ = app.emit(
+        "training-completed",
+        json!({
+            "jobId": job_id,
+            "status": "PAUSED",
+            "outputPath": output_path,
+        }),
+    );
+    let _ = app.emit(
+        "resource-updated",
+        json!({ "reason": "training_paused", "jobId": job_id }),
+    );
+    Ok(Some(paused_job))
 }
 
 #[tauri::command]
@@ -3094,6 +3195,54 @@ mod tests {
         let final_ckpt = dir.join("kuroha_anima.safetensors");
         let matched_final = find_checkpoint_preview_image(&final_ckpt, None).unwrap();
         assert!(matched_final.ends_with("kuroha_anima_e000024_00_20261227.png"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resume_state_lookup_and_mark_paused_behavior() {
+        let dir = std::env::temp_dir().join(format!("kirea_resume_state_{}", hex_lite()));
+        let ckpt = dir.join("probe_anima_lora-000001.safetensors");
+        let state_dir = dir.join("probe_anima_lora-000001-state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        std::fs::write(&ckpt, b"weights").unwrap();
+
+        let found = find_matching_resume_state_dir(&ckpt, &dir).unwrap();
+        assert!(found.ends_with("probe_anima_lora-000001-state"));
+
+        let missing = dir.join("probe_anima_lora-000002.safetensors");
+        assert!(find_matching_resume_state_dir(&missing, &dir).is_none());
+
+        let mgr = TrainingManager::new();
+        mgr.with_slot(|slot| {
+            slot.job_id = Some("train_pause_1".into());
+            slot.last_saved_checkpoint = Some(ckpt.to_string_lossy().into_owned());
+            slot.job = Some(json!({
+                "id": "train_pause_1",
+                "characterId": "ds_test",
+                "baseModelFamily": "anima",
+                "status": "RUNNING",
+                "progressStep": 4,
+                "progressMax": 8,
+                "currentEpoch": 1,
+                "totalEpochs": 2,
+                "loss": 0.061,
+                "config": {},
+                "errorMessage": Value::Null,
+                "logsText": "",
+                "outputAdapterPath": Value::Null,
+                "submittedAt": "2026-12-27T00:00:00Z",
+            }));
+        });
+        let paused = mgr.mark_paused("train_pause_1").expect("mark paused");
+        assert_eq!(paused["status"], "PAUSED");
+        assert!(paused["errorMessage"].is_null());
+        assert_eq!(
+            paused["outputAdapterPath"].as_str().unwrap(),
+            ckpt.to_string_lossy().as_ref()
+        );
+        // Second pause should no-op once status is PAUSED
+        assert!(mgr.mark_paused("train_pause_1").is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -566,7 +566,15 @@ pub(crate) fn build_dataset_items(character: &Value, filter_approved_only: bool)
                 } else {
                     char_name.to_string()
                 };
-                format!("{trigger}, {ref_caption}")
+                let already_has_trigger = !trigger.trim().is_empty()
+                    && ref_caption
+                        .split(',')
+                        .any(|tag| tag.trim().eq_ignore_ascii_case(trigger.trim()));
+                if already_has_trigger {
+                    ref_caption.to_string()
+                } else {
+                    format!("{trigger}, {ref_caption}")
+                }
             } else {
                 full_caption
             };
@@ -934,7 +942,7 @@ fn create_dataset_in_db(
         clean_trigger.chars().take(120).collect::<String>()
     };
     let arch = match architecture.map(str::trim).unwrap_or("illustrious") {
-        "sdxl" | "illustrious" | "pony" => architecture.unwrap_or("illustrious").trim(),
+        "sdxl" | "illustrious" | "pony" | "anima" => architecture.unwrap_or("illustrious").trim(),
         _ => "illustrious",
     };
     let ckpt_path = checkpoint_path
@@ -1025,6 +1033,21 @@ fn lookup_library_prompt(connection: &Connection, file_path: &str) -> Option<Str
         .filter(|s| !s.is_empty())
 }
 
+fn read_sidecar_caption(image_path: &Path) -> Option<String> {
+    let txt_path = image_path.with_extension("txt");
+    let meta = fs::symlink_metadata(&txt_path).ok()?;
+    if crate::path_safety::is_reparse_point(&meta) || !meta.is_file() || meta.len() > 32_768 {
+        return None;
+    }
+    let content = fs::read_to_string(&txt_path).ok()?;
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.chars().take(4000).collect())
+    }
+}
+
 fn add_dataset_images_in_db(
     connection: &Connection,
     dataset_id: &str,
@@ -1083,7 +1106,9 @@ fn add_dataset_images_in_db(
         let caption = if !fallback_cap.is_empty() {
             fallback_cap.to_string()
         } else {
-            lookup_library_prompt(connection, &path_str).unwrap_or_default()
+            read_sidecar_caption(&clean_path)
+                .or_else(|| lookup_library_prompt(connection, &path_str))
+                .unwrap_or_default()
         };
         let item_id = format!("ref_{}", &hex_id()[..12]);
         connection
@@ -1307,6 +1332,105 @@ pub(crate) fn create_training_dataset(
 pub(crate) fn delete_training_dataset(dataset_id: String) -> Result<bool, String> {
     let connection = open_vault_db()?;
     delete_dataset_in_db(&connection, &dataset_id)
+}
+
+fn collect_folder_images(root: &Path, depth: usize, max_depth: usize, out: &mut Vec<PathBuf>) {
+    if out.len() >= 256 || depth > max_depth {
+        return;
+    }
+    let Ok(read_dir) = fs::read_dir(root) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = read_dir.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        if out.len() >= 256 {
+            break;
+        }
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if crate::path_safety::is_reparse_point(&meta) {
+            continue;
+        }
+        if meta.is_dir() {
+            collect_folder_images(&path, depth + 1, max_depth, out);
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+            out.push(path);
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) fn import_training_dataset_folder(
+    app: tauri::AppHandle,
+    dataset_id: String,
+    folder_path: String,
+    approved: Option<bool>,
+) -> Result<Value, String> {
+    let trimmed = folder_path.trim();
+    if trimmed.is_empty() {
+        return Err("Folder path is required.".into());
+    }
+    let folder = PathBuf::from(trimmed);
+    let meta = fs::symlink_metadata(&folder)
+        .map_err(|e| format!("Could not access dataset folder '{trimmed}': {e}"))?;
+    if crate::path_safety::is_reparse_point(&meta) || !meta.is_dir() {
+        return Err("Dataset folder must be a regular directory (not a symlink/junction).".into());
+    }
+    let canonical_folder = crate::path_safety::canonicalize_existing_path(&folder)
+        .map_err(|e| format!("Could not resolve dataset folder '{trimmed}': {e}"))?;
+    let mut discovered = Vec::new();
+    collect_folder_images(&canonical_folder, 0, 3, &mut discovered);
+    if discovered.is_empty() {
+        return Err("No supported images (.png, .jpg, .jpeg, .webp) found in that folder.".into());
+    }
+    let mut validated = Vec::with_capacity(discovered.len());
+    for img in discovered {
+        if let Ok(canonical_img) = crate::path_safety::canonicalize_existing_path(&img) {
+            if canonical_img.is_file() {
+                crate::approve_input_file(&app, &canonical_img);
+                validated.push(canonical_img);
+            }
+        }
+    }
+    let connection = open_vault_db()?;
+    let before_items = list_dataset_references(&connection, &dataset_id)?;
+    let before_count = before_items.len();
+    let items = add_dataset_images_in_db(
+        &connection,
+        &dataset_id,
+        &validated,
+        None,
+        approved.unwrap_or(true),
+    )?;
+    let added_count = items.len().saturating_sub(before_count);
+    let captioned_count = items
+        .iter()
+        .skip(before_count)
+        .filter(|item| {
+            item["caption"]
+                .as_str()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+        })
+        .count();
+    Ok(json!({
+        "addedCount": added_count,
+        "captionedCount": captioned_count,
+        "totalCount": items.len(),
+        "items": items,
+    }))
 }
 
 #[tauri::command]
@@ -1654,5 +1778,52 @@ mod tests {
         assert_eq!(list_dataset_references(&conn, &ds_id).unwrap().len(), 1);
         assert!(delete_dataset_in_db(&conn, &ds_id).unwrap());
         assert!(get_character_from_db(&conn, &ds_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn anima_dataset_folder_import_sidecar_and_no_double_trigger() {
+        let conn = mem_db();
+        let ds = create_dataset_in_db(&conn, "Kuroha Probe", "kuroha", Some("anima"), None, None)
+            .expect("create anima dataset");
+        let ds_id = ds["id"].as_str().unwrap().to_string();
+        assert_eq!(ds["architecture"], "anima");
+
+        let dir = std::env::temp_dir().join(format!("kirea_ds_import_{}", hex_id()));
+        let nested = dir.join("sub");
+        fs::create_dir_all(&nested).unwrap();
+        let img1 = dir.join("one.png");
+        let img2 = nested.join("two.png");
+        fs::write(&img1, b"not_a_real_png_dim_ok").unwrap();
+        fs::write(
+            dir.join("one.txt"),
+            "kuroha, 1girl, solo, business suit, smiling",
+        )
+        .unwrap();
+        fs::write(&img2, b"not_a_real_png_dim_ok").unwrap();
+        fs::write(nested.join("two.txt"), "1girl, solo, evening gown").unwrap();
+
+        let mut found = Vec::new();
+        collect_folder_images(&dir, 0, 3, &mut found);
+        assert_eq!(found.len(), 2);
+
+        let items = add_dataset_images_in_db(&conn, &ds_id, &found, None, true).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(
+            items[0]["caption"],
+            "kuroha, 1girl, solo, business suit, smiling"
+        );
+        assert_eq!(items[1]["caption"], "1girl, solo, evening gown");
+
+        let ch = get_character_from_db(&conn, &ds_id).unwrap().unwrap();
+        let built = build_dataset_items(&ch, true);
+        // Must NOT double-prefix kuroha when already present as a tag
+        assert_eq!(
+            built[0]["caption"],
+            "kuroha, 1girl, solo, business suit, smiling"
+        );
+        // Must prefix when absent
+        assert_eq!(built[1]["caption"], "kuroha, 1girl, solo, evening gown");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

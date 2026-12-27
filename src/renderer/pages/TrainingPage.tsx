@@ -7,10 +7,13 @@ import {
   Copy,
   Cpu,
   Database,
+  FolderOpen,
   HardDrive,
   ImagePlus,
   Layers,
   PackagePlus,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -174,6 +177,8 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
   const [startingTraining, setStartingTraining] = useState(false);
   const [installingPath, setInstallingPath] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<CharacterTrainingTelemetry | null>(null);
+  const [liveHardware, setLiveHardware] = useState<GpuStats | null>(hardware);
+  const [previewModalCkpt, setPreviewModalCkpt] = useState<TrainingCheckpointSummary | null>(null);
   const [trainLogs, setTrainLogs] = useState<string[]>([]);
   const logsEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -310,6 +315,29 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
   }, []);
 
   useEffect(() => {
+    setLiveHardware(hardware);
+  }, [hardware]);
+
+  useEffect(() => {
+    if (!isRunning && tab !== "monitor") return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const stats = await window.kirea.getHardwareStats();
+        if (active) setLiveHardware(stats);
+      } catch {
+        // Ignore transient telemetry errors while training
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isRunning, tab]);
+
+  useEffect(() => {
     logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [trainLogs.length]);
 
@@ -373,7 +401,12 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
   const selectedCheckpointIsFp16 = isRiskyFp16CheckpointName(trainConfig.baseCheckpointPath);
 
   const recoverableCheckpoint = useMemo(() => {
-    if (!activeJob || (activeJob.status !== "FAILED" && activeJob.status !== "CANCELLED")) {
+    if (
+      !activeJob ||
+      (activeJob.status !== "FAILED" &&
+        activeJob.status !== "CANCELLED" &&
+        activeJob.status !== "PAUSED")
+    ) {
       return null;
     }
     return checkpoints[0] ?? null;
@@ -426,6 +459,27 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
       });
       await refreshData();
       onToast("Added image to training dataset.");
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : String(error), "error");
+    }
+  };
+
+  const handleImportFolder = async (): Promise<void> => {
+    if (!selectedDatasetId) return;
+    const folder = await window.kirea.pickDirectory(
+      "Select dataset folder (images + .txt captions)"
+    );
+    if (!folder) return;
+    try {
+      const result = await window.kirea.importTrainingDatasetFolder({
+        datasetId: selectedDatasetId,
+        folderPath: folder,
+        approved: true,
+      });
+      await refreshData();
+      onToast(
+        `Imported ${result.addedCount} image${result.addedCount === 1 ? "" : "s"} (${result.captionedCount} with sidecar captions).`
+      );
     } catch (error) {
       onToast(error instanceof Error ? error.message : String(error), "error");
     }
@@ -546,6 +600,20 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
       onToast(error instanceof Error ? error.message : String(error), "error");
     } finally {
       setStartingTraining(false);
+    }
+  };
+
+  const handlePauseTraining = async (): Promise<void> => {
+    if (!activeJob) return;
+    try {
+      const paused = await window.kirea.pauseCharacterTraining(activeJob.id);
+      if (paused) {
+        setJobs((prev) => prev.map((j) => (j.id === paused.id ? paused : j)));
+        onToast("Training paused and GPU VRAM released. Resume anytime.");
+      }
+      await refreshData();
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : String(error), "error");
     }
   };
 
@@ -756,6 +824,15 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                     )}
                   </div>
                 )}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!selectedDataset}
+                  onClick={() => void handleImportFolder()}
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  Import folder
+                </Button>
                 <Button
                   size="sm"
                   variant="secondary"
@@ -1309,10 +1386,16 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 {isRunning ? (
-                  <Button variant="danger" onClick={() => void handleCancelTraining()}>
-                    <StopCircle className="w-4 h-4" />
-                    Cancel training
-                  </Button>
+                  <>
+                    <Button variant="secondary" onClick={() => void handlePauseTraining()}>
+                      <Pause className="w-4 h-4" />
+                      Pause
+                    </Button>
+                    <Button variant="danger" onClick={() => void handleCancelTraining()}>
+                      <StopCircle className="w-4 h-4" />
+                      Cancel training
+                    </Button>
+                  </>
                 ) : (
                   <Button
                     variant="accent"
@@ -1360,9 +1443,30 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                     </span>
                   ) : null}
                   {isRunning && (
-                    <Button size="sm" variant="danger" onClick={() => void handleCancelTraining()}>
-                      <StopCircle className="w-3.5 h-3.5" />
-                      Cancel
+                    <>
+                      <Button size="sm" variant="secondary" onClick={() => void handlePauseTraining()}>
+                        <Pause className="w-3.5 h-3.5" />
+                        Pause
+                      </Button>
+                      <Button size="sm" variant="danger" onClick={() => void handleCancelTraining()}>
+                        <StopCircle className="w-3.5 h-3.5" />
+                        Cancel
+                      </Button>
+                    </>
+                  )}
+                  {activeJob.status === "PAUSED" && (
+                    <Button
+                      size="sm"
+                      variant="accent"
+                      loading={startingTraining}
+                      onClick={() =>
+                        void handleStartTraining(
+                          activeJob.outputAdapterPath || recoverableCheckpoint?.path
+                        )
+                      }
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      Resume
                     </Button>
                   )}
                   {activeJob.status === "COMPLETED" && activeJob.outputAdapterPath && onUseLoraInCreate && (
@@ -1412,6 +1516,37 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                   Loss {typeof activeJob.loss === "number" ? activeJob.loss.toFixed(4) : "—"}
                 </span>
               </div>
+              {liveHardware?.available && (
+                <div className="rounded-md border border-border bg-bg p-2 space-y-1.5 font-mono text-[10px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-fg-muted">
+                    <span>{liveHardware.name}</span>
+                    <span>
+                      VRAM {(liveHardware.vramUsedMB / 1024).toFixed(1)} /{" "}
+                      {(liveHardware.vramTotalMB / 1024).toFixed(1)} GB (
+                      {(liveHardware.vramFreeMB / 1024).toFixed(1)} GB free)
+                      {typeof liveHardware.gpuUtilizationPct === "number"
+                        ? ` · GPU ${Math.round(liveHardware.gpuUtilizationPct)}%`
+                        : ""}
+                      {typeof liveHardware.gpuTempC === "number"
+                        ? ` · ${Math.round(liveHardware.gpuTempC)}°C`
+                        : ""}
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-surface-subtle rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-accent/80 rounded-full transition-[width] duration-300"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (liveHardware.vramUsedMB / Math.max(1, liveHardware.vramTotalMB)) * 100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
               {activeJob.errorMessage && (
                 <p className="text-small text-danger">{activeJob.errorMessage}</p>
               )}
@@ -1514,12 +1649,19 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-start gap-2.5 min-w-0">
                         {ckpt.previewImagePath && (
-                          <img
-                            src={toMediaUrl(ckpt.previewImagePath)}
-                            alt={`Preview for ${ckpt.fileName}`}
-                            className="w-12 h-14 rounded-md object-cover border border-border bg-surface-subtle shrink-0"
-                            loading="lazy"
-                          />
+                          <button
+                            type="button"
+                            onClick={() => setPreviewModalCkpt(ckpt)}
+                            className="shrink-0 rounded-md overflow-hidden border border-border hover:border-accent cursor-pointer"
+                            title="View checkpoint preview"
+                          >
+                            <img
+                              src={toMediaUrl(ckpt.previewImagePath)}
+                              alt={`Preview for ${ckpt.fileName}`}
+                              className="w-12 h-14 object-cover bg-surface-subtle"
+                              loading="lazy"
+                            />
+                          </button>
                         )}
                         <div className="min-w-0">
                           <div className="font-mono text-xs font-semibold text-fg truncate">
@@ -1557,14 +1699,17 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                         size="sm"
                         variant="primary"
                         loading={installingPath === ckpt.path}
-                        onClick={() =>
+                        onClick={() => {
+                          const inferredFamily = ckpt.fileName.toLowerCase().includes("_anima_")
+                            ? "anima"
+                            : activeJob?.baseModelFamily || trainConfig.baseModelFamily;
                           void handleInstallToVault(
                             ckpt.path,
                             ckpt.fileName.replace(/\.safetensors$/i, ""),
                             selectedDataset?.triggerToken,
-                            trainConfig.baseModelFamily
-                          )
-                        }
+                            inferredFamily
+                          );
+                        }}
                       >
                         <PackagePlus className="w-3 h-3" />
                         Install to Model Hub
@@ -1792,6 +1937,31 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(previewModalCkpt?.previewImagePath)}
+        onClose={() => setPreviewModalCkpt(null)}
+        title={previewModalCkpt?.fileName ?? "Checkpoint preview"}
+        maxWidthClass="max-w-xl"
+      >
+        {previewModalCkpt?.previewImagePath && (
+          <div className="space-y-2">
+            <img
+              src={toMediaUrl(previewModalCkpt.previewImagePath)}
+              alt={`Preview for ${previewModalCkpt.fileName}`}
+              className="w-full max-h-[70vh] object-contain rounded-lg border border-border bg-well"
+            />
+            <div className="font-mono text-[11px] text-fg-subtle flex items-center justify-between">
+              <span>
+                {previewModalCkpt.epochNumber !== null
+                  ? `Epoch ${previewModalCkpt.epochNumber}`
+                  : "Final checkpoint"}
+              </span>
+              <span>{formatFileSize(previewModalCkpt.sizeBytes)}</span>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <ConfirmDialog

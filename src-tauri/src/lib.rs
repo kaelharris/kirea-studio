@@ -152,8 +152,19 @@ impl MediaAccessCache {
         let Some(ref conn) = guard.ro_db else {
             return false;
         };
+        let found_img = conn
+            .query_row(
+                "SELECT 1 FROM generated_images WHERE LOWER(file_path) = LOWER(?1) OR LOWER(file_path) = LOWER(?2) LIMIT 1",
+                rusqlite::params![selected.to_string_lossy().as_ref(), plain],
+                |row| row.get::<_, i64>(0),
+            )
+            .ok()
+            .is_some();
+        if found_img {
+            return true;
+        }
         conn.query_row(
-            "SELECT 1 FROM generated_images WHERE LOWER(file_path) = LOWER(?1) OR LOWER(file_path) = LOWER(?2) LIMIT 1",
+            "SELECT 1 FROM character_references WHERE LOWER(file_path) = LOWER(?1) OR LOWER(file_path) = LOWER(?2) LIMIT 1",
             rusqlite::params![selected.to_string_lossy().as_ref(), plain],
             |row| row.get::<_, i64>(0),
         )
@@ -1163,6 +1174,7 @@ pub fn run() {
             training_store::create_training_dataset,
             training_store::delete_training_dataset,
             training_store::add_training_dataset_images,
+            training_store::import_training_dataset_folder,
             training_store::update_training_dataset_item,
             training_store::bulk_update_training_captions,
             training_store::remove_training_dataset_item,
@@ -1171,6 +1183,7 @@ pub fn run() {
             training_store::delete_training_adapter,
             training_manager::preflight_character_training,
             training_manager::start_character_training,
+            training_manager::pause_character_training,
             training_manager::cancel_character_training,
             training_manager::list_training_checkpoints,
             training_manager::delete_training_checkpoint,
