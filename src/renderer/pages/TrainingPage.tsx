@@ -22,10 +22,13 @@ import {
 } from "lucide-react";
 import type { TrainingDatasetSummary } from "../../shared/api";
 import {
+  ANIMA_CHARACTER_PRESET,
   TRAINING_HARDWARE_PRESETS,
+  applyAnimaCharacterPreset,
   applyTrainingPreset,
   isRiskyFp16CheckpointName,
   recommendTrainingPresetId,
+  validateTrainingDatasetItems,
 } from "../../shared/training-presets";
 import type {
   CharacterAdapter,
@@ -178,7 +181,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
   const [createOpen, setCreateOpen] = useState(false);
   const [newDsName, setNewDsName] = useState("");
   const [newDsTrigger, setNewDsTrigger] = useState("");
-  const [newDsArch, setNewDsArch] = useState<"illustrious" | "sdxl" | "pony">("illustrious");
+  const [newDsArch, setNewDsArch] = useState<"illustrious" | "sdxl" | "pony" | "anima">("illustrious");
   const [newDsCheckpoint, setNewDsCheckpoint] = useState("");
 
   // Library multi-picker modal
@@ -203,10 +206,12 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
         (m) =>
           m.installed &&
           !m.isIncomplete &&
-          m.category === "checkpoint" &&
-          (m.architecture === "illustrious" ||
-            m.architecture === "sdxl" ||
-            m.architecture === "pony")
+          ((m.category === "checkpoint" &&
+            (m.architecture === "illustrious" ||
+              m.architecture === "sdxl" ||
+              m.architecture === "pony")) ||
+            ((m.category === "checkpoint" || m.category === "diffusion_model") &&
+              m.architecture === "anima"))
       ),
     [models]
   );
@@ -316,7 +321,8 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
       baseModelFamily:
         selectedDataset.architecture === "sdxl" ||
         selectedDataset.architecture === "pony" ||
-        selectedDataset.architecture === "illustrious"
+        selectedDataset.architecture === "illustrious" ||
+        selectedDataset.architecture === "anima"
           ? selectedDataset.architecture
           : prev.baseModelFamily,
       baseCheckpointPath:
@@ -346,6 +352,22 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
         (r) => r.approvalStatus === "approved" && r.includedInTraining !== false
       ).length,
     [selectedDataset]
+  );
+
+  const datasetValidation = useMemo(
+    () =>
+      validateTrainingDatasetItems(
+        (selectedDataset?.references ?? []).map((r) => ({
+          filePath: r.filePath,
+          caption: captionDrafts[r.id] ?? r.caption,
+          width: r.width,
+          height: r.height,
+          selected: r.approvalStatus === "approved" && r.includedInTraining !== false,
+        })),
+        trainConfig.triggerToken || selectedDataset?.triggerToken || "",
+        trainConfig.baseModelFamily
+      ),
+    [selectedDataset, captionDrafts, trainConfig.triggerToken, trainConfig.baseModelFamily]
   );
 
   const selectedCheckpointIsFp16 = isRiskyFp16CheckpointName(trainConfig.baseCheckpointPath);
@@ -705,11 +727,35 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                 <div className="label-mono text-label">Dataset images</div>
                 <p className="text-[11px] text-fg-subtle">
                   {selectedDataset
-                    ? `${approvedCount} approved image${approvedCount === 1 ? "" : "s"} ready (at least 2 required; 6–15 recommended).`
+                    ? `${approvedCount} approved image${approvedCount === 1 ? "" : "s"} ready (${
+                        trainConfig.baseModelFamily === "anima"
+                          ? "at least 2 required; 12–50 recommended for Anima"
+                          : "at least 2 required; 6–15 recommended"
+                      }).`
                     : "Create or select a dataset to add images and edit captions."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {selectedDataset && selectedDataset.references.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mr-1">
+                    <Badge tone={datasetValidation.valid ? "success" : "danger"}>
+                      {datasetValidation.selectedCount} ready
+                    </Badge>
+                    {datasetValidation.emptyCaptionCount > 0 && (
+                      <Badge tone="warning">
+                        {datasetValidation.emptyCaptionCount} empty caption
+                      </Badge>
+                    )}
+                    {datasetValidation.missingTriggerCount > 0 && (
+                      <Badge tone="warning">
+                        {datasetValidation.missingTriggerCount} missing trigger
+                      </Badge>
+                    )}
+                    {datasetValidation.lowResCount > 0 && (
+                      <Badge tone="warning">{datasetValidation.lowResCount} &lt;512px</Badge>
+                    )}
+                  </div>
+                )}
                 <Button
                   size="sm"
                   variant="secondary"
@@ -905,7 +951,51 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
               <div className="label-mono text-label">Hardware presets</div>
               <Badge tone="accent">Recommended: {recommendedPresetId.replace("vram_", "")} GB</Badge>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const preferredAnima =
+                    trainableCheckpoints.find(
+                      (m) =>
+                        m.architecture === "anima" &&
+                        m.relativePath.toLowerCase().includes("anima-aesthetic-v1.1")
+                    ) ?? trainableCheckpoints.find((m) => m.architecture === "anima");
+                  setTrainConfig((prev) => {
+                    const next = applyAnimaCharacterPreset(prev, hardware?.vramTotalMB);
+                    if (preferredAnima) {
+                      next.baseCheckpointPath = preferredAnima.filePath;
+                    }
+                    if (!next.samplePrompt && next.triggerToken.trim()) {
+                      next.samplePrompt = `${next.triggerToken.trim()}, 1girl, solo, upper body portrait, looking at viewer, masterpiece, best quality`;
+                    }
+                    return next;
+                  });
+                  onToast(
+                    `Applied "${ANIMA_CHARACTER_PRESET.label}" baseline${
+                      preferredAnima ? ` (${preferredAnima.name})` : ""
+                    }.`
+                  );
+                }}
+                className={`text-left rounded-lg border p-3 transition-colors cursor-pointer ${
+                  trainConfig.baseModelFamily === "anima"
+                    ? "border-accent bg-accent-soft/60 hover:bg-accent-soft/80"
+                    : "border-border bg-bg hover:border-border-strong"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-small font-semibold text-fg">
+                    {ANIMA_CHARACTER_PRESET.label}
+                  </span>
+                  <Badge tone="accent">Anima</Badge>
+                </div>
+                <p className="text-[11px] text-fg-muted mt-1 leading-snug">
+                  {ANIMA_CHARACTER_PRESET.summary}
+                </p>
+                <div className="font-mono text-[10px] text-fg-subtle mt-1.5">
+                  r32/a16 · 24ep · bf16 · 8.5GB
+                </div>
+              </button>
               {TRAINING_HARDWARE_PRESETS.map((preset) => {
                 const isRec = preset.id === recommendedPresetId;
                 return (
@@ -992,6 +1082,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                   <option value="illustrious">Illustrious XL</option>
                   <option value="sdxl">SDXL 1.0</option>
                   <option value="pony">Pony Diffusion</option>
+                  <option value="anima">Anima (28-block DiT)</option>
                 </Select>
               </div>
               <div className="space-y-1">
@@ -1157,6 +1248,25 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                     </option>
                   ))}
                 </Select>
+              </div>
+              <div className="md:col-span-2 lg:col-span-3 space-y-1">
+                <label className="text-[10px] font-mono uppercase text-fg-subtle">
+                  Checkpoint preview prompt (optional — renders sample PNG each save interval)
+                </label>
+                <Input
+                  value={trainConfig.samplePrompt ?? ""}
+                  onChange={(e) =>
+                    setTrainConfig((p) => ({
+                      ...p,
+                      samplePrompt: e.target.value || undefined,
+                    }))
+                  }
+                  placeholder={
+                    trainConfig.triggerToken
+                      ? `${trainConfig.triggerToken}, 1girl, solo, upper body portrait, masterpiece, best quality`
+                      : "Leave empty to skip in-training preview renders"
+                  }
+                />
               </div>
             </div>
 
@@ -1402,13 +1512,23 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                     className="rounded-lg border border-border bg-bg p-3 space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-mono text-xs font-semibold text-fg truncate">
-                          {ckpt.fileName}
-                        </div>
-                        <div className="font-mono text-[10px] text-fg-subtle">
-                          {ckpt.datasetSlug} · {formatFileSize(ckpt.sizeBytes)}
-                          {ckpt.epochNumber !== null ? ` · epoch ${ckpt.epochNumber}` : " · final"}
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {ckpt.previewImagePath && (
+                          <img
+                            src={toMediaUrl(ckpt.previewImagePath)}
+                            alt={`Preview for ${ckpt.fileName}`}
+                            className="w-12 h-14 rounded-md object-cover border border-border bg-surface-subtle shrink-0"
+                            loading="lazy"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-semibold text-fg truncate">
+                            {ckpt.fileName}
+                          </div>
+                          <div className="font-mono text-[10px] text-fg-subtle">
+                            {ckpt.datasetSlug} · {formatFileSize(ckpt.sizeBytes)}
+                            {ckpt.epochNumber !== null ? ` · epoch ${ckpt.epochNumber}` : " · final"}
+                          </div>
                         </div>
                       </div>
                       <button
@@ -1575,11 +1695,14 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
             <label className="text-[10px] font-mono uppercase text-fg-subtle">Base architecture</label>
             <Select
               value={newDsArch}
-              onChange={(e) => setNewDsArch(e.target.value as "illustrious" | "sdxl" | "pony")}
+              onChange={(e) =>
+                setNewDsArch(e.target.value as "illustrious" | "sdxl" | "pony" | "anima")
+              }
             >
               <option value="illustrious">Illustrious XL</option>
               <option value="sdxl">SDXL 1.0</option>
               <option value="pony">Pony Diffusion</option>
+              <option value="anima">Anima (28-block DiT)</option>
             </Select>
           </div>
           {trainableCheckpoints.length > 0 && (

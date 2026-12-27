@@ -1,6 +1,6 @@
 """
 KIREA Studio — sd-scripts Subprocess Adapter
-Bridges Kirea TrainingManager with kohya-ss/sd-scripts for SDXL / Illustrious LoRA training.
+Bridges Kirea TrainingManager with kohya-ss/sd-scripts for SDXL / Illustrious / Pony / Anima LoRA training.
 Emits real-time JSON-lines telemetry matching Kirea Studio IPC event contracts.
 """
 
@@ -22,7 +22,7 @@ def parse_args():
     parser.add_argument("--output_name", required=True, help="Output safetensors filename (without extension)")
     parser.add_argument("--base_model_path", required=True, help="Path to base SDXL checkpoint (.safetensors)")
     parser.add_argument("--trigger_token", required=True, help="Trigger token for character")
-    parser.add_argument("--base_model_family", default="illustrious", choices=["sdxl", "illustrious", "pony"], help="Base model architecture")
+    parser.add_argument("--base_model_family", default="illustrious", choices=["sdxl", "illustrious", "pony", "anima"], help="Base model architecture")
     parser.add_argument("--rank", type=int, default=16, help="LoRA rank dimension")
     parser.add_argument("--alpha", type=int, default=16, help="LoRA alpha scaling factor")
     parser.add_argument("--learning_rate", type=float, default=1e-4, help="Learning rate")
@@ -36,6 +36,19 @@ def parse_args():
     parser.add_argument("--repeats", type=int, default=4, help="Number of repeats per image in subset")
     parser.add_argument("--network_weights", default=None, help="Optional LoRA safetensors checkpoint path to resume/continue training")
     parser.add_argument("--network_train_unet_only", action="store_true", default=True, help="Train only UNet LoRA")
+    # Anima & baseline extensions
+    parser.add_argument("--sd_scripts_dir", default=None, help="Optional explicit directory containing train script")
+    parser.add_argument("--qwen3_path", default=None, help="Path to qwen_3_06b_base.safetensors (required for Anima)")
+    parser.add_argument("--vae_path", default=None, help="Path to qwen_image_vae.safetensors (required for Anima)")
+    parser.add_argument("--train_llm_adapter", choices=["true", "false"], default="true", help="Train Anima llm_adapter blocks")
+    parser.add_argument("--llm_adapter_lr", type=float, default=5e-5, help="Learning rate for Anima llm_adapter blocks")
+    parser.add_argument("--timestep_sampling", default="sigmoid", choices=["sigmoid", "uniform", "shift"], help="Anima timestep sampling mode")
+    parser.add_argument("--discrete_flow_shift", type=float, default=1.0, help="Anima discrete flow shift")
+    parser.add_argument("--optimizer_type", default="AdamW8bit", choices=["AdamW8bit", "AdamW", "Adafactor"], help="Optimizer type")
+    parser.add_argument("--lr_scheduler", default="cosine", choices=["cosine", "constant", "constant_with_warmup"], help="LR scheduler")
+    parser.add_argument("--lr_warmup_steps", type=int, default=40, help="LR warmup steps")
+    parser.add_argument("--blocks_to_swap", type=int, default=0, help="Number of DiT blocks to swap to CPU for lower VRAM")
+    parser.add_argument("--sample_prompt", default="", help="Optional prompt for epoch checkpoint preview renders")
     return parser.parse_args()
 
 
@@ -64,11 +77,41 @@ signal.signal(signal.SIGTERM, handle_sigterm)
 signal.signal(signal.SIGINT, handle_sigterm)
 
 
-def create_dataset_config(dataset_dir: str, resolution: int, batch_size: int, repeats: int = 4) -> str:
+def create_dataset_config(
+    dataset_dir: str,
+    resolution: int,
+    batch_size: int,
+    repeats: int = 4,
+    base_model_family: str = "illustrious",
+) -> str:
     """
     Creates a temporary TOML dataset config for kohya-ss sd-scripts.
     """
-    config_content = f"""[general]
+    abs_dataset_dir = os.path.abspath(dataset_dir).replace("\\", "/")
+    if base_model_family == "anima":
+        # IMPORTANT: shuffle_caption MUST be false when --cache_text_encoder_outputs is enabled
+        # (anima_train_network.py raises AssertionError otherwise).
+        config_content = f"""[general]
+shuffle_caption = false
+caption_extension = ".txt"
+keep_tokens = 1
+caption_dropout_rate = 0.05
+
+[[datasets]]
+resolution = [{resolution}, {resolution}]
+batch_size = {batch_size}
+enable_bucket = true
+bucket_no_upscale = true
+min_bucket_reso = 512
+max_bucket_reso = 1536
+bucket_reso_steps = 16
+
+  [[datasets.subsets]]
+  image_dir = "{abs_dataset_dir}"
+  num_repeats = {repeats}
+"""
+    else:
+        config_content = f"""[general]
 enable_bucket = true
 
 [[datasets]]
@@ -86,6 +129,47 @@ batch_size = {batch_size}
     return path
 
 
+def create_sample_prompts_file(sample_prompt: str, base_model_family: str) -> str:
+    """
+    Writes a temporary sample prompt file for in-training checkpoint preview renders.
+    """
+    clean_prompt = " ".join(sample_prompt.replace("\r", " ").replace("\n", " ").split())
+    cfg = 4.0 if base_model_family == "anima" else 5.5
+    steps = 24
+    prompt_line = f"{clean_prompt} --w 896 --h 1152 --d 42 --s {steps} --l {cfg}\n"
+    fd, path = tempfile.mkstemp(prefix="kirea_sample_prompts_", suffix=".txt")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(prompt_line)
+    return path
+
+
+def resolve_train_script(args) -> str | None:
+    is_anima = args.base_model_family == "anima"
+    target_script = "anima_train_network.py" if is_anima else "sdxl_train_network.py"
+    candidates: list[str] = []
+    if getattr(args, "sd_scripts_dir", None):
+        candidates.append(os.path.join(args.sd_scripts_dir, target_script))
+    if is_anima:
+        env_dir = os.environ.get("KIREA_ANIMA_SD_SCRIPTS_DIR")
+        if env_dir:
+            candidates.append(os.path.join(env_dir, target_script))
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            candidates.append(
+                os.path.join(appdata, "ai-image-studio-desktop", "training", "anima-sd-scripts", target_script)
+            )
+    candidates.extend([
+        os.path.join(os.path.dirname(__file__), "..", "sd-scripts", target_script),
+        os.path.join(os.getcwd(), "external", "sd-scripts", target_script),
+        os.path.join(os.path.dirname(__file__), "sd-scripts", target_script),
+    ])
+    for cand in candidates:
+        abs_cand = os.path.abspath(cand)
+        if os.path.exists(abs_cand):
+            return abs_cand
+    return None
+
+
 def validate_output_paths(args):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", args.output_name):
         raise ValueError("output_name must be a safe filename without path separators")
@@ -100,7 +184,64 @@ def validate_output_paths(args):
     return output_dir, output_path
 
 
-def build_command(args, train_script: str, dataset_toml: str):
+def build_command(args, train_script: str, dataset_toml: str, sample_prompts_path: str | None = None):
+    if args.base_model_family == "anima":
+        cmd = [
+            sys.executable,
+            train_script,
+            f"--pretrained_model_name_or_path={args.base_model_path}",
+            f"--qwen3={os.path.abspath(args.qwen3_path)}",
+            f"--vae={os.path.abspath(args.vae_path)}",
+            "--vae_chunk_size=32",
+            "--vae_disable_cache",
+            f"--dataset_config={dataset_toml}",
+            f"--output_dir={args.output_dir}",
+            f"--output_name={args.output_name}",
+            "--network_module=networks.lora_anima",
+            f"--network_dim={args.rank}",
+            f"--network_alpha={args.alpha}",
+            f"--learning_rate={args.learning_rate}",
+            f"--optimizer_type={args.optimizer_type}",
+            f"--lr_scheduler={args.lr_scheduler}",
+            f"--lr_warmup_steps={args.lr_warmup_steps}",
+            f"--max_train_epochs={args.epochs}",
+            f"--gradient_accumulation_steps={args.gradient_accumulation_steps}",
+            f"--mixed_precision={args.precision}",
+            f"--save_precision={args.precision}",
+            "--save_model_as=safetensors",
+            f"--timestep_sampling={args.timestep_sampling}",
+            f"--discrete_flow_shift={args.discrete_flow_shift}",
+            "--sdpa",
+            "--cache_latents",
+            "--cache_latents_to_disk",
+            "--cache_text_encoder_outputs",
+            "--cache_text_encoder_outputs_to_disk",
+            "--max_data_loader_n_workers=2",
+            "--persistent_data_loader_workers",
+            "--seed=42",
+        ]
+        if args.train_llm_adapter == "true":
+            cmd.extend([
+                "--network_args",
+                "train_llm_adapter=True",
+                f"network_reg_lrs=.*llm_adapter.*={args.llm_adapter_lr}",
+            ])
+        if args.gradient_checkpointing == "true":
+            cmd.append("--gradient_checkpointing")
+        if args.blocks_to_swap and args.blocks_to_swap > 0:
+            cmd.append(f"--blocks_to_swap={args.blocks_to_swap}")
+        if args.save_every_n_epochs > 0:
+            cmd.append(f"--save_every_n_epochs={args.save_every_n_epochs}")
+        if args.network_weights:
+            cmd.append(f"--network_weights={os.path.abspath(args.network_weights)}")
+        if sample_prompts_path and args.save_every_n_epochs > 0:
+            cmd.extend([
+                f"--sample_prompts={sample_prompts_path}",
+                f"--sample_every_n_epochs={args.save_every_n_epochs}",
+                "--sample_sampler=euler",
+            ])
+        return cmd
+
     cmd = [
         sys.executable,
         train_script,
@@ -131,6 +272,12 @@ def build_command(args, train_script: str, dataset_toml: str):
         cmd.append(f"--save_every_n_epochs={args.save_every_n_epochs}")
     if args.network_weights:
         cmd.append(f"--network_weights={os.path.abspath(args.network_weights)}")
+    if sample_prompts_path and args.save_every_n_epochs > 0:
+        cmd.extend([
+            f"--sample_prompts={sample_prompts_path}",
+            f"--sample_every_n_epochs={args.save_every_n_epochs}",
+            "--sample_sampler=euler",
+        ])
     return cmd
 
 
@@ -186,33 +333,43 @@ def main():
             emit_json({"type": "failed", "error": err_msg})
             sys.exit(1)
 
+    if args.base_model_family == "anima":
+        if not args.qwen3_path or not os.path.isfile(args.qwen3_path):
+            err_msg = f"Anima Qwen3 text encoder not found: {args.qwen3_path}"
+            sys.stderr.write(f"[ERROR] {err_msg}\n")
+            emit_json({"type": "failed", "error": err_msg})
+            sys.exit(1)
+        if not args.vae_path or not os.path.isfile(args.vae_path):
+            err_msg = f"Anima Qwen-Image VAE not found: {args.vae_path}"
+            sys.stderr.write(f"[ERROR] {err_msg}\n")
+            emit_json({"type": "failed", "error": err_msg})
+            sys.exit(1)
+
     os.makedirs(args.output_dir, exist_ok=True)
 
-    # Locate sd-scripts
-    script_candidates = [
-        os.path.join(os.path.dirname(__file__), "..", "sd-scripts", "sdxl_train_network.py"),
-        os.path.join(os.getcwd(), "external", "sd-scripts", "sdxl_train_network.py"),
-        os.path.join(os.path.dirname(__file__), "sd-scripts", "sdxl_train_network.py"),
-    ]
-    train_script = None
-    for cand in script_candidates:
-        abs_cand = os.path.abspath(cand)
-        if os.path.exists(abs_cand):
-            train_script = abs_cand
-            break
-
+    train_script = resolve_train_script(args)
     if not train_script:
-        err_msg = "sdxl_train_network.py not found in sd-scripts directory"
+        expected = "anima_train_network.py" if args.base_model_family == "anima" else "sdxl_train_network.py"
+        err_msg = f"{expected} not found in sd-scripts directory"
         sys.stderr.write(f"[ERROR] {err_msg}\n")
         emit_json({"type": "failed", "error": err_msg})
         sys.exit(2)
 
     sd_scripts_dir = os.path.dirname(train_script)
 
-    dataset_toml = create_dataset_config(args.dataset_dir, args.resolution, args.batch_size, args.repeats)
+    dataset_toml = create_dataset_config(
+        args.dataset_dir,
+        args.resolution,
+        args.batch_size,
+        args.repeats,
+        args.base_model_family,
+    )
+    sample_prompts_path = None
+    if args.sample_prompt and args.sample_prompt.strip() and args.save_every_n_epochs > 0:
+        sample_prompts_path = create_sample_prompts_file(args.sample_prompt, args.base_model_family)
 
-    # Build command line for sdxl_train_network.py
-    cmd = build_command(args, train_script, dataset_toml)
+    # Build command line for train_network.py
+    cmd = build_command(args, train_script, dataset_toml, sample_prompts_path)
 
     sys.stderr.write(f"[ADAPTER] Spawning: {' '.join(cmd)}\n")
 
@@ -232,8 +389,9 @@ def main():
 
     # Regex patterns for progress parsing
     # e.g.: steps:  10%|█         | 10/100 [00:15<02:18,  1.54s/it, loss=0.124, lr=1e-4]
+    # or:   steps:  14%|█▍        | 168/1176 [09:36<57:36, 3.43s/it, avr_loss=0.0659]
     # or: epoch 1/10
-    step_pattern = re.compile(r"(\d+)/(\d+)\s+\[.*?loss=([0-9.]+)")
+    step_pattern = re.compile(r"(\d+)/(\d+)\s+\[.*?(?:avr_)?loss=([0-9.]+)")
     epoch_pattern = re.compile(r"epoch\s+(\d+)/(\d+)", re.I)
     checkpoint_pattern = re.compile(r"saving checkpoint.*?(?::|to)\s+([^\s]+\.safetensors)", re.I)
 
@@ -351,12 +509,13 @@ def main():
             sys.exit(return_code if return_code != 0 else 1)
 
     finally:
-        # Cleanup temp dataset toml
-        try:
-            if os.path.exists(dataset_toml):
-                os.remove(dataset_toml)
-        except Exception:
-            pass
+        # Cleanup temp files
+        for tmp_file in (dataset_toml, sample_prompts_path):
+            try:
+                if tmp_file and os.path.exists(tmp_file):
+                    os.remove(tmp_file)
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

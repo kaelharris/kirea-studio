@@ -570,6 +570,17 @@ export interface CharacterTrainingConfig {
   saveEveryNEpochs?: number;
   repeats?: number;
   resumeFromCheckpoint?: string;
+  trainLlmAdapter?: boolean;
+  llmAdapterLr?: number;
+  timestepSampling?: "sigmoid" | "uniform" | "shift";
+  discreteFlowShift?: number;
+  optimizerType?: "AdamW8bit" | "AdamW" | "Adafactor";
+  lrScheduler?: "cosine" | "constant" | "constant_with_warmup";
+  lrWarmupSteps?: number;
+  blocksToSwap?: number;
+  qwen3Path?: string;
+  vaePath?: string;
+  samplePrompt?: string;
 }
 
 export interface TrainingCheckpointSummary {
@@ -580,6 +591,7 @@ export interface TrainingCheckpointSummary {
   modifiedMs: number;
   isEpochCheckpoint: boolean;
   epochNumber: number | null;
+  previewImagePath?: string | null;
 }
 
 export interface InstalledAdapterResult {

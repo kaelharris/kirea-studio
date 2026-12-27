@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANIMA_CHARACTER_PRESET,
   TRAINING_HARDWARE_PRESETS,
+  applyAnimaCharacterPreset,
   applyTrainingPreset,
   bulkReplaceCaptionText,
   cleanCaptionTags,
   ensureTriggerInCaption,
   isRiskyFp16CheckpointName,
+  recommendAnimaBlocksToSwap,
   recommendTrainingPresetId,
+  validateTrainingDatasetItems,
 } from "../../src/shared/training-presets";
 import type { CharacterTrainingConfig } from "../../src/shared/types";
 
@@ -59,5 +63,61 @@ describe("training-presets", () => {
     expect(bulkReplaceCaptionText("1girl, blue coat, solo", "blue coat", "crimson cloak")).toBe(
       "1girl, crimson cloak, solo"
     );
+  });
+
+  it("applies validated Anima character preset with VRAM-aware block swapping", () => {
+    expect(ANIMA_CHARACTER_PRESET.rank).toBe(32);
+    expect(ANIMA_CHARACTER_PRESET.alpha).toBe(16);
+    expect(ANIMA_CHARACTER_PRESET.llmAdapterLr).toBe(5e-5);
+    expect(ANIMA_CHARACTER_PRESET.epochs).toBe(24);
+    expect(ANIMA_CHARACTER_PRESET.repeats).toBe(2);
+    expect(ANIMA_CHARACTER_PRESET.precision).toBe("bf16");
+
+    expect(recommendAnimaBlocksToSwap(16376)).toBe(0);
+    expect(recommendAnimaBlocksToSwap(12288)).toBe(8);
+    expect(recommendAnimaBlocksToSwap(8192)).toBe(16);
+
+    const applied = applyAnimaCharacterPreset(
+      {
+        ...BASE_CONFIG,
+        qwen3Path: "C:\\models\\text_encoders\\qwen_3_06b_base.safetensors",
+        vaePath: "C:\\models\\vae\\qwen_image_vae.safetensors",
+      },
+      12288
+    );
+    expect(applied.baseModelFamily).toBe("anima");
+    expect(applied.blocksToSwap).toBe(8);
+    expect(applied.trainLlmAdapter).toBe(true);
+    expect(applied.optimizerType).toBe("AdamW8bit");
+    expect(applied.lrScheduler).toBe("cosine");
+    expect(applied.lrWarmupSteps).toBe(40);
+    expect(applied.saveEveryNEpochs).toBe(4);
+    expect(applied.baseCheckpointPath).toBe(BASE_CONFIG.baseCheckpointPath);
+    expect(applied.triggerToken).toBe(BASE_CONFIG.triggerToken);
+    expect(applied.qwen3Path).toContain("qwen_3_06b_base");
+  });
+
+  it("validates dataset captions, trigger coverage, resolution, and Anima 16px alignment", () => {
+    const empty = validateTrainingDatasetItems([{ caption: "", selected: true }], "", "anima");
+    expect(empty.valid).toBe(false);
+    expect(empty.blockers.length).toBeGreaterThanOrEqual(2);
+
+    const partial = validateTrainingDatasetItems(
+      [
+        { caption: "kuroha, 1girl, solo", width: 1024, height: 1024, selected: true },
+        { caption: "1girl, solo", width: 500, height: 1000, selected: true },
+        { caption: "", width: 1024, height: 1536, selected: true },
+        { caption: "ignored", width: 100, height: 100, selected: false },
+      ],
+      "kuroha",
+      "anima"
+    );
+    expect(partial.valid).toBe(true);
+    expect(partial.selectedCount).toBe(3);
+    expect(partial.emptyCaptionCount).toBe(1);
+    expect(partial.missingTriggerCount).toBe(2);
+    expect(partial.lowResCount).toBe(1);
+    expect(partial.nonMultiple16Count).toBe(1);
+    expect(partial.warnings.length).toBeGreaterThanOrEqual(4);
   });
 });

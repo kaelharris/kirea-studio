@@ -148,6 +148,198 @@ export function ensureTriggerInCaption(caption: string, triggerToken: string): s
   return parts.length > 0 ? `${trigger}, ${cleaned}` : trigger;
 }
 
+export interface AnimaCharacterTrainingPreset {
+  id: "anima_character_validated";
+  label: string;
+  baseModelFamily: "anima";
+  recommendedBaseModel: string;
+  summary: string;
+  rank: number;
+  alpha: number;
+  learningRate: number;
+  llmAdapterLr: number;
+  trainLlmAdapter: boolean;
+  epochs: number;
+  repeats: number;
+  batchSize: number;
+  gradientAccumulationSteps: number;
+  gradientCheckpointing: boolean;
+  resolution: number;
+  precision: "bf16";
+  optimizerType: "AdamW8bit";
+  lrScheduler: "cosine";
+  lrWarmupSteps: number;
+  timestepSampling: "sigmoid";
+  discreteFlowShift: number;
+  saveEveryNEpochs: number;
+  recommendedStrengthMin: number;
+  recommendedStrengthMax: number;
+}
+
+/** Validated Kuroha baseline configuration for 28-block Anima character LoRAs (~8.5 GiB peak VRAM on RTX 4070 Ti SUPER). */
+export const ANIMA_CHARACTER_PRESET: AnimaCharacterTrainingPreset = {
+  id: "anima_character_validated",
+  label: "Anima Character (Validated)",
+  baseModelFamily: "anima",
+  recommendedBaseModel: "anima-aesthetic-v1.1.safetensors",
+  summary: "Validated 28-block DiT + llm_adapter baseline (auto-remaps to 40b/52b).",
+  rank: 32,
+  alpha: 16,
+  learningRate: 1e-4,
+  llmAdapterLr: 5e-5,
+  trainLlmAdapter: true,
+  epochs: 24,
+  repeats: 2,
+  batchSize: 1,
+  gradientAccumulationSteps: 2,
+  gradientCheckpointing: true,
+  resolution: 1024,
+  precision: "bf16",
+  optimizerType: "AdamW8bit",
+  lrScheduler: "cosine",
+  lrWarmupSteps: 40,
+  timestepSampling: "sigmoid",
+  discreteFlowShift: 1.0,
+  saveEveryNEpochs: 4,
+  recommendedStrengthMin: 0.75,
+  recommendedStrengthMax: 0.9,
+};
+
+export function recommendAnimaBlocksToSwap(vramTotalMB?: number): number {
+  const mb = vramTotalMB ?? 16384;
+  if (mb >= 14500) return 0;
+  if (mb >= 11500) return 8;
+  return 16;
+}
+
+export function applyAnimaCharacterPreset(
+  current: CharacterTrainingConfig,
+  vramTotalMB?: number
+): CharacterTrainingConfig {
+  return {
+    ...current,
+    baseModelFamily: ANIMA_CHARACTER_PRESET.baseModelFamily,
+    rank: ANIMA_CHARACTER_PRESET.rank,
+    alpha: ANIMA_CHARACTER_PRESET.alpha,
+    learningRate: ANIMA_CHARACTER_PRESET.learningRate,
+    llmAdapterLr: ANIMA_CHARACTER_PRESET.llmAdapterLr,
+    trainLlmAdapter: ANIMA_CHARACTER_PRESET.trainLlmAdapter,
+    epochs: ANIMA_CHARACTER_PRESET.epochs,
+    repeats: ANIMA_CHARACTER_PRESET.repeats,
+    batchSize: ANIMA_CHARACTER_PRESET.batchSize,
+    gradientAccumulationSteps: ANIMA_CHARACTER_PRESET.gradientAccumulationSteps,
+    gradientCheckpointing: ANIMA_CHARACTER_PRESET.gradientCheckpointing,
+    resolution: ANIMA_CHARACTER_PRESET.resolution,
+    precision: ANIMA_CHARACTER_PRESET.precision,
+    optimizerType: ANIMA_CHARACTER_PRESET.optimizerType,
+    lrScheduler: ANIMA_CHARACTER_PRESET.lrScheduler,
+    lrWarmupSteps: ANIMA_CHARACTER_PRESET.lrWarmupSteps,
+    timestepSampling: ANIMA_CHARACTER_PRESET.timestepSampling,
+    discreteFlowShift: ANIMA_CHARACTER_PRESET.discreteFlowShift,
+    saveEveryNEpochs: ANIMA_CHARACTER_PRESET.saveEveryNEpochs,
+    blocksToSwap: recommendAnimaBlocksToSwap(vramTotalMB),
+  };
+}
+
+export interface TrainingDatasetValidationSummary {
+  valid: boolean;
+  selectedCount: number;
+  emptyCaptionCount: number;
+  missingTriggerCount: number;
+  lowResCount: number;
+  nonMultiple16Count: number;
+  blockers: string[];
+  warnings: string[];
+}
+
+export function validateTrainingDatasetItems(
+  items: Array<{
+    filePath?: string;
+    caption?: string;
+    width?: number | null;
+    height?: number | null;
+    selected?: boolean;
+  }>,
+  triggerToken: string,
+  baseModelFamily: string
+): TrainingDatasetValidationSummary {
+  const active = items.filter((item) => item.selected !== false);
+  const selectedCount = active.length;
+  const isAnima = baseModelFamily.toLowerCase() === "anima";
+  const trigger = triggerToken.trim().toLowerCase();
+
+  let emptyCaptionCount = 0;
+  let missingTriggerCount = 0;
+  let lowResCount = 0;
+  let nonMultiple16Count = 0;
+
+  for (const item of active) {
+    const caption = (item.caption ?? "").trim();
+    if (!caption) {
+      emptyCaptionCount += 1;
+      if (trigger) missingTriggerCount += 1;
+    } else if (trigger && !caption.toLowerCase().includes(trigger)) {
+      missingTriggerCount += 1;
+    }
+    const w = typeof item.width === "number" ? item.width : null;
+    const h = typeof item.height === "number" ? item.height : null;
+    if (w !== null && h !== null && w > 0 && h > 0) {
+      if (Math.min(w, h) < 512) lowResCount += 1;
+      if (isAnima && (w % 16 !== 0 || h % 16 !== 0)) nonMultiple16Count += 1;
+    }
+  }
+
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+
+  if (selectedCount < 2) {
+    blockers.push(`Need at least 2 approved images (currently ${selectedCount}).`);
+  } else if (isAnima && selectedCount < 12) {
+    warnings.push(
+      `Only ${selectedCount} images selected; 12–50 diverse images give stronger Anima likeness and outfit independence.`
+    );
+  } else if (!isAnima && selectedCount < 6) {
+    warnings.push(
+      `Only ${selectedCount} images selected; 6–15 diverse images are recommended.`
+    );
+  }
+
+  if (selectedCount > 0 && emptyCaptionCount === selectedCount && !trigger) {
+    blockers.push("All captions are empty and no trigger token is set.");
+  } else if (emptyCaptionCount > 0) {
+    warnings.push(`${emptyCaptionCount} image(s) have empty captions.`);
+  }
+
+  if (trigger && missingTriggerCount > 0) {
+    warnings.push(
+      `${missingTriggerCount} caption(s) do not contain "${triggerToken.trim()}". Place the trigger first for keep_tokens = 1.`
+    );
+  }
+
+  if (lowResCount > 0) {
+    warnings.push(
+      `${lowResCount} image(s) have a shortest side below 512px (1024×1024 or 1024×1536 recommended).`
+    );
+  }
+
+  if (isAnima && nonMultiple16Count > 0) {
+    warnings.push(
+      `${nonMultiple16Count} image(s) are not multiples of 16px; Anima bucket_reso_steps=16 will crop/fit automatically.`
+    );
+  }
+
+  return {
+    valid: blockers.length === 0,
+    selectedCount,
+    emptyCaptionCount,
+    missingTriggerCount,
+    lowResCount,
+    nonMultiple16Count,
+    blockers,
+    warnings,
+  };
+}
+
 export function bulkReplaceCaptionText(
   caption: string,
   search: string,

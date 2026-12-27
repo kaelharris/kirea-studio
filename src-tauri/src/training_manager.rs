@@ -25,7 +25,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 use tokio::process::{Child, Command};
 use tokio::time::{sleep, timeout, Duration};
 
-const SUPPORTED_BASE_MODEL_FAMILIES: [&str; 3] = ["sdxl", "illustrious", "pony"];
+const SUPPORTED_BASE_MODEL_FAMILIES: [&str; 4] = ["sdxl", "illustrious", "pony", "anima"];
 const FORCE_KILL_DELAY_MS: u64 = 4000;
 const PROCESS_TERMINATION_TIMEOUT_MS: u64 = 8000;
 const MAX_SAFETENSORS_HEADER_BYTES: u64 = 50_000_000;
@@ -315,6 +315,26 @@ fn training_resource_roots(app: &AppHandle) -> Vec<PathBuf> {
     roots
 }
 
+/// Mirror of TrainingManager.resolvePythonPath(), with Anima routing to the
+/// preserved isolated anima-venv (PyTorch cu128 + transformers 5.x + Qwen3).
+fn resolve_python_path_for_family(app: &AppHandle, family: Option<&str>) -> String {
+    if family == Some("anima") {
+        if let Some(python) = std::env::var_os("KIREA_ANIMA_TRAINING_PYTHON") {
+            let text = python.to_string_lossy().into_owned();
+            if !text.trim().is_empty() {
+                return text;
+            }
+        }
+        if let Ok(user_data) = resolve_legacy_user_data_dir() {
+            let candidate = venv_python(&user_data.join("training").join("anima-venv"));
+            if candidate.exists() {
+                return candidate.to_string_lossy().into_owned();
+            }
+        }
+    }
+    resolve_python_path(app)
+}
+
 /// Mirror of TrainingManager.resolvePythonPath().
 fn resolve_python_path(app: &AppHandle) -> String {
     if let Some(python) = std::env::var_os("KIREA_TRAINING_PYTHON") {
@@ -353,32 +373,173 @@ fn resolve_adapter_path(app: &AppHandle) -> Option<PathBuf> {
     None
 }
 
-/// Mirror of TrainingManager.resolveSdScriptsPath().
-fn resolve_sd_scripts_path(app: &AppHandle, adapter_path: Option<&Path>) -> Option<PathBuf> {
+/// Family-aware sd-scripts entry point lookup.
+/// Anima uses `anima_train_network.py` in `<userData>/training/anima-sd-scripts`.
+fn resolve_sd_scripts_path_for_family(
+    app: &AppHandle,
+    adapter_path: Option<&Path>,
+    family: Option<&str>,
+) -> Option<PathBuf> {
+    let is_anima = family == Some("anima");
+    let script_name = if is_anima {
+        "anima_train_network.py"
+    } else {
+        "sdxl_train_network.py"
+    };
+    if is_anima {
+        if let Some(dir) = std::env::var_os("KIREA_ANIMA_SD_SCRIPTS_DIR") {
+            let candidate = PathBuf::from(dir).join(script_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        if let Ok(user_data) = resolve_legacy_user_data_dir() {
+            let candidate = user_data
+                .join("training")
+                .join("anima-sd-scripts")
+                .join(script_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
     if let Some(adapter) = adapter_path {
         let sibling = adapter
             .parent()?
             .parent()?
             .join("sd-scripts")
-            .join("sdxl_train_network.py");
+            .join(script_name);
         if sibling.is_file() {
             return Some(sibling);
         }
     }
     for root in training_resource_roots(app) {
-        let direct = root.join("sd-scripts").join("sdxl_train_network.py");
+        let direct = root.join("sd-scripts").join(script_name);
         if direct.is_file() {
             return Some(direct);
         }
-        let nested = root
-            .join("external")
-            .join("sd-scripts")
-            .join("sdxl_train_network.py");
+        let nested = root.join("external").join("sd-scripts").join(script_name);
         if nested.is_file() {
             return Some(nested);
         }
     }
     None
+}
+
+fn recommend_anima_blocks_to_swap(vram_total_mb: u64) -> i64 {
+    if vram_total_mb >= 14500 {
+        0
+    } else if vram_total_mb >= 11500 {
+        8
+    } else {
+        16
+    }
+}
+
+fn find_model_file_matching(
+    dir: &Path,
+    exact: &str,
+    needle_a: &str,
+    needle_b: &str,
+) -> Option<PathBuf> {
+    let direct = dir.join(exact);
+    if direct.is_file() {
+        return Some(crate::path_safety::strip_windows_verbatim_prefix(direct));
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return None;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if name.ends_with(".safetensors") && name.contains(needle_a) && name.contains(needle_b) {
+            return Some(crate::path_safety::strip_windows_verbatim_prefix(path));
+        }
+    }
+    None
+}
+
+fn resolve_anima_companion_paths(
+    app: &AppHandle,
+    config: &Value,
+) -> (Option<PathBuf>, Option<PathBuf>) {
+    let mut qwen3 = trimmed_str(config, "qwen3Path").map(PathBuf::from);
+    let mut vae = trimmed_str(config, "vaePath").map(PathBuf::from);
+    if qwen3.is_some() && vae.is_some() {
+        return (qwen3, vae);
+    }
+    let Ok(approved_root) = managed_models_dir() else {
+        return (qwen3, vae);
+    };
+    let models_root = crate::native_runtime::settings_for_app(app)
+        .map(|settings| {
+            crate::download_manager::resolve_civitai_models_root(&settings, &approved_root)
+        })
+        .unwrap_or(approved_root);
+    if qwen3.is_none() {
+        qwen3 = find_model_file_matching(
+            &models_root.join("text_encoders"),
+            "qwen_3_06b_base.safetensors",
+            "qwen",
+            "06b",
+        )
+        .or_else(|| {
+            find_model_file_matching(
+                &models_root.join("clip"),
+                "qwen_3_06b_base.safetensors",
+                "qwen",
+                "06b",
+            )
+        });
+    }
+    if vae.is_none() {
+        vae = find_model_file_matching(
+            &models_root.join("vae"),
+            "qwen_image_vae.safetensors",
+            "qwen",
+            "vae",
+        );
+    }
+    (qwen3, vae)
+}
+
+fn training_install_subdir(base_model_family: Option<&str>) -> &'static str {
+    if base_model_family
+        .map(|f| f.trim().eq_ignore_ascii_case("anima"))
+        .unwrap_or(false)
+    {
+        "anima"
+    } else {
+        "kirea_trained"
+    }
+}
+
+fn count_anima_dit_blocks(header: &str) -> usize {
+    let Ok(re) = Regex::new(r"(?:diffusion_model\.|net\.|transformer\.)?blocks\.(\d+)\.") else {
+        return 0;
+    };
+    let mut max_idx: Option<usize> = None;
+    for caps in re.captures_iter(header) {
+        if let Some(m) = caps.get(1) {
+            // Skip llm_adapter.blocks.N.
+            let start = caps.get(0).map(|g| g.start()).unwrap_or(0);
+            let prefix_slice = &header[start.saturating_sub(16)..start];
+            if prefix_slice.contains("llm_adapter") {
+                continue;
+            }
+            if let Ok(idx) = m.as_str().parse::<usize>() {
+                max_idx = Some(max_idx.map_or(idx, |prev| prev.max(idx)));
+            }
+        }
+    }
+    max_idx.map(|i| i + 1).unwrap_or(0)
 }
 
 fn managed_models_dir() -> Result<PathBuf, String> {
@@ -742,7 +903,10 @@ async fn check_torch_runtime(python_path: &str) -> TorchRuntime {
     }
 }
 
-fn inspect_base_checkpoint(checkpoint_path: &Path) -> Result<(Vec<String>, Option<String>), ()> {
+fn inspect_base_checkpoint(
+    checkpoint_path: &Path,
+    family: Option<&str>,
+) -> Result<(Vec<String>, Option<String>), ()> {
     use std::io::Read;
     let mut advisories = Vec::new();
     let lowered_path = checkpoint_path.to_string_lossy().to_ascii_lowercase();
@@ -784,6 +948,29 @@ fn inspect_base_checkpoint(checkpoint_path: &Path) -> Result<(Vec<String>, Optio
         ));
     }
     let header = String::from_utf8_lossy(&header_buffer).into_owned();
+    if family == Some("anima") {
+        let has_dit = header.contains("blocks.0.")
+            || header.contains("diffusion_model.blocks.0.")
+            || header.contains("net.blocks.0.");
+        if !has_dit {
+            return Ok((
+                advisories,
+                Some("Selected checkpoint does not contain Anima DiT block tensors.".into()),
+            ));
+        }
+        let block_count = count_anima_dit_blocks(&header);
+        if block_count > 28 {
+            advisories.push(format!(
+                "Selected Anima checkpoint has {block_count} DiT blocks. Training on a 28-block base (e.g. anima-aesthetic-v1.1.safetensors) is recommended so the LoRA auto-remaps cleanly across 28-, 40-, and 52-block checkpoints."
+            ));
+        }
+        if !header.contains("llm_adapter.") {
+            advisories.push(
+                "Checkpoint header does not contain llm_adapter tensors; adapter LR tuning will be skipped if absent.".into(),
+            );
+        }
+        return Ok((advisories, None));
+    }
     if !header.contains("model.diffusion_model.") {
         return Ok((
             advisories,
@@ -855,7 +1042,9 @@ async fn preflight_impl(
     let approved_root = managed_models_dir()?;
     let models_text = approved_root.to_string_lossy().into_owned();
     let hw = detect_hardware_stats(std::slice::from_ref(&models_text)).await;
-    let python_path = resolve_python_path(app);
+    let family = config_partial.and_then(|c| raw_str(c, "baseModelFamily"));
+    let is_anima = family == Some("anima");
+    let python_path = resolve_python_path_for_family(app, family);
     let disk_map = get_disk_free_gb_map(&[
         models_text.clone(),
         home_dir().to_string_lossy().into_owned(),
@@ -870,18 +1059,46 @@ async fn preflight_impl(
         .copied()
         .unwrap_or(25.0);
     let adapter_path = resolve_adapter_path(app);
-    let sd_scripts_path = resolve_sd_scripts_path(app, adapter_path.as_deref());
+    let sd_scripts_path = resolve_sd_scripts_path_for_family(app, adapter_path.as_deref(), family);
 
     if adapter_path.is_none() {
         blockers.push("The sd-scripts training adapter was not found.".into());
     }
     if sd_scripts_path.is_none() {
-        blockers.push("The sd-scripts sdxl_train_network.py entry point was not found.".into());
+        if is_anima {
+            blockers.push(
+                "The Anima anima_train_network.py entry point was not found in training/anima-sd-scripts.".into(),
+            );
+        } else {
+            blockers.push("The sd-scripts sdxl_train_network.py entry point was not found.".into());
+        }
     }
-    let family = config_partial.and_then(|c| raw_str(c, "baseModelFamily"));
     if let Some(family) = family {
         if !SUPPORTED_BASE_MODEL_FAMILIES.contains(&family) {
-            blockers.push(format!("Unsupported SDXL base model family: {family}"));
+            blockers.push(format!("Unsupported base model family: {family}"));
+        }
+    }
+    let (anima_qwen3_path, anima_vae_path) = if is_anima {
+        resolve_anima_companion_paths(app, config_value)
+    } else {
+        (None, None)
+    };
+    if is_anima {
+        match &anima_qwen3_path {
+            Some(p) if p.is_file() => {}
+            Some(p) => blockers.push(format!(
+                "Anima Qwen3 text encoder not found: {}",
+                p.display()
+            )),
+            None => blockers.push(
+                "Anima Qwen3 text encoder (qwen_3_06b_base.safetensors) not found in models/text_encoders.".into(),
+            ),
+        }
+        match &anima_vae_path {
+            Some(p) if p.is_file() => {}
+            Some(p) => blockers.push(format!("Anima VAE not found: {}", p.display())),
+            None => blockers
+                .push("Anima VAE (qwen_image_vae.safetensors) not found in models/vae.".into()),
         }
     }
     if config_partial
@@ -901,6 +1118,16 @@ async fn preflight_impl(
     let selected_count = dataset_items
         .iter()
         .filter(|item| item["selected"].as_bool() == Some(true))
+        .count();
+    let existing_file_count = dataset_items
+        .iter()
+        .filter(|item| item["selected"].as_bool() == Some(true))
+        .filter(|item| {
+            item["filePath"]
+                .as_str()
+                .map(|p| Path::new(p).is_file())
+                .unwrap_or(false)
+        })
         .count();
     let candidate_checkpoint = config_partial
         .and_then(|c| raw_str(c, "baseCheckpointPath"))
@@ -922,7 +1149,7 @@ async fn preflight_impl(
             candidate_checkpoint.clone().unwrap_or_default()
         ));
     } else if let Some(path) = &candidate_checkpoint {
-        match inspect_base_checkpoint(Path::new(path)) {
+        match inspect_base_checkpoint(Path::new(path), family) {
             Ok((checkpoint_advisories, blocker)) => {
                 if let Some(blocker) = blocker {
                     blockers.push(blocker);
@@ -935,11 +1162,17 @@ async fn preflight_impl(
         }
     }
 
+    let recommended_blocks_to_swap = recommend_anima_blocks_to_swap(hw.vram_total_mb);
     if !hw.available {
         blockers.push(
             "No CUDA-compatible GPU detected. Character LoRA training requires an NVIDIA GPU."
                 .into(),
         );
+    } else if is_anima && recommended_blocks_to_swap > 0 {
+        advisories.push(format!(
+            "VRAM is {} GB. Recommending blocksToSwap = {recommended_blocks_to_swap} with bf16 + AdamW8bit for safe Anima training.",
+            (hw.vram_total_mb as f64 / 1024.0).round() as i64
+        ));
     } else if hw.vram_total_mb < 12000 {
         advisories.push(format!(
             "VRAM is {} GB. Training with batch size 1 and fp16 precision is recommended.",
@@ -956,7 +1189,15 @@ async fn preflight_impl(
         blockers.push(format!(
             "Character has only {selected_count} approved reference image(s). At least 2 approved references are required."
         ));
-    } else if selected_count < 6 {
+    } else if existing_file_count < 2 {
+        blockers.push(format!(
+            "Only {existing_file_count} approved dataset image file(s) exist on disk. Verify missing dataset paths."
+        ));
+    } else if is_anima && selected_count < 12 {
+        advisories.push(format!(
+            "Dataset has {selected_count} images. 12 to 50 diverse images give stronger Anima likeness and outfit independence."
+        ));
+    } else if !is_anima && selected_count < 6 {
         advisories.push(format!(
             "Character has {selected_count} references. 6 to 15 diverse images provide the best likeness without overfitting."
         ));
@@ -986,20 +1227,80 @@ async fn preflight_impl(
         })
         .unwrap_or_else(|| trigger_token_fallback(character["name"].as_str().unwrap_or_default()));
 
-    let recommended_preset = json!({
-        "baseModelFamily": family.unwrap_or("illustrious"),
-        "baseCheckpointPath": candidate_checkpoint.clone().unwrap_or_default(),
-        "triggerToken": trigger_token,
-        "rank": 16,
-        "alpha": 16,
-        "learningRate": 0.0001,
-        "epochs": 10,
-        "batchSize": 1,
-        "resolution": 1024,
-        "gradientAccumulationSteps": 1,
-        "gradientCheckpointing": true,
-        "precision": "fp16",
-    });
+    // Automatic dataset caption & trigger coverage validation
+    let mut empty_captions = 0_usize;
+    let mut missing_trigger = 0_usize;
+    let trigger_lower = trigger_token.trim().to_ascii_lowercase();
+    for item in dataset_items
+        .iter()
+        .filter(|i| i["selected"].as_bool() == Some(true))
+    {
+        let caption = item["caption"].as_str().unwrap_or("").trim();
+        if caption.is_empty() {
+            empty_captions += 1;
+            if !trigger_lower.is_empty() {
+                missing_trigger += 1;
+            }
+        } else if !trigger_lower.is_empty()
+            && !caption.to_ascii_lowercase().contains(&trigger_lower)
+        {
+            missing_trigger += 1;
+        }
+    }
+    if empty_captions > 0 {
+        advisories.push(format!(
+            "{empty_captions} approved image(s) have empty captions. Rich tag captions improve outfit and background independence."
+        ));
+    }
+    if !trigger_lower.is_empty() && missing_trigger > 0 {
+        advisories.push(format!(
+            "{missing_trigger} caption(s) do not contain trigger token \"{trigger_token}\". Place it first for keep_tokens = 1."
+        ));
+    }
+
+    let recommended_preset = if is_anima {
+        json!({
+            "baseModelFamily": "anima",
+            "baseCheckpointPath": candidate_checkpoint.clone().unwrap_or_default(),
+            "triggerToken": trigger_token,
+            "rank": 32,
+            "alpha": 16,
+            "learningRate": 0.0001,
+            "llmAdapterLr": 0.00005,
+            "trainLlmAdapter": true,
+            "epochs": 24,
+            "repeats": 2,
+            "batchSize": 1,
+            "resolution": 1024,
+            "gradientAccumulationSteps": 2,
+            "gradientCheckpointing": true,
+            "precision": "bf16",
+            "optimizerType": "AdamW8bit",
+            "lrScheduler": "cosine",
+            "lrWarmupSteps": 40,
+            "timestepSampling": "sigmoid",
+            "discreteFlowShift": 1.0,
+            "saveEveryNEpochs": 4,
+            "blocksToSwap": recommended_blocks_to_swap,
+            "qwen3Path": anima_qwen3_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            "vaePath": anima_vae_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
+        })
+    } else {
+        json!({
+            "baseModelFamily": family.unwrap_or("illustrious"),
+            "baseCheckpointPath": candidate_checkpoint.clone().unwrap_or_default(),
+            "triggerToken": trigger_token,
+            "rank": 16,
+            "alpha": 16,
+            "learningRate": 0.0001,
+            "epochs": 10,
+            "batchSize": 1,
+            "resolution": 1024,
+            "gradientAccumulationSteps": 1,
+            "gradientCheckpointing": true,
+            "precision": "fp16",
+        })
+    };
 
     Ok(json!({
         "ready": blockers.is_empty(),
@@ -1053,7 +1354,7 @@ fn validate_config_shape(config: &Value, partial: bool) -> Result<(), String> {
     let object = config
         .as_object()
         .ok_or_else(|| "Invalid training config: expected an object.".to_string())?;
-    const ALLOWED: [&str; 18] = [
+    const ALLOWED: [&str; 29] = [
         "baseModelFamily",
         "baseCheckpointPath",
         "triggerToken",
@@ -1072,6 +1373,17 @@ fn validate_config_shape(config: &Value, partial: bool) -> Result<(), String> {
         "saveEveryNEpochs",
         "repeats",
         "resumeFromCheckpoint",
+        "trainLlmAdapter",
+        "llmAdapterLr",
+        "timestepSampling",
+        "discreteFlowShift",
+        "optimizerType",
+        "lrScheduler",
+        "lrWarmupSteps",
+        "blocksToSwap",
+        "qwen3Path",
+        "vaePath",
+        "samplePrompt",
     ];
     for key in object.keys() {
         if !ALLOWED.contains(&key.as_str()) {
@@ -1086,11 +1398,11 @@ fn validate_config_shape(config: &Value, partial: bool) -> Result<(), String> {
     match object.get("baseModelFamily") {
         Some(Value::String(value)) if SUPPORTED_BASE_MODEL_FAMILIES.contains(&value.as_str()) => {}
         Some(_) if partial => {
-            return fail("Invalid training config: baseModelFamily must be one of \"sdxl\", \"illustrious\", \"pony\".".into())
+            return fail("Invalid training config: baseModelFamily must be one of \"sdxl\", \"illustrious\", \"pony\", \"anima\".".into())
         }
         None if partial => {}
         _ => {
-            return fail("Invalid training config: baseModelFamily must be one of \"sdxl\", \"illustrious\", \"pony\".".into())
+            return fail("Invalid training config: baseModelFamily must be one of \"sdxl\", \"illustrious\", \"pony\", \"anima\".".into())
         }
     }
     let string_field = |key: &str, min: usize, max: usize| -> Result<(), String> {
@@ -1169,6 +1481,84 @@ fn validate_config_shape(config: &Value, partial: bool) -> Result<(), String> {
                 "Invalid training config: resumeFromCheckpoint must be a non-empty path up to 1024 characters."
                     .into(),
             );
+        }
+    }
+    if let Some(v) = object.get("trainLlmAdapter") {
+        if !v.is_boolean() {
+            return fail("Invalid training config: trainLlmAdapter must be a boolean.".into());
+        }
+    }
+    if let Some(v) = object.get("llmAdapterLr") {
+        let ok = v
+            .as_f64()
+            .map(|n| n > 0.0 && n.is_finite())
+            .unwrap_or(false);
+        if !ok {
+            return fail("Invalid training config: llmAdapterLr must be a positive number.".into());
+        }
+    }
+    if let Some(v) = object.get("timestepSampling") {
+        if !matches!(v.as_str(), Some("sigmoid" | "uniform" | "shift")) {
+            return fail(
+                "Invalid training config: timestepSampling must be \"sigmoid\", \"uniform\", or \"shift\"."
+                    .into(),
+            );
+        }
+    }
+    if let Some(v) = object.get("discreteFlowShift") {
+        let ok = v
+            .as_f64()
+            .map(|n| n.is_finite() && (0.1..=10.0).contains(&n))
+            .unwrap_or(false);
+        if !ok {
+            return fail(
+                "Invalid training config: discreteFlowShift must be a number between 0.1 and 10.0."
+                    .into(),
+            );
+        }
+    }
+    if let Some(v) = object.get("optimizerType") {
+        if !matches!(v.as_str(), Some("AdamW8bit" | "AdamW" | "Adafactor")) {
+            return fail(
+                "Invalid training config: optimizerType must be \"AdamW8bit\", \"AdamW\", or \"Adafactor\"."
+                    .into(),
+            );
+        }
+    }
+    if let Some(v) = object.get("lrScheduler") {
+        if !matches!(
+            v.as_str(),
+            Some("cosine" | "constant" | "constant_with_warmup")
+        ) {
+            return fail(
+                "Invalid training config: lrScheduler must be \"cosine\", \"constant\", or \"constant_with_warmup\"."
+                    .into(),
+            );
+        }
+    }
+    int_field("lrWarmupSteps", 0, 5000, true)?;
+    int_field("blocksToSwap", 0, 28, true)?;
+    for path_key in ["qwen3Path", "vaePath"] {
+        if let Some(val) = object.get(path_key) {
+            if !val.is_null() {
+                let ok = matches!(val, Value::String(v) if v.chars().count() <= 1024);
+                if !ok {
+                    return fail(format!(
+                        "Invalid training config: {path_key} must be a string up to 1024 characters."
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(val) = object.get("samplePrompt") {
+        if !val.is_null() {
+            let ok = matches!(val, Value::String(v) if v.chars().count() <= 1000);
+            if !ok {
+                return fail(
+                    "Invalid training config: samplePrompt must be a string up to 1000 characters."
+                        .into(),
+                );
+            }
         }
     }
     Ok(())
@@ -1685,7 +2075,7 @@ async fn start_flow(
         .unwrap_or_default()
         .to_string();
     if !SUPPORTED_BASE_MODEL_FAMILIES.contains(&family.as_str()) {
-        return Err(format!("Unsupported SDXL base model family: {family}"));
+        return Err(format!("Unsupported base model family: {family}"));
     }
     let base_checkpoint_path = raw_str(&config, "baseCheckpointPath")
         .or_else(|| raw_str(&character, "checkpointPath"))
@@ -1826,6 +2216,8 @@ async fn start_flow(
 
     let script_path = resolve_adapter_path(&app)
         .ok_or_else(|| "The sd-scripts training adapter was not found.".to_string())?;
+    let sd_scripts_entry =
+        resolve_sd_scripts_path_for_family(&app, Some(&script_path), Some(family.as_str()));
     let python_exe = raw_str(&preflight, "pythonPath")
         .unwrap_or("python")
         .to_string();
@@ -1873,6 +2265,71 @@ async fn start_flow(
             .unwrap_or("fp16")
             .to_string(),
     ];
+    if let Some(entry_dir) = sd_scripts_entry.as_ref().and_then(|p| p.parent()) {
+        args.push("--sd_scripts_dir".into());
+        args.push(entry_dir.to_string_lossy().into_owned());
+    }
+    if family == "anima" {
+        let (qwen3_path, vae_path) = resolve_anima_companion_paths(&app, &normalized_config);
+        if let Some(qwen3) = qwen3_path {
+            args.push("--qwen3_path".into());
+            args.push(qwen3.to_string_lossy().into_owned());
+        }
+        if let Some(vae) = vae_path {
+            args.push("--vae_path".into());
+            args.push(vae.to_string_lossy().into_owned());
+        }
+        args.push("--train_llm_adapter".into());
+        args.push(match normalized_config["trainLlmAdapter"].as_bool() {
+            Some(false) => "false".into(),
+            _ => "true".into(),
+        });
+        args.push("--llm_adapter_lr".into());
+        args.push(format_js_number(num_or(
+            &normalized_config["llmAdapterLr"],
+            0.00005,
+        )));
+        args.push("--timestep_sampling".into());
+        args.push(
+            raw_str(&normalized_config, "timestepSampling")
+                .unwrap_or("sigmoid")
+                .to_string(),
+        );
+        args.push("--discrete_flow_shift".into());
+        args.push(format_js_number(num_or(
+            &normalized_config["discreteFlowShift"],
+            1.0,
+        )));
+        args.push("--optimizer_type".into());
+        args.push(
+            raw_str(&normalized_config, "optimizerType")
+                .unwrap_or("AdamW8bit")
+                .to_string(),
+        );
+        args.push("--lr_scheduler".into());
+        args.push(
+            raw_str(&normalized_config, "lrScheduler")
+                .unwrap_or("cosine")
+                .to_string(),
+        );
+        args.push("--lr_warmup_steps".into());
+        args.push(format_js_number(num_or(
+            &normalized_config["lrWarmupSteps"],
+            40.0,
+        )));
+        let blocks_to_swap = normalized_config
+            .get("blocksToSwap")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        if blocks_to_swap > 0 {
+            args.push("--blocks_to_swap".into());
+            args.push(blocks_to_swap.to_string());
+        }
+    }
+    if let Some(sample_prompt) = trimmed_str(&normalized_config, "samplePrompt") {
+        args.push("--sample_prompt".into());
+        args.push(sample_prompt.to_string());
+    }
     if let Some(ref resume_path) = resume_checkpoint_path {
         args.push("--network_weights".into());
         args.push(resume_path.clone());
@@ -1998,6 +2455,73 @@ fn is_safe_checkpoint_delete_target(
     Ok(canonical_target)
 }
 
+fn find_checkpoint_preview_image(
+    checkpoint_path: &Path,
+    epoch_number: Option<i64>,
+) -> Option<String> {
+    let parent = checkpoint_path.parent()?;
+    let sample_dir = parent.join("sample");
+    if !sample_dir.is_dir() {
+        return None;
+    }
+    let stem = checkpoint_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let mut candidates: Vec<(i64, PathBuf)> = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&sample_dir) else {
+        return None;
+    };
+    let epoch_tag_e = epoch_number.map(|e| format!("_e{e:06}_"));
+    let epoch_tag_dash = epoch_number.map(|e| format!("-{e:06}"));
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if crate::path_safety::is_reparse_point(&meta) || !meta.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+            continue;
+        }
+        let fname = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        if let (Some(te), Some(td)) = (&epoch_tag_e, &epoch_tag_dash) {
+            if fname.contains(te.as_str()) || fname.contains(td.as_str()) {
+                return Some(
+                    crate::path_safety::strip_windows_verbatim_prefix(path)
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+        } else if epoch_number.is_none() || (!stem.is_empty() && fname.starts_with(&stem)) {
+            candidates.push((modified_ms, path));
+        }
+    }
+    candidates.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    candidates.first().map(|(_, p)| {
+        crate::path_safety::strip_windows_verbatim_prefix(p.clone())
+            .to_string_lossy()
+            .into_owned()
+    })
+}
+
 fn collect_checkpoints_in_dir(dir: &Path, dataset_slug: &str, out: &mut Vec<Value>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -2035,6 +2559,7 @@ fn collect_checkpoints_in_dir(dir: &Path, dataset_slug: &str, out: &mut Vec<Valu
             .unwrap_or_default()
             .to_string();
         let epoch_number = parse_epoch_from_filename(&file_name);
+        let preview_image_path = find_checkpoint_preview_image(&path, epoch_number);
         let modified_ms = meta
             .modified()
             .ok()
@@ -2050,6 +2575,7 @@ fn collect_checkpoints_in_dir(dir: &Path, dataset_slug: &str, out: &mut Vec<Valu
             "modifiedMs": modified_ms,
             "isEpochCheckpoint": epoch_number.is_some(),
             "epochNumber": epoch_number,
+            "previewImagePath": preview_image_path,
         }));
     }
 }
@@ -2135,7 +2661,8 @@ pub(crate) async fn install_trained_adapter_to_vault(
     let settings = crate::native_runtime::settings_for_app(&app)?;
     let models_root =
         crate::download_manager::resolve_civitai_models_root(&settings, &approved_root);
-    let dest_dir = models_root.join("loras").join("kirea_trained");
+    let install_subdir = training_install_subdir(base_model_family.as_deref());
+    let dest_dir = models_root.join("loras").join(install_subdir);
     std::fs::create_dir_all(&dest_dir)
         .map_err(|e| format!("Could not create Model Hub LoRA directory: {e}"))?;
 
@@ -2176,7 +2703,7 @@ pub(crate) async fn install_trained_adapter_to_vault(
     let relative_path = matched_model
         .as_ref()
         .map(|m| m.relative_path.clone())
-        .unwrap_or_else(|| format!("kirea_trained\\{file_name}"));
+        .unwrap_or_else(|| format!("{install_subdir}\\{file_name}"));
 
     if let (Some(ref model), Some(trigger)) = (&matched_model, trigger_token.as_deref()) {
         let clean_trigger = trigger.trim();
@@ -2417,7 +2944,7 @@ mod tests {
         });
         assert_eq!(
             validate_config_shape(&bad_family, false).unwrap_err(),
-            "Invalid training config: baseModelFamily must be one of \"sdxl\", \"illustrious\", \"pony\"."
+            "Invalid training config: baseModelFamily must be one of \"sdxl\", \"illustrious\", \"pony\", \"anima\"."
         );
 
         let mut unknown = valid.clone();
@@ -2484,5 +3011,90 @@ mod tests {
         let parts: Vec<&str> = id.split('_').collect();
         assert_eq!(parts.len(), 3);
         assert_eq!(parts[2].len(), 5);
+    }
+
+    #[test]
+    fn anima_config_validation_and_install_subdir() {
+        let valid_anima = json!({
+            "baseModelFamily": "anima",
+            "baseCheckpointPath": "C:\\models\\diffusion_models\\anima\\anima-aesthetic-v1.1.safetensors",
+            "triggerToken": "kuroha",
+            "rank": 32,
+            "alpha": 16,
+            "learningRate": 0.0001,
+            "llmAdapterLr": 0.00005,
+            "trainLlmAdapter": true,
+            "epochs": 24,
+            "repeats": 2,
+            "batchSize": 1,
+            "resolution": 1024,
+            "gradientAccumulationSteps": 2,
+            "gradientCheckpointing": true,
+            "precision": "bf16",
+            "optimizerType": "AdamW8bit",
+            "lrScheduler": "cosine",
+            "lrWarmupSteps": 40,
+            "timestepSampling": "sigmoid",
+            "discreteFlowShift": 1.0,
+            "saveEveryNEpochs": 4,
+            "blocksToSwap": 0,
+            "samplePrompt": "kuroha, 1girl, solo, portrait"
+        });
+        assert!(validate_config_shape(&valid_anima, false).is_ok());
+
+        let mut bad_opt = valid_anima.clone();
+        bad_opt["optimizerType"] = json!("SGD");
+        assert!(validate_config_shape(&bad_opt, false).is_err());
+
+        let mut bad_swap = valid_anima.clone();
+        bad_swap["blocksToSwap"] = json!(40);
+        assert!(validate_config_shape(&bad_swap, false).is_err());
+
+        assert_eq!(training_install_subdir(Some("anima")), "anima");
+        assert_eq!(training_install_subdir(Some("Anima")), "anima");
+        assert_eq!(
+            training_install_subdir(Some("illustrious")),
+            "kirea_trained"
+        );
+        assert_eq!(training_install_subdir(None), "kirea_trained");
+        assert_eq!(recommend_anima_blocks_to_swap(16376), 0);
+        assert_eq!(recommend_anima_blocks_to_swap(12288), 8);
+        assert_eq!(recommend_anima_blocks_to_swap(8192), 16);
+    }
+
+    #[test]
+    fn anima_checkpoint_inspection_and_preview_lookup() {
+        let dir = std::env::temp_dir().join(format!("kirea_anima_inspect_{}", hex_lite()));
+        let sample_dir = dir.join("sample");
+        std::fs::create_dir_all(&sample_dir).unwrap();
+
+        let ckpt_28 = dir.join("kuroha_anima-000004.safetensors");
+        let header_28 = "{\"blocks.0.attn.q.weight\":{\"dtype\":\"BF16\",\"shape\":[1],\"data_offsets\":[0,2]},\"blocks.27.mlp.weight\":{\"dtype\":\"BF16\",\"shape\":[1],\"data_offsets\":[0,2]},\"llm_adapter.blocks.0.q.weight\":{\"dtype\":\"BF16\",\"shape\":[1],\"data_offsets\":[0,2]}}";
+        write_safetensors(&ckpt_28, header_28, &[0_u8; 2]);
+        let (adv_28, blk_28) = inspect_base_checkpoint(&ckpt_28, Some("anima")).unwrap();
+        assert!(blk_28.is_none());
+        assert!(adv_28.is_empty());
+
+        let ckpt_40 = dir.join("kuroha_40b.safetensors");
+        let header_40 = "{\"blocks.0.attn.q.weight\":{\"dtype\":\"BF16\",\"shape\":[1],\"data_offsets\":[0,2]},\"blocks.39.mlp.weight\":{\"dtype\":\"BF16\",\"shape\":[1],\"data_offsets\":[0,2]}}";
+        write_safetensors(&ckpt_40, header_40, &[0_u8; 2]);
+        let (adv_40, blk_40) = inspect_base_checkpoint(&ckpt_40, Some("anima")).unwrap();
+        assert!(blk_40.is_none());
+        assert!(adv_40.iter().any(|a| a.contains("40 DiT blocks")));
+        assert!(adv_40.iter().any(|a| a.contains("llm_adapter")));
+
+        let preview_e4 = sample_dir.join("kuroha_anima_e000004_00_20261227.png");
+        let preview_latest = sample_dir.join("kuroha_anima_e000024_00_20261227.png");
+        std::fs::write(&preview_e4, b"png").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        std::fs::write(&preview_latest, b"png").unwrap();
+
+        let matched_e4 = find_checkpoint_preview_image(&ckpt_28, Some(4)).unwrap();
+        assert!(matched_e4.ends_with("kuroha_anima_e000004_00_20261227.png"));
+        let final_ckpt = dir.join("kuroha_anima.safetensors");
+        let matched_final = find_checkpoint_preview_image(&final_ckpt, None).unwrap();
+        assert!(matched_final.ends_with("kuroha_anima_e000024_00_20261227.png"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
