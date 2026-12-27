@@ -1,4 +1,56 @@
+fn sync_bundled_file(src: &std::path::Path, dst: &std::path::Path, required: bool) {
+    if !src.is_file() {
+        if required {
+            panic!("Required bundled resource missing: {}", src.display());
+        }
+        return;
+    }
+    let src_bytes = std::fs::read(src)
+        .unwrap_or_else(|e| panic!("Failed to read bundled resource {}: {e}", src.display()));
+    let up_to_date = std::fs::read(dst)
+        .map(|dst_bytes| dst_bytes == src_bytes)
+        .unwrap_or(false);
+    if up_to_date {
+        return;
+    }
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent)
+            .unwrap_or_else(|e| panic!("Failed to create resource dir {}: {e}", parent.display()));
+    }
+    std::fs::write(dst, src_bytes)
+        .unwrap_or_else(|e| panic!("Failed to write bundled resource {}: {e}", dst.display()));
+}
+
+fn sync_bundled_resources() {
+    println!("cargo:rerun-if-changed=../external/training/sd_scripts_adapter.py");
+    println!("cargo:rerun-if-changed=../external/bin/7za.exe");
+
+    let Ok(out_dir) = std::env::var("OUT_DIR") else {
+        return;
+    };
+    let out_path = std::path::PathBuf::from(out_dir);
+    // OUT_DIR is <target>/<profile>/build/<crate-hash>/out — walk 3 parents up to <target>/<profile>.
+    let Some(profile_dir) = out_path.ancestors().nth(3) else {
+        return;
+    };
+    let manifest_dir = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string()),
+    );
+
+    sync_bundled_file(
+        &manifest_dir.join("../external/training/sd_scripts_adapter.py"),
+        &profile_dir.join("training/sd_scripts_adapter.py"),
+        true,
+    );
+    sync_bundled_file(
+        &manifest_dir.join("../external/bin/7za.exe"),
+        &profile_dir.join("bin/7za.exe"),
+        false,
+    );
+}
+
 fn main() {
+    sync_bundled_resources();
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "native_bootstrap",
