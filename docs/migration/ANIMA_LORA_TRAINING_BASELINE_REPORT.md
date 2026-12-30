@@ -78,6 +78,7 @@ Reuses the existing training architecture with zero UI redesign and zero new dep
 ## 4. Verification Evidence
 
 ### Automated Unit & Build Checks
+
 - **Python adapter dry-run & compile:** `py_compile` + unit check verified `--qwen_image_vae_2d`, `--network_train_unet_only`, `--save_state`, `--save_last_n_epochs_state=1`, `--resume=`, `--n` negative prompt in Anima sample prompts, `shuffle_caption = false`, `keep_tokens = 1`, `bucket_reso_steps = 16`, `networks.lora_anima`, `network_reg_lrs=.*llm_adapter.*=5e-05`, `anima_train_network.py` resolution, and `avr_loss=` regex parsing.
 - **TypeScript:** `tsc --noEmit` passed (`0` errors).
 - **Frontend unit tests:** `vitest run` passed **29/29 files, 292/292 tests**.
@@ -86,6 +87,7 @@ Reuses the existing training architecture with zero UI redesign and zero new dep
 - **Standalone Tauri production build:** `node .\node_modules\@tauri-apps\cli\tauri.js build --no-bundle` (`58.59s`, embeds `dist/` via `custom-protocol`). Installed `C:\Users\Harris\AppData\Local\Kirea Studio\kirea-studio.exe` (`36,502,528` bytes) and synced `sd_scripts_adapter.py` to both `target\release\training\` and `C:\Users\Harris\AppData\Local\Kirea Studio\training\`.
 
 ### Real Bugs Caught & Fixed During Live E2E
+
 1. Bare `cargo build --release` omitted Tauri's `custom-protocol` feature (binary tried to load `http://localhost:5173`). Fixed by building with `tauri build --no-bundle`.
 2. `import_training_dataset_folder` and `pause_character_training` were missing from `src-tauri/build.rs` and `src-tauri/capabilities/default.json`, causing Tauri ACL rejection at runtime. Added both permissions.
 3. The Anima branch of `external/training/sd_scripts_adapter.py` omitted `--network_train_unet_only`, triggering `anima_train_network.py`'s assertion when `--cache_text_encoder_outputs` is enabled (`llm_adapter` lives inside the DiT and remains trained).
@@ -93,6 +95,7 @@ Reuses the existing training architecture with zero UI redesign and zero new dep
 5. Also fixed: `create_dataset_in_db` rejecting `"anima"` architecture, `build_dataset_items` double-prefixing existing trigger tokens, sidecar `.txt` caption loading on folder import, and persistent `kirea-media://` access for `character_references` across restarts.
 
 ### Live End-to-End Verification Through `kirea-studio.exe` (`scripts/verify-anima-training-e2e.mjs`)
+
 - **Zero console errors / zero runtime exceptions** (`errors: []`).
 - **Frozen Kuroha check:** `frozen: true`, SHA-256 `2DF15A9B24919A52D52C5F90F34444CA2255A8BA39B2A237D122459A444260EF`.
 - **Dataset import & captions:** `architecture: "anima"`, `addedCount: 2`, `captionedCount: 2`, `kirea-media://` thumbnail loaded (`1024×1024`), caption edit + bulk trigger prefix verified.
