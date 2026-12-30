@@ -480,7 +480,11 @@ fn prompt_content_words(prompt: &str) -> HashSet<String> {
 }
 
 /// Returns true if a suggested tag echoes the user's prompt verbatim or copies its core nouns.
-pub(crate) fn is_prompt_echo(tag: &str, prompt_lower: &str, prompt_words: &HashSet<String>) -> bool {
+pub(crate) fn is_prompt_echo(
+    tag: &str,
+    prompt_lower: &str,
+    prompt_words: &HashSet<String>,
+) -> bool {
     let t = tag.trim().to_ascii_lowercase();
     if t.is_empty() {
         return true;
@@ -636,7 +640,10 @@ pub(crate) fn parse_llm_tag_list(raw_response: &str, user_prompt: &str) -> Vec<S
             .trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '*' | '•'))
             .trim()
             .trim_matches(|c: char| {
-                matches!(c, '"' | '\'' | '`' | '.' | '!' | '?' | '[' | ']' | '(' | ')')
+                matches!(
+                    c,
+                    '"' | '\'' | '`' | '.' | '!' | '?' | '[' | ']' | '(' | ')'
+                )
             })
             .trim()
             .to_ascii_lowercase();
@@ -818,8 +825,8 @@ fn embed_texts_vec(embedder: &LoadedEmbedder, texts: &[String]) -> Result<Vec<Ve
             .unsqueeze(0)
             .map_err(|e| e.to_string())?;
         let token_type_ids = token_ids.zeros_like().map_err(|e| e.to_string())?;
-        let attention_mask = Tensor::ones((1, slice.len()), DType::U8, &Device::Cpu)
-            .map_err(|e| e.to_string())?;
+        let attention_mask =
+            Tensor::ones((1, slice.len()), DType::U8, &Device::Cpu).map_err(|e| e.to_string())?;
         let hidden = embedder
             .model
             .forward(&token_ids, &token_type_ids, Some(&attention_mask))
@@ -844,8 +851,8 @@ fn load_gguf_llm(root: &Path, model_id: &str) -> Result<LoadedLlm, String> {
         .map(|m| m.len() / (1024 * 1024))
         .unwrap_or(400);
 
-    let mut file =
-        File::open(&gguf_path).map_err(|e| format!("Failed opening {}: {e}", gguf_path.display()))?;
+    let mut file = File::open(&gguf_path)
+        .map_err(|e| format!("Failed opening {}: {e}", gguf_path.display()))?;
     let content = gguf_file::Content::read(&mut file)
         .map_err(|e| format!("Failed parsing GGUF header: {e}"))?;
 
@@ -1057,7 +1064,10 @@ impl TagIntelligenceState {
                 };
             guard.last_probe_note =
                 "Released local intelligence models (0 MB RAM/VRAM).".to_string();
-            (guard.endpoint.clone(), if is_embedded { None } else { active })
+            (
+                guard.endpoint.clone(),
+                if is_embedded { None } else { active },
+            )
         };
 
         if let Some(model) = ollama_model {
@@ -1161,7 +1171,10 @@ pub(crate) async fn download_tag_model_pack(
         if guard.active_model.is_none() && guard.llm_available {
             guard.mode = TagEngineMode::LlmIdle;
         }
-        guard.last_probe_note = format!("Installed {} ({}) — SHA-256 verified.", spec.name, spec.license);
+        guard.last_probe_note = format!(
+            "Installed {} ({}) — SHA-256 verified.",
+            spec.name, spec.license
+        );
     }
 
     Ok(state.snapshot())
@@ -1290,12 +1303,13 @@ fn run_ai_suggest_blocking(
             }
         }
         if let Some(ref mut embedder) = guard.embedder {
-            let needs_rebuild = embedder.cached_tags != request.candidate_tags
-                || embedder.cached_matrix.is_none();
+            let needs_rebuild =
+                embedder.cached_tags != request.candidate_tags || embedder.cached_matrix.is_none();
             if needs_rebuild {
-                let cache_path = root
-                    .join("cache")
-                    .join(format!("minilm-{}.bin", hash_candidate_tags(&request.candidate_tags)));
+                let cache_path = root.join("cache").join(format!(
+                    "minilm-{}.bin",
+                    hash_candidate_tags(&request.candidate_tags)
+                ));
                 if let Some(mat) = load_cached_embeddings(&cache_path, request.candidate_tags.len())
                 {
                     embedder.cached_mean = compute_mean_vec(&mat);
@@ -1505,7 +1519,11 @@ mod tests {
 
     #[test]
     fn idle_unload_triggers_only_when_loaded_and_expired() {
-        assert!(!should_unload_for_idle(TagEngineMode::SemanticOnly, 999, 120));
+        assert!(!should_unload_for_idle(
+            TagEngineMode::SemanticOnly,
+            999,
+            120
+        ));
         assert!(!should_unload_for_idle(TagEngineMode::LlmIdle, 999, 120));
         assert!(!should_unload_for_idle(TagEngineMode::LlmLoaded, 60, 120));
         assert!(should_unload_for_idle(TagEngineMode::LlmLoaded, 120, 120));
@@ -1533,7 +1551,8 @@ mod tests {
 
     #[test]
     fn parse_llm_tag_list_strips_echoes_and_fragments() {
-        let prompt = "solitary clockmaker repairing a porcelain automaton inside a flooded greenhouse";
+        let prompt =
+            "solitary clockmaker repairing a porcelain automaton inside a flooded greenhouse";
         let raw = "flooded greenhouse, clockmaker, brass gears, verdigris patina, fog around, girl's movements, ambient lighting., overcast diffused light, shallow depth of field";
         let parsed = parse_llm_tag_list(raw, prompt);
         assert!(!parsed.contains(&"flooded greenhouse".to_string()));
@@ -1563,11 +1582,7 @@ mod tests {
             "wet pavement".to_string(),
             "desert dunes".to_string(),
         ];
-        let matrix = vec![
-            vec![1.0, 0.0],
-            vec![0.8, 0.6],
-            vec![0.05, 0.99],
-        ];
+        let matrix = vec![vec![1.0, 0.0], vec![0.8, 0.6], vec![0.05, 0.99]];
         let q = vec![1.0, 0.0];
         let pw = prompt_content_words("rain street");
         let hits = mmr_select(&q, &tags, &matrix, "rain street", &pw, 0.22, 5);
@@ -1586,30 +1601,109 @@ mod tests {
 
         // Representative full architecture-aware tag pool mirroring MagicPromptModal
         let candidates: Vec<String> = vec![
-            "rim light", "backlighting", "soft lighting", "hard directional light",
-            "dramatic lighting", "overcast diffused light", "chiaroscuro", "volumetric lighting",
-            "dappled sunlight", "golden hour lighting", "blue hour lighting", "warm lighting",
-            "candlelight", "window light", "subsurface scattering", "atmospheric haze",
-            "bioluminescent", "neon reflections", "underwater caustics", "catchlight",
-            "35mm lens", "50mm lens", "85mm lens", "24mm wide angle", "macro photography",
-            "tilt-shift lens", "shallow depth of field", "depth of field", "bokeh",
-            "wide shot", "low angle", "high angle", "dutch angle", "overhead flat lay",
-            "leading lines", "rule of thirds", "symmetrical composition", "negative space",
-            "minimalist composition", "motion blur", "sharp focus", "analog film grain",
-            "high contrast", "muted palette", "desaturated tones", "earthy palette",
-            "teal and orange", "brushed metal", "weathered concrete", "brutalist architecture",
-            "oxidized copper", "porcelain texture", "botanical specimen", "industrial machinery",
-            "carbon fiber", "gouache painting", "impasto brushwork", "linocut print",
-            "oil painting", "watercolor", "ink wash", "ukiyo-e", "retro anime",
-            "concept art", "editorial photography", "desert dunes", "storm clouds",
-            "steam rising", "mechanical clockwork", "starfield backdrop", "ceramic glaze",
-            "frosted glass", "cracked stone", "velvet texture", "wood grain",
-            "wet pavement", "reflection", "overcast", "mist", "snow", "cherry blossoms",
-            "paper lantern", "stained glass", "mossy ruins", "falling petals", "dust motes",
-            "japanese garden", "torii", "kimono", "trench coat", "cyberpunk", "hologram",
-            "glowing particles", "melancholic mood", "serene", "cozy atmosphere",
-            "mysterious", "tense atmosphere", "dreamy", "epic scale", "natural skin texture",
-            "high dynamic range", "chromatic subtlety",
+            "rim light",
+            "backlighting",
+            "soft lighting",
+            "hard directional light",
+            "dramatic lighting",
+            "overcast diffused light",
+            "chiaroscuro",
+            "volumetric lighting",
+            "dappled sunlight",
+            "golden hour lighting",
+            "blue hour lighting",
+            "warm lighting",
+            "candlelight",
+            "window light",
+            "subsurface scattering",
+            "atmospheric haze",
+            "bioluminescent",
+            "neon reflections",
+            "underwater caustics",
+            "catchlight",
+            "35mm lens",
+            "50mm lens",
+            "85mm lens",
+            "24mm wide angle",
+            "macro photography",
+            "tilt-shift lens",
+            "shallow depth of field",
+            "depth of field",
+            "bokeh",
+            "wide shot",
+            "low angle",
+            "high angle",
+            "dutch angle",
+            "overhead flat lay",
+            "leading lines",
+            "rule of thirds",
+            "symmetrical composition",
+            "negative space",
+            "minimalist composition",
+            "motion blur",
+            "sharp focus",
+            "analog film grain",
+            "high contrast",
+            "muted palette",
+            "desaturated tones",
+            "earthy palette",
+            "teal and orange",
+            "brushed metal",
+            "weathered concrete",
+            "brutalist architecture",
+            "oxidized copper",
+            "porcelain texture",
+            "botanical specimen",
+            "industrial machinery",
+            "carbon fiber",
+            "gouache painting",
+            "impasto brushwork",
+            "linocut print",
+            "oil painting",
+            "watercolor",
+            "ink wash",
+            "ukiyo-e",
+            "retro anime",
+            "concept art",
+            "editorial photography",
+            "desert dunes",
+            "storm clouds",
+            "steam rising",
+            "mechanical clockwork",
+            "starfield backdrop",
+            "ceramic glaze",
+            "frosted glass",
+            "cracked stone",
+            "velvet texture",
+            "wood grain",
+            "wet pavement",
+            "reflection",
+            "overcast",
+            "mist",
+            "snow",
+            "cherry blossoms",
+            "paper lantern",
+            "stained glass",
+            "mossy ruins",
+            "falling petals",
+            "dust motes",
+            "japanese garden",
+            "torii",
+            "kimono",
+            "trench coat",
+            "cyberpunk",
+            "hologram",
+            "glowing particles",
+            "melancholic mood",
+            "serene",
+            "cozy atmosphere",
+            "mysterious",
+            "tense atmosphere",
+            "dreamy",
+            "epic scale",
+            "natural skin texture",
+            "high dynamic range",
+            "chromatic subtlety",
         ]
         .into_iter()
         .map(str::to_string)
@@ -1718,7 +1812,11 @@ mod tests {
                         idx + 1,
                         arch,
                         prompt,
-                        res.semantic_hits.iter().take(4).map(|h| &h.tag).collect::<Vec<_>>(),
+                        res.semantic_hits
+                            .iter()
+                            .take(4)
+                            .map(|h| &h.tag)
+                            .collect::<Vec<_>>(),
                         res.llm_tags,
                         res.rejected_tags
                     );
@@ -1747,8 +1845,10 @@ mod tests {
 
             let cold_embed = embed_ms_all[0];
             let cold_llm = llm_ms_all[0];
-            let warm_embed_avg: f64 = embed_ms_all[1..].iter().sum::<f64>() / ((embed_ms_all.len() - 1) as f64);
-            let warm_llm_avg: f64 = llm_ms_all[1..].iter().sum::<f64>() / ((llm_ms_all.len() - 1) as f64);
+            let warm_embed_avg: f64 =
+                embed_ms_all[1..].iter().sum::<f64>() / ((embed_ms_all.len() - 1) as f64);
+            let warm_llm_avg: f64 =
+                llm_ms_all[1..].iter().sum::<f64>() / ((llm_ms_all.len() - 1) as f64);
             let mut top_llm: Vec<_> = llm_counts.into_iter().collect();
             top_llm.sort_by(|a, b| b.1.cmp(&a.1));
             top_llm.truncate(8);
