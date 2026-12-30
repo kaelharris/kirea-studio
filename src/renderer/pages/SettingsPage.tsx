@@ -349,9 +349,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 type="button"
                 aria-current={tab === id ? "page" : undefined}
                 onClick={() => setTab(id)}
-                className={`relative h-8 rounded-md px-3 text-left text-small transition-colors lg:w-full cursor-pointer ${
+                className={`relative h-9 rounded-lg px-3 text-left text-small transition-colors lg:w-full cursor-pointer ${
                   tab === id
-                    ? "bg-surface-subtle font-semibold text-fg before:hidden lg:before:block before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded-full before:bg-accent"
+                    ? "bg-accent-soft font-semibold text-fg before:hidden lg:before:block before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[2px] before:rounded-full before:bg-accent"
                     : "font-medium text-fg-muted hover:bg-surface-subtle/60 hover:text-fg"
                 }`}
               >
@@ -380,7 +380,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           )}
         </nav>
 
-        <div className="w-full min-w-0 max-w-[720px] space-y-4">
+        <div className="studio-surface w-full min-w-0 max-w-[780px] p-4 sm:p-5 space-y-4">
           {/* TAB 1: RUNTIME */}
       {tab === "runtime" && (
         <div className="space-y-4">

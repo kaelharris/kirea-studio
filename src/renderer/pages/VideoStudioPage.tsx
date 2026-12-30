@@ -575,7 +575,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,440px)_minmax(0,1fr)] gap-5 items-start">
         {/* CONTROL COLUMN */}
         <div className="space-y-4">
-          <Card className="p-4 space-y-4">
+          <Card className="studio-surface p-4 space-y-4">
             <div className="space-y-2">
               <div className="label-mono text-label">Workflow</div>
               <Select
@@ -706,12 +706,15 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
 
             <div className="space-y-2">
               <div className="label-mono text-label">Prompt</div>
-              <Textarea
-                rows={4}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Describe subject, motion, camera movement and lighting…"
-              />
+              <div className="studio-prompt-box rounded-lg border border-border overflow-hidden">
+                <Textarea
+                  rows={4}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="Describe subject, motion, camera movement and lighting…"
+                  className="border-0 bg-transparent focus-visible:border-0"
+                />
+              </div>
               <Textarea
                 rows={2}
                 value={negativePrompt}
@@ -1050,7 +1053,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           <Button
             variant="accent"
             size="lg"
-            className="w-full"
+            className="studio-generate w-full"
             disabled={!canSubmit}
             loading={submitting}
             onClick={() => void handleGenerate()}

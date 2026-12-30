@@ -32,10 +32,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onSelectPage,
   onToggleTheme,
 }) => (
-      <aside className="w-14 min-[1280px]:w-52 shrink-0 border-r border-border bg-surface flex flex-col justify-between">
+      <aside className="studio-nav w-14 min-[1280px]:w-48 shrink-0 border-r border-border bg-surface flex flex-col justify-between">
         <div className="px-1.5 py-3 min-[1280px]:px-2.5 space-y-4">
           <div className="flex items-center justify-center min-[1280px]:justify-start min-[1280px]:px-1.5">
-            <BrandMark size={26} showWordmark />
+            <BrandMark size={34} showWordmark />
           </div>
 
           <nav aria-label="Primary workspace" className="space-y-4">

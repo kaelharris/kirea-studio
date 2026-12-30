@@ -599,18 +599,20 @@ export const StoryStudioPage: React.FC<StoryStudioPageProps> = ({
       </div>
 
       {studioMode === "studio" ? (
-        <CanvasStudioWorkspace
-          stories={stories}
-          images={images}
-          activeProjectId={activeStory?.id ?? null}
-          pendingImages={localCanvasImages ?? pendingCanvasImages}
-          onConsumePendingImages={() => {
-            setLocalCanvasImages(null);
-            onConsumePendingCanvasImages();
-          }}
-          onSendToCreate={onSendCanvasToCreate}
-          onToast={onToast}
-        />
+        <div className="studio-surface overflow-hidden p-2">
+          <CanvasStudioWorkspace
+            stories={stories}
+            images={images}
+            activeProjectId={activeStory?.id ?? null}
+            pendingImages={localCanvasImages ?? pendingCanvasImages}
+            onConsumePendingImages={() => {
+              setLocalCanvasImages(null);
+              onConsumePendingCanvasImages();
+            }}
+            onSendToCreate={onSendCanvasToCreate}
+            onToast={onToast}
+          />
+        </div>
       ) : stories.length === 0 ? (
         <EmptyState
           icon={<BookOpen className="w-6 h-6" />}

@@ -573,14 +573,14 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
+    <div className="studio-workspace flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-5 py-4">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-h2 text-fg">Studio thread</h2>
+            <h2 className="text-h2 text-fg">Render history</h2>
             <span className="font-mono text-tech tabular-nums text-fg-subtle">
               {images.length} render{images.length === 1 ? "" : "s"} ·{" "}
-              {checkpointLabel(draft.checkpoint)}
+              {checkpointLabel(draft.checkpoint) || "No model selected"}
             </span>
           </div>
 
@@ -676,28 +676,20 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
           )}
 
           {threadImages.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-dashed border-border px-4 py-6">
-              <p className="max-w-[52ch] text-body text-fg">
-                Nothing briefed yet. Describe the render in the composer below;
-                Kirea keeps the prompt, seed, and model attached to the result.
-              </p>
-              <div className="mt-5 space-y-2">
-                <p className="text-caption text-fg-subtle">Start from a recipe</p>
-                <div className="flex flex-wrap gap-2">
-                  {STUDIO_PRESETS.slice(0, 3).map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => applyStarterBrief(preset)}
-                      className="group inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-small text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
-                    >
-                      {preset.title}
-                      <ArrowRight className="h-3.5 w-3.5 text-fg-subtle transition-colors group-hover:text-accent" />
-                    </button>
-                  ))}
-                </div>
+            <section className="starter-canvas" aria-label="Generation presets">
+              <div>
+                <span className="font-mono uppercase tracking-widest text-xs">Starter presets</span>
+                <h2>Start with a style</h2>
+                {STUDIO_PRESETS.slice(0, 3).map((preset) => (
+                  <button key={preset.id} type="button" title={preset.description}
+                    onClick={() => applyStarterBrief(preset)}>
+                    <span>{preset.title}</span>
+                    <span className="font-mono text-xs">{preset.aspectRatio}</span>
+                    <ArrowRight size={16} />
+                  </button>
+                ))}
               </div>
-            </div>
+            </section>
           ) : (
             <ol className="mt-3 divide-y divide-divider">
               {threadImages.map((img) => (
@@ -804,7 +796,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-border bg-surface-elevated">
+      <div className="studio-dock shrink-0 border-t border-border bg-surface-elevated">
         <div className="mx-auto w-full max-w-[1240px] space-y-2 px-4 sm:px-5 py-2.5">
           {!nativeTxt2ImgOnly && currentArch && (
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono">
@@ -982,9 +974,9 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
             </div>
           )}
 
-          <div className="rounded-xl border border-border bg-surface transition-colors focus-within:border-accent">
-            <label htmlFor="creative-brief" className="sr-only">
-              Brief for this render
+          <div className="studio-prompt rounded-xl border border-border bg-surface transition-colors focus-within:border-accent">
+            <label htmlFor="creative-brief" className="label-mono block px-3.5 pt-3 text-label">
+              Prompt
             </label>
             <textarea
               id="creative-brief"
@@ -1001,7 +993,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
                   else if (!submitting) onGenerate();
                 }
               }}
-              placeholder="Brief the render: subject, light, lens, materials, mood..."
+              placeholder="Describe your image, lighting, composition and style..."
               onContextMenu={handlePromptContextMenu}
               className="w-full resize-none bg-transparent px-3.5 pt-3 text-body text-fg placeholder:text-fg-subtle"
             />
@@ -1108,6 +1100,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
 
                 <Button
                   variant="accent"
+                  className="studio-generate"
                   size="md"
                   loading={submitting}
                   disabled={blockingErrors.length > 0}
@@ -1228,7 +1221,7 @@ export const CreateCreativeMode: React.FC<CreateCreativeModeProps> = ({
                   ))}
               {visibleBlockingErrors.length === 0 && promptPending && (
                 <p className="text-caption font-normal text-fg-subtle">
-                  Write a brief to enable Generate.
+                  Enter a prompt to generate an image.
                 </p>
               )}
             </div>

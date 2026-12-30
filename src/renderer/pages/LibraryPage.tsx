@@ -1239,7 +1239,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
   return (
     <div className="relative space-y-3 pb-14" onContextMenu={handleEmptyAreaContextMenu}>
-      <div className="sticky -top-4 z-10 -mx-4 space-y-2 border-b border-border bg-bg/95 backdrop-blur-sm px-4 pb-2 pt-3">
+      <div className="studio-sticky-bar sticky -top-4 z-10 -mx-4 space-y-2 border-b border-border bg-bg/95 backdrop-blur-sm px-4 pb-2 pt-3">
         <SectionHeader
           compact
           title="Library"

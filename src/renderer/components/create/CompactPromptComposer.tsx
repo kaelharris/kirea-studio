@@ -537,7 +537,7 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
 
       {/* Main Prompt Input Field (Single-line to Multi-line Auto-expanding) + Inline Semantic Autocomplete */}
       <div className="relative">
-        <div className="relative overflow-hidden rounded-lg border border-border bg-bg/90 transition-colors focus-within:border-accent">
+        <div className="studio-prompt-box relative overflow-hidden rounded-lg border border-border bg-bg/90 transition-colors focus-within:border-accent">
           <textarea
             ref={textareaRef}
             value={prompt}
@@ -573,7 +573,7 @@ export const CompactPromptComposer: React.FC<CompactPromptComposerProps> = ({
           <Button
             variant="accent"
             size="md"
-            className="absolute bottom-2 right-2 z-10"
+            className="studio-generate absolute bottom-2 right-2 z-10"
             loading={submitting}
             disabled={blockingErrors.length > 0}
             onClick={onGenerate}

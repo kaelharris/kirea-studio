@@ -316,7 +316,7 @@ export const App: React.FC = () => {
       {/* MAIN CONTENT SHELL */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* TOP STATUS BAR */}
-        <header className="h-10 shrink-0 px-3.5 sm:px-4 border-b border-border bg-surface flex items-center justify-between gap-3">
+        <header className="studio-status h-10 shrink-0 px-3.5 sm:px-4 border-b border-border bg-surface flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <Cpu className="w-3.5 h-3.5 text-fg-subtle shrink-0" />
             <span className="text-xs font-medium text-fg-muted truncate">

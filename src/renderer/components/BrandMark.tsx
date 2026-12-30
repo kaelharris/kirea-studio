@@ -19,7 +19,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
             Kirea
           </span>
           <span className="mt-0.5 font-mono text-[9.5px] font-medium tracking-[0.2em] uppercase text-sand-muted">
-            Atelier
+            Studio
           </span>
         </div>
       )}

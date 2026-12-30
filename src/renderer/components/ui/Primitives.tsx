@@ -204,11 +204,11 @@ export const SectionHeader: React.FC<{
   compact?: boolean;
 }> = ({ title, subtitle, actions, sticky = false, compact = false }) => (
   <div
-    className={`flex flex-wrap items-center justify-between gap-3 border-b border-border/80 ${
+    className={`studio-section-header flex flex-wrap items-center justify-between gap-3 border-b border-border/80 ${
       compact ? "pb-2" : "pb-3"
     } ${
       sticky
-        ? "sticky -top-4 z-10 -mx-4 px-4 pt-3 bg-bg/95 backdrop-blur-sm"
+        ? "studio-sticky-bar sticky -top-4 z-10 -mx-4 px-4 pt-3 bg-bg/95 backdrop-blur-sm"
         : ""
     }`}
   >
@@ -230,8 +230,8 @@ export const EmptyState: React.FC<{
   description: string;
   action?: React.ReactNode;
 }> = ({ icon, title, description, action }) => (
-  <div className="flex flex-col items-center justify-center text-center py-14 px-6 border border-dashed border-border rounded-xl bg-surface/60">
-    <div className="text-fg-subtle mb-3 [&_svg]:w-6 [&_svg]:h-6">{icon}</div>
+  <div className="studio-empty flex flex-col items-center justify-center text-center py-14 px-6 border border-dashed border-border rounded-xl bg-surface/60">
+    <div className="studio-empty-icon mb-3 flex h-12 w-12 items-center justify-center rounded-xl [&_svg]:w-5 [&_svg]:h-5">{icon}</div>
     <h3 className="text-h2 text-fg">{title}</h3>
     <p className="mt-1.5 text-small text-fg-muted max-w-md leading-relaxed">
       {description}

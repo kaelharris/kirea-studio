@@ -54,13 +54,13 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-border/70 pb-1.5">
+      <div className="studio-tools flex h-9 shrink-0 items-center justify-between gap-3 border-b border-border/70 pb-1.5">
         <div className="flex min-w-0 items-baseline gap-2.5">
-          <h1 className="text-h2 text-fg shrink-0">Create</h1>
+          <h1 className="text-h2 text-fg shrink-0">Image generation</h1>
           <span className="hidden truncate text-xs text-fg-subtle sm:inline">
             {uiMode === "creative"
-              ? "Brief in plain language; settings stay synced with Advanced."
-              : "Full parameter control — checkpoint, prompt, sampler, output."}
+              ? "Local studio"
+              : "Generation settings"}
           </span>
         </div>
 
@@ -196,7 +196,7 @@ export const CreatePage: React.FC<CreatePageProps> = (props) => {
           onOpenModels={props.onOpenModels}
         />
       ) : !props.nativeTxt2ImgOnly ? (
-      <div className="flex min-h-0 flex-1 gap-0">
+      <div className="studio-advanced flex min-h-0 flex-1 gap-0">
       {/* LEFT PARAMETER INSPECTOR */}
       <div
         className={`hidden shrink-0 flex-col overflow-hidden border-r bg-bg lg:flex ${

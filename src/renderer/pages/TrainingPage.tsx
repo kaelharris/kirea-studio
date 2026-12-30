@@ -739,7 +739,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
       </div>
 
       {/* Dataset selector strip */}
-      <Card className="p-3 flex flex-wrap items-center gap-3">
+      <Card className="studio-surface p-3 flex flex-wrap items-center gap-3">
         <Database className="w-4 h-4 text-accent shrink-0" />
         <div className="min-w-[240px] flex-1">
           {datasets.length === 0 ? (
@@ -789,7 +789,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
       {/* TAB 1: DATASETS & CAPTIONS */}
       {tab === "datasets" && (
         <div className="space-y-4">
-          <Card className="p-4 space-y-3">
+          <Card className="studio-surface p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <div className="label-mono text-label">Dataset images</div>
@@ -1023,7 +1023,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
             </Card>
           )}
 
-          <Card className="p-4 space-y-3">
+          <Card className="studio-surface p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="label-mono text-label">Hardware presets</div>
               <Badge tone="accent">Recommended: {recommendedPresetId.replace("vram_", "")} GB</Badge>
@@ -1103,7 +1103,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
             </div>
           </Card>
 
-          <Card className="p-4 space-y-4">
+          <Card className="studio-surface p-4 space-y-4">
             <div className="flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-fg">
               <Cpu className="w-3.5 h-3.5 text-accent" /> Training configuration
             </div>
@@ -1399,6 +1399,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
                 ) : (
                   <Button
                     variant="accent"
+                    className="studio-generate"
                     loading={startingTraining}
                     disabled={!selectedDataset || approvedCount < 2 || !trainConfig.baseCheckpointPath}
                     onClick={() => void handleStartTraining()}
@@ -1417,7 +1418,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
       {tab === "monitor" && (
         <div className="space-y-4">
           {activeJob && (
-            <Card className="p-4 space-y-3">
+            <Card className="studio-surface p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Badge
@@ -1592,7 +1593,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
           </div>
 
           {jobs.length > 0 && (
-            <Card className="p-4 space-y-2">
+            <Card className="studio-surface p-4 space-y-2">
               <div className="label-mono text-label">Run history</div>
               <div className="space-y-1.5 max-h-56 overflow-y-auto">
                 {jobs.map((job) => (
@@ -1628,7 +1629,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
       {/* TAB 4: CHECKPOINTS & ADAPTERS */}
       {tab === "checkpoints" && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          <Card className="p-4 space-y-3">
+          <Card className="studio-surface p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="label-mono text-label">Saved checkpoints ({checkpoints.length})</div>
               <Button size="sm" variant="ghost" onClick={() => void refreshData()}>
@@ -1721,7 +1722,7 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({
             )}
           </Card>
 
-          <Card className="p-4 space-y-3">
+          <Card className="studio-surface p-4 space-y-3">
             <div className="label-mono text-label">Completed adapters ({adapters.length})</div>
             {adapters.length === 0 ? (
               <p className="text-small text-fg-subtle">

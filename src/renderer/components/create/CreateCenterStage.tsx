@@ -1348,17 +1348,15 @@ export const CreateCenterStage: React.FC<{ ctrl: CreateController }> = ({ ctrl }
               </div>
             </div>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+            <div className="studio-board flex-1 flex flex-col items-center justify-center p-8 text-center">
               <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-xl border border-border bg-surface-subtle text-fg-muted">
                 <Sparkles className="w-6 h-6 text-accent" />
               </div>
               <h3 className="text-base font-semibold text-fg">
-                Studio Canvas Ready
+                Image preview
               </h3>
               <p className="mt-1 text-sm text-fg-muted max-w-md">
-                Pick a checkpoint on the left, write the brief in the prompt composer
-                below, and click <span className="text-fg font-medium">Generate Image</span>{" "}
-                to render locally through ComfyUI.
+                Choose a checkpoint and enter a prompt below. Your image will appear here as it renders.
               </p>
             </div>
           )}
