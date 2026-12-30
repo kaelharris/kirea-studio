@@ -652,4 +652,64 @@ describe("installNativeImageStudioBridge", () => {
     kirea.onResourceUpdated(() => undefined);
     expect(vi.mocked(listen)).toHaveBeenCalledWith("resource-updated", expect.any(Function));
   });
+
+  it("bridges v1.1.1 audit gap closures for credentials, batch collections, canvas handoff, and image meta", async () => {
+    const mockWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+      writable: true,
+    });
+
+    installNativeImageStudioBridge();
+    const kirea = mockWindow.kirea as typeof window.kirea;
+    const mockedInvoke = vi.mocked(invoke);
+
+    const diagnostics = {
+      civitai: { status: "ok" as const },
+      huggingface: { status: "missing" as const },
+    };
+    mockedInvoke.mockResolvedValueOnce(diagnostics);
+    await expect(kirea.getCredentialDiagnostics()).resolves.toEqual(diagnostics);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("get_credential_diagnostics");
+
+    const batchResult = {
+      updatedCount: 1,
+      skippedCount: 0,
+      notFoundIds: [],
+    };
+    mockedInvoke.mockResolvedValueOnce(batchResult);
+    await expect(kirea.batchSetLibraryCollection(["image:img_1"], "col_1")).resolves.toEqual(
+      batchResult
+    );
+    expect(mockedInvoke).toHaveBeenLastCalledWith("batch_set_library_collection", {
+      ids: ["image:img_1"],
+      collectionId: "col_1",
+    });
+
+    const handoffResult = {
+      inputImagePath: "C:\\handoffs\\comp.png",
+      imagePath: "C:\\handoffs\\comp.png",
+      maskPath: "C:\\handoffs\\mask.png",
+    };
+    mockedInvoke.mockResolvedValueOnce(handoffResult);
+    await expect(
+      kirea.prepareCanvasHandoff("data:image/png;base64,AA==", "data:image/png;base64,BB==", "cdoc_1")
+    ).resolves.toEqual(handoffResult);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("prepare_canvas_handoff", {
+      pngDataUrl: "data:image/png;base64,AA==",
+      maskDataUrl: "data:image/png;base64,BB==",
+      docId: "cdoc_1",
+    });
+
+    const updatedImage = { id: "img_1", tags: ["hero"], collectionId: "col_1" };
+    mockedInvoke.mockResolvedValueOnce(updatedImage);
+    await expect(
+      kirea.updateImageMeta("img_1", { tags: ["hero"], collectionId: "col_1" })
+    ).resolves.toEqual(updatedImage);
+    expect(mockedInvoke).toHaveBeenLastCalledWith("update_image_meta", {
+      id: "img_1",
+      updates: { tags: ["hero"], collectionId: "col_1" },
+    });
+  });
 });

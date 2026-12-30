@@ -900,7 +900,7 @@ export const CanvasStudioWorkspace: React.FC<CanvasStudioWorkspaceProps> = ({
         doc.id
       );
       onSendToCreate({
-        imagePath: handoff.imagePath,
+        imagePath: handoff.inputImagePath || handoff.imagePath,
         maskDataUrl: maskResult.hasMaskPixels ? maskResult.dataUrl : null,
         outpaintPadding: mode === "outpaint" ? { ...doc.outpaintPadding } : undefined,
         mode,

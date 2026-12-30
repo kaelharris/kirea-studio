@@ -64,6 +64,9 @@ export interface CanvasHistoryState {
 }
 
 export interface CanvasHandoffResult {
+  /** Canonical composite PNG path matching GenerationRequest.inputImagePath. */
+  inputImagePath: string;
+  /** Backward-compatible alias for inputImagePath. */
   imagePath: string;
   maskPath: string | null;
 }

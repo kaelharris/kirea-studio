@@ -87,6 +87,8 @@ export interface LibraryBatchExportResult {
 
 export interface LibraryBatchCollectionResult {
   updatedCount: number;
+  skippedCount?: number;
+  notFoundIds?: string[];
 }
 
 export interface LibraryBatchFavoriteResult {

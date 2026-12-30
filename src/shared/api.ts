@@ -106,6 +106,16 @@ export interface RuntimeReleaseInfo {
   compatibilityNote: string;
 }
 
+export interface CredentialProviderDiagnostic {
+  status: "ok" | "missing" | "needs_reauth";
+  message?: string;
+}
+
+export interface CredentialDiagnostics {
+  civitai: CredentialProviderDiagnostic;
+  huggingface: CredentialProviderDiagnostic;
+}
+
 export interface LibraryFilters {
   search?: string;
   favoriteOnly?: boolean;
@@ -329,6 +339,7 @@ export interface KireaDesktopApi {
   clearCompletedCivitaiDownloads(): Promise<number>;
   clearDownloadHistory(): Promise<{ generic: number; civitai: number }>;
   setCivitaiApiKey(apiKey: string): Promise<{ hasApiKey: boolean }>;
+  getCredentialDiagnostics(): Promise<CredentialDiagnostics>;
   testCivitaiConnection(): Promise<CivitaiConnectionTest>;
 
   // Hugging Face Hub
@@ -375,7 +386,7 @@ export interface KireaDesktopApi {
   updateImageMeta(
     id: string,
     updates: { tags?: string[]; collectionId?: string | null; storyId?: string | null }
-  ): Promise<void>;
+  ): Promise<GeneratedImageRecord | null>;
   deleteImage(id: string): Promise<void>;
   exportImage(id: string, format: OutputFormat, stripMetadata: boolean): Promise<string | null>;
   batchDeleteLibraryMedia(ids: string[]): Promise<LibraryBatchDeleteResult>;

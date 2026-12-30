@@ -506,25 +506,20 @@ pub(crate) async fn export_canvas_studio_pdf(
     }
 }
 
-#[tauri::command]
-pub(crate) fn prepare_canvas_handoff(
-    png_data_url: String,
-    mask_data_url: Option<String>,
-    doc_id: String,
+fn prepare_canvas_handoff_in_dir(
+    user_data: &Path,
+    png_data_url: &str,
+    mask_data_url: Option<&str>,
+    doc_id: &str,
 ) -> Result<Value, String> {
-    let user_data = resolve_legacy_user_data_dir()?;
-    let (_, _, handoffs_dir) = ensure_studio_dirs(&user_data)?;
-    let safe_doc = if is_safe_id(&doc_id) {
-        doc_id
-    } else {
-        "canvas".to_string()
-    };
+    let (_, _, handoffs_dir) = ensure_studio_dirs(user_data)?;
+    let safe_doc = if is_safe_id(doc_id) { doc_id } else { "canvas" };
     let stamp = short_id("hf");
-    let comp_bytes = decode_png_data_url(&png_data_url)?;
+    let comp_bytes = decode_png_data_url(png_data_url)?;
     let comp_path = handoffs_dir.join(format!("{safe_doc}_{stamp}_comp.png"));
     write_atomic(&comp_path, &comp_bytes)?;
 
-    let mask_path = if let Some(ref murl) = mask_data_url.filter(|s| !s.trim().is_empty()) {
+    let mask_path = if let Some(murl) = mask_data_url.filter(|s| !s.trim().is_empty()) {
         let mbytes = decode_png_data_url(murl)?;
         let mpath = handoffs_dir.join(format!("{safe_doc}_{stamp}_mask.png"));
         write_atomic(&mpath, &mbytes)?;
@@ -534,10 +529,22 @@ pub(crate) fn prepare_canvas_handoff(
     };
 
     prune_handoff_dir(&handoffs_dir, MAX_HANDOFF_FILES);
+    let comp_path_str = comp_path.to_string_lossy().into_owned();
     Ok(json!({
-        "imagePath": comp_path.to_string_lossy().into_owned(),
+        "inputImagePath": comp_path_str,
+        "imagePath": comp_path_str,
         "maskPath": mask_path
     }))
+}
+
+#[tauri::command]
+pub(crate) fn prepare_canvas_handoff(
+    png_data_url: String,
+    mask_data_url: Option<String>,
+    doc_id: String,
+) -> Result<Value, String> {
+    let user_data = resolve_legacy_user_data_dir()?;
+    prepare_canvas_handoff_in_dir(&user_data, &png_data_url, mask_data_url.as_deref(), &doc_id)
 }
 
 #[cfg(test)]
@@ -610,6 +617,42 @@ mod tests {
         prune_handoff_dir(&tmp, 3);
         let remaining = fs::read_dir(&tmp).expect("read dir").count();
         assert_eq!(remaining, 3);
+        let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn prepare_canvas_handoff_returns_both_input_image_path_and_image_path() {
+        let tmp = std::env::temp_dir().join(format!(
+            "kirea-canvas-handoff-{}-{}",
+            std::process::id(),
+            short_id("h")
+        ));
+        let png = tiny_png_data_url();
+
+        let with_mask = prepare_canvas_handoff_in_dir(&tmp, &png, Some(&png), "cdoc_hf1")
+            .expect("handoff with mask");
+        let input_path = with_mask["inputImagePath"]
+            .as_str()
+            .expect("inputImagePath present");
+        let image_path = with_mask["imagePath"].as_str().expect("imagePath present");
+        assert!(!input_path.is_empty());
+        assert_eq!(input_path, image_path);
+        assert!(Path::new(input_path).is_file());
+        let mask_path = with_mask["maskPath"].as_str().expect("maskPath present");
+        assert!(Path::new(mask_path).is_file());
+
+        let without_mask =
+            prepare_canvas_handoff_in_dir(&tmp, &png, None, "cdoc_hf2").expect("handoff no mask");
+        let input_path_no_mask = without_mask["inputImagePath"]
+            .as_str()
+            .expect("inputImagePath present");
+        assert_eq!(
+            input_path_no_mask,
+            without_mask["imagePath"].as_str().unwrap()
+        );
+        assert!(without_mask["maskPath"].is_null());
+        assert!(Path::new(input_path_no_mask).is_file());
+
         let _ = fs::remove_dir_all(tmp);
     }
 }

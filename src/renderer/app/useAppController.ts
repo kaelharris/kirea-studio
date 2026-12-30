@@ -840,13 +840,18 @@ export function useAppController() {
     id: string,
     updates: { tags?: string[]; collectionId?: string | null }
   ): Promise<void> => {
-    await window.kirea.updateImageMeta(id, updates);
-    const fresh = await window.kirea.listImages();
-    setImages(fresh);
+    const updated = await window.kirea.updateImageMeta(id, updates);
+    if (updated) {
+      setImages((prev) => prev.map((img) => (img.id === id ? updated : img)));
+      setInspectedImage((prev) => (prev && prev.id === id ? updated : prev));
+    } else {
+      const fresh = await window.kirea.listImages();
+      setImages(fresh);
+      setInspectedImage((prev) =>
+        prev && prev.id === id ? fresh.find((f) => f.id === id) ?? null : prev
+      );
+    }
     setCollections(await window.kirea.listCollections());
-    setInspectedImage((prev) =>
-      prev && prev.id === id ? fresh.find((f) => f.id === id) ?? null : prev
-    );
   };
 
   const handleDeleteImage = async (id: string): Promise<void> => {

@@ -1,6 +1,12 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { KireaDesktopApi, LibraryFilters, RuntimeReleaseInfo, TrainingDatasetSummary } from "../../shared/api";
+import type {
+  CredentialDiagnostics,
+  KireaDesktopApi,
+  LibraryFilters,
+  RuntimeReleaseInfo,
+  TrainingDatasetSummary,
+} from "../../shared/api";
 import { CURATED_MODEL_CATALOG } from "../../shared/presets";
 import type {
   AppDiagnostics,
@@ -259,6 +265,8 @@ export function installNativeImageStudioBridge(): void {
     // Credentials
     setCivitaiApiKey: (apiKey: string) =>
       invoke<{ hasApiKey: boolean }>("set_civitai_api_key", { apiKey }),
+    getCredentialDiagnostics: () =>
+      invoke<CredentialDiagnostics>("get_credential_diagnostics"),
     testCivitaiConnection: () => invoke<CivitaiConnectionTest>("test_civitai_connection"),
     setHuggingFaceToken: (token: string) =>
       invoke<{ hasToken: boolean }>("set_huggingface_token", { token }),
@@ -302,7 +310,7 @@ export function installNativeImageStudioBridge(): void {
     updateImageMeta: (
       id: string,
       updates: { tags?: string[]; collectionId?: string | null; storyId?: string | null; favorite?: boolean }
-    ) => invoke<void>("update_image_meta", { id, updates }),
+    ) => invoke<GeneratedImageRecord | null>("update_image_meta", { id, updates }),
     deleteImage: (id: string) => invoke<void>("delete_image", { id }),
     exportImage: (id: string, format: OutputFormat, stripMetadata: boolean) =>
       invoke<string | null>("export_image", { id, format, stripMetadata }),

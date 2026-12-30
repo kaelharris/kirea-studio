@@ -935,57 +935,88 @@ pub(crate) fn toggle_image_favorite(id: String) -> Result<Option<Value>, String>
     get_image_by_id_from_db(&connection, &id)
 }
 
-#[tauri::command]
-pub(crate) fn update_image_meta(id: String, updates: Value) -> Result<(), String> {
+fn update_image_meta_in_db(
+    connection: &Connection,
+    id: &str,
+    updates: &Value,
+) -> Result<Option<Value>, String> {
     if id.is_empty() || id.len() > 128 {
         return Err("Image ID is invalid.".into());
     }
     let obj = updates
         .as_object()
         .ok_or_else(|| "Image metadata updates must be an object.".to_string())?;
-    let connection = open_vault_db()?;
-    if let Some(tags_val) = obj.get("tags") {
+
+    let tags_json: Option<String> = if let Some(tags_val) = obj.get("tags") {
         let tags: Vec<String> = serde_json::from_value(tags_val.clone())
             .map_err(|_| "Tags must be an array of strings.".to_string())?;
         if tags.len() > 24 || tags.iter().any(|t| t.chars().count() > 64) {
             return Err("At most 24 tags of 64 characters each are allowed.".into());
         }
-        let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into());
-        connection
-            .execute(
-                "UPDATE generated_images SET tags_json = ?1 WHERE id = ?2",
-                params![tags_json, &id],
-            )
-            .map_err(|error| format!("Could not update image tags: {error}"))?;
-    }
-    if let Some(collection_val) = obj.get("collectionId") {
-        let collection_id: Option<String> = match collection_val {
-            Value::Null => None,
-            Value::String(s) if s.len() <= 100 => Some(s.clone()),
-            _ => return Err("Collection ID is invalid.".into()),
+        Some(serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into()))
+    } else {
+        None
+    };
+
+    let collection_update: Option<Option<String>> =
+        if let Some(collection_val) = obj.get("collectionId") {
+            let collection_id: Option<String> = match collection_val {
+                Value::Null => None,
+                Value::String(s) if s.len() <= 100 => Some(s.clone()),
+                _ => return Err("Collection ID is invalid.".into()),
+            };
+            Some(collection_id)
+        } else {
+            None
         };
-        connection
-            .execute(
-                "UPDATE generated_images SET collection_id = ?1 WHERE id = ?2",
-                params![collection_id, &id],
-            )
-            .map_err(|error| format!("Could not update image collection: {error}"))?;
-    }
-    if let Some(story_val) = obj.get("storyId") {
+
+    let story_update: Option<Option<String>> = if let Some(story_val) = obj.get("storyId") {
         let story_id: Option<String> = match story_val {
             Value::Null => None,
             Value::String(s) if s.trim().is_empty() => None,
             Value::String(s) if s.len() <= 100 => Some(s.clone()),
             _ => return Err("Story project ID is invalid.".into()),
         };
+        Some(story_id)
+    } else {
+        None
+    };
+
+    if get_image_by_id_from_db(connection, id)?.is_none() {
+        return Ok(None);
+    }
+
+    if let Some(ref tags_json) = tags_json {
+        connection
+            .execute(
+                "UPDATE generated_images SET tags_json = ?1 WHERE id = ?2",
+                params![tags_json, id],
+            )
+            .map_err(|error| format!("Could not update image tags: {error}"))?;
+    }
+    if let Some(ref collection_id) = collection_update {
+        connection
+            .execute(
+                "UPDATE generated_images SET collection_id = ?1 WHERE id = ?2",
+                params![collection_id, id],
+            )
+            .map_err(|error| format!("Could not update image collection: {error}"))?;
+    }
+    if let Some(ref story_id) = story_update {
         connection
             .execute(
                 "UPDATE generated_images SET story_id = ?1 WHERE id = ?2",
-                params![story_id, &id],
+                params![story_id, id],
             )
             .map_err(|error| format!("Could not update image project: {error}"))?;
     }
-    Ok(())
+    get_image_by_id_from_db(connection, id)
+}
+
+#[tauri::command]
+pub(crate) fn update_image_meta(id: String, updates: Value) -> Result<Option<Value>, String> {
+    let connection = open_vault_db()?;
+    update_image_meta_in_db(&connection, &id, &updates)
 }
 
 fn delete_image_inner(
@@ -1177,27 +1208,83 @@ pub(crate) fn batch_export_library_media(
     Ok(json!({ "exportedCount": exported_count, "destinationDir": destination_dir }))
 }
 
+fn batch_set_library_collection_in_db(
+    connection: &Connection,
+    ids: &[String],
+    collection_id: Option<&str>,
+) -> Result<Value, String> {
+    let normalized_collection = collection_id.map(str::trim).filter(|s| !s.is_empty());
+    if normalized_collection.is_some_and(|s| s.len() > 100) {
+        return Err("Collection ID is invalid.".into());
+    }
+
+    let mut parsed_ids: Vec<(&str, &str, &str)> = Vec::with_capacity(ids.len());
+    let mut invalid_ids: Vec<String> = Vec::new();
+    for id in ids {
+        if id.len() > 128 {
+            invalid_ids.push(id.clone());
+            continue;
+        }
+        if let Some(source_id) = id.strip_prefix("image:") {
+            if !source_id.trim().is_empty() {
+                parsed_ids.push((id.as_str(), "image", source_id));
+                continue;
+            }
+        } else if let Some(source_id) = id.strip_prefix("video:") {
+            if !source_id.trim().is_empty() {
+                parsed_ids.push((id.as_str(), "video", source_id));
+                continue;
+            }
+        }
+        invalid_ids.push(id.clone());
+    }
+
+    if !invalid_ids.is_empty() {
+        return Err(format!(
+            "Invalid library media ID(s): {}. Expected \"image:<id>\" or \"video:<id>\".",
+            invalid_ids.join(", ")
+        ));
+    }
+
+    let mut updated_count = 0_usize;
+    let mut skipped_count = 0_usize;
+    let mut not_found_ids: Vec<String> = Vec::new();
+    for (full_id, kind, source_id) in parsed_ids {
+        match kind {
+            "image" => {
+                let changed = connection
+                    .execute(
+                        "UPDATE generated_images SET collection_id = ?1 WHERE id = ?2",
+                        params![normalized_collection, source_id],
+                    )
+                    .map_err(|error| format!("Could not update image collection: {error}"))?;
+                if changed > 0 {
+                    updated_count += 1;
+                } else {
+                    not_found_ids.push(full_id.to_string());
+                }
+            }
+            "video" => {
+                skipped_count += 1;
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    Ok(json!({
+        "updatedCount": updated_count,
+        "skippedCount": skipped_count,
+        "notFoundIds": not_found_ids
+    }))
+}
+
 #[tauri::command]
 pub(crate) fn batch_set_library_collection(
     ids: Vec<String>,
     collection_id: Option<String>,
 ) -> Result<Value, String> {
     let connection = open_vault_db()?;
-    let mut updated_count = 0_usize;
-    for id in ids {
-        if let Some(source_id) = id.strip_prefix("image:") {
-            if connection
-                .execute(
-                    "UPDATE generated_images SET collection_id = ?1 WHERE id = ?2",
-                    params![collection_id, source_id],
-                )
-                .is_ok_and(|n| n > 0)
-            {
-                updated_count += 1;
-            }
-        }
-    }
-    Ok(json!({ "updatedCount": updated_count }))
+    batch_set_library_collection_in_db(&connection, &ids, collection_id.as_deref())
 }
 
 #[tauri::command]
@@ -2357,5 +2444,124 @@ mod tests {
         .expect("update");
         assert_eq!(updated.len(), 1);
         assert_eq!(updated[0]["name"], "Top Anime");
+    }
+
+    #[test]
+    fn batch_set_library_collection_rejects_invalid_ids_without_mutating_db() {
+        let conn = test_db();
+        conn.execute(
+            "INSERT INTO generated_images (id, job_id, file_path, file_name, format, width, height, size_bytes, prompt, seed, checkpoint, workflow_id, sampler, scheduler, steps, cfg, denoise, mode, created_at)
+             VALUES ('img_1', 'job_1', 'a.png', 'a.png', 'png', 512, 512, 100, 'p', 1, 'm', 'w', 'euler', 'normal', 10, 5.0, 1.0, 'txt2img', '2026-12-24T10:00:00Z')",
+            [],
+        )
+        .expect("insert image");
+
+        for bad_ids in [
+            vec!["img_1".to_string()],
+            vec!["image:".to_string()],
+            vec!["audio:1".to_string()],
+            vec!["image:img_1".to_string(), "raw_id".to_string()],
+        ] {
+            let err = batch_set_library_collection_in_db(&conn, &bad_ids, Some("col_1"))
+                .expect_err("invalid ids must fail");
+            assert!(
+                err.contains("Expected \"image:<id>\" or \"video:<id>\""),
+                "unexpected error: {err}"
+            );
+        }
+
+        let col: Option<String> = conn
+            .query_row(
+                "SELECT collection_id FROM generated_images WHERE id = 'img_1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query collection_id");
+        assert!(col.is_none());
+    }
+
+    #[test]
+    fn batch_set_library_collection_updates_valid_images_skips_videos_and_reports_not_found() {
+        let conn = test_db();
+        conn.execute(
+            "INSERT INTO generated_images (id, job_id, file_path, file_name, format, width, height, size_bytes, prompt, seed, checkpoint, workflow_id, sampler, scheduler, steps, cfg, denoise, mode, created_at)
+             VALUES ('img_1', 'job_1', 'a.png', 'a.png', 'png', 512, 512, 100, 'p', 1, 'm', 'w', 'euler', 'normal', 10, 5.0, 1.0, 'txt2img', '2026-12-24T10:00:00Z')",
+            [],
+        )
+        .expect("insert image");
+
+        let ids = vec![
+            "image:img_1".to_string(),
+            "video:vid_1".to_string(),
+            "image:missing_1".to_string(),
+        ];
+        let res =
+            batch_set_library_collection_in_db(&conn, &ids, Some("col_1")).expect("batch update");
+        assert_eq!(res["updatedCount"], 1);
+        assert_eq!(res["skippedCount"], 1);
+        assert_eq!(res["notFoundIds"], json!(["image:missing_1"]));
+
+        let col: Option<String> = conn
+            .query_row(
+                "SELECT collection_id FROM generated_images WHERE id = 'img_1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query collection_id");
+        assert_eq!(col.as_deref(), Some("col_1"));
+
+        let cleared = batch_set_library_collection_in_db(&conn, &["image:img_1".to_string()], None)
+            .expect("clear collection");
+        assert_eq!(cleared["updatedCount"], 1);
+        let col_after: Option<String> = conn
+            .query_row(
+                "SELECT collection_id FROM generated_images WHERE id = 'img_1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query collection_id");
+        assert!(col_after.is_none());
+    }
+
+    #[test]
+    fn update_image_meta_returns_updated_record_and_none_for_missing_id() {
+        let conn = test_db();
+        conn.execute(
+            "INSERT INTO generated_images (id, job_id, file_path, file_name, format, width, height, size_bytes, prompt, seed, checkpoint, workflow_id, sampler, scheduler, steps, cfg, denoise, mode, created_at)
+             VALUES ('img_meta', 'job_meta', 'm.png', 'm.png', 'png', 512, 512, 100, 'p', 1, 'm', 'w', 'euler', 'normal', 10, 5.0, 1.0, 'txt2img', '2026-12-24T10:00:00Z')",
+            [],
+        )
+        .expect("insert image");
+
+        let updated = update_image_meta_in_db(
+            &conn,
+            "img_meta",
+            &json!({ "tags": ["hero", "portrait"], "collectionId": "col_a", "storyId": "story_b" }),
+        )
+        .expect("update meta")
+        .expect("record exists");
+        assert_eq!(updated["id"], "img_meta");
+        assert_eq!(updated["tags"], json!(["hero", "portrait"]));
+        assert_eq!(updated["collectionId"], "col_a");
+        assert_eq!(updated["storyId"], "story_b");
+
+        let missing =
+            update_image_meta_in_db(&conn, "img_does_not_exist", &json!({ "tags": ["nope"] }))
+                .expect("missing returns Ok(None)");
+        assert!(missing.is_none());
+
+        let overlong_col = "x".repeat(101);
+        assert!(update_image_meta_in_db(
+            &conn,
+            "img_meta",
+            &json!({ "tags": ["should_not_persist"], "collectionId": overlong_col }),
+        )
+        .is_err());
+
+        let after_err = get_image_by_id_from_db(&conn, "img_meta")
+            .expect("query")
+            .expect("exists");
+        assert_eq!(after_err["tags"], json!(["hero", "portrait"]));
+        assert_eq!(after_err["collectionId"], "col_a");
     }
 }
