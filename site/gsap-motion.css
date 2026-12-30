@@ -1,0 +1,57 @@
+/* ==========================================================================
+   KIREA Studio — GSAP motion layer
+   Additive polish over ScrollCraft; never replaces its pin/flow mechanics.
+   ========================================================================== */
+
+/* Hand hero entrance choreography to GSAP so the two systems never fight. */
+.gsap-motion .appear {
+  animation: none !important;
+}
+
+/* GSAP drives button transforms; keep color transitions native. */
+.gsap-motion .button {
+  transition-property: background-color, border-color, color;
+}
+
+.gsap-motion .gm-magnetic {
+  will-change: transform;
+}
+
+.gsap-motion .gm-char,
+.gsap-motion .gm-word {
+  will-change: transform, opacity;
+}
+
+/* Active workspace artwork gets a gentle optical lift while orbiting. */
+.world__art img {
+  transition: transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.studios.is-orbit .world.is-active .world__art {
+  border-color: rgba(214, 198, 168, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 26px 56px -22px rgba(0, 0, 0, 0.78),
+    0 0 34px -14px rgba(214, 198, 168, 0.32);
+}
+
+.studios.is-orbit .world.is-active .world__art img {
+  transform: scale(1.035);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .gsap-motion .world__art:hover img {
+    transform: scale(1.045);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .world__art,
+  .world__art img {
+    transition: none !important;
+  }
+
+  .studios.is-orbit .world.is-active .world__art img {
+    transform: none;
+  }
+}

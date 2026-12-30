@@ -22,6 +22,9 @@ describe("Kirea site design refinement", () => {
     expect(css).not.toContain(".site-menu");
     expect(html).toContain("brand__mark--asset");
     expect(html).toContain("./assets/brand/logoAsset-2.svg");
+    const headerGithub = html.match(/class="site-header__github"[\s\S]*?<\/a>/)?.[0] || "";
+    expect(headerGithub).toContain("GitHub");
+    expect(headerGithub).not.toContain("↗");
   });
 
   it("delays a subtle header compact and mark-only logo transition until half the hero", () => {
@@ -40,13 +43,32 @@ describe("Kirea site design refinement", () => {
     expect(headerWord).toContain("transition:");
     expect(compactWord).toContain("max-width: 0;");
     expect(compactWord).toContain("opacity: 0;");
+    const compactMark = css.match(/\.site-header\.is-compact \.brand__mark\s*\{([^}]*)\}/)?.[1] || "";
+    expect(compactMark).toContain("scale(1.9);");
   });
 
-  it("frames hero media with a live mini-demo preview instead of a stale static screenshot", () => {
+  it("frames the hero as a clean full-bleed layered painting without copy or live demo", () => {
     const html = read("site/index.html");
     const css = read("site/styles.css");
+    const dreamCss = read("site/dream.css");
+    const js = read("site/main.js");
     expect(html).toContain('class="hero__frame"');
-    expect(html).toContain("data-hero-demo");
+    expect(html).toContain("hero-last-supper-bg.webp");
+    expect(html).toContain("hero-last-supper-figures.webp");
+    expect(html).toContain("data-hero-kinetic");
+    expect(html).not.toContain("data-hero-demo");
+    expect(html).not.toContain("hero__preview");
+    expect(html).not.toContain("hero__inner");
+    expect(html).not.toContain("hero__copy");
+    expect(dreamCss).toContain(".hero__media.hero-scene");
+    expect(dreamCss).toMatch(/\.hero__shell\s*\{[^}]*padding-inline:\s*0;/);
+    expect(dreamCss).toMatch(/\.hero__layer--figures img\s*\{[^}]*object-fit:\s*cover;/);
+    expect(html).toContain('width="2560"');
+    expect(html).toContain("data-hero-particles");
+    expect(html.indexOf("data-hero-particles")).toBeLessThan(html.indexOf('class="hero__layer hero__layer--figures"'));
+    expect(dreamCss).toContain(".hero__particles");
+    expect(js).toContain("initHeroParticles");
+    expect(js).toContain('querySelector("[data-hero-particles]")');
     expect(html).not.toContain("home-dark.webp");
     expect(html).toContain("https://kaellabsstudio.com/kirea/");
     expect(css).toContain("--header-height: 72px;");
@@ -95,23 +117,63 @@ describe("Kirea site design refinement", () => {
     expect(demoCss).toContain("prefers-reduced-motion");
   });
 
-  it("presents verified Rust/Tauri 2 engineering evolution metrics and 4 resource profiles", () => {
+  it("retires the engineering evolution section while keeping the four resource profiles", () => {
     const html = read("site/index.html");
     const js = read("site/main.js");
-    expect(html).toContain("data-word-fill");
-    expect(html).toContain("9.48 MB");
-    expect(html).toContain("93.5%");
-    expect(html).toContain("467 ms");
-    expect(html).toContain("4.1 ms");
-    expect(html).toContain("+6.66 GB");
+    expect(html).not.toContain('id="engineering"');
+    expect(html).not.toContain('href="#engineering"');
+    expect(html).not.toContain("data-word-fill");
+    expect(html).not.toContain("9.48 MB");
+    expect(html).not.toContain("data-count-up");
+    expect(html).not.toContain("+6.66 GB");
     expect(html).toContain("Kirea-Studio-Setup-1.1.1-win-x64.exe");
     for (const profile of ["eco", "adaptive", "performance", "custom"]) {
       expect(html).toContain(`data-profile="${profile}"`);
       expect(js).toContain(`${profile}: {`);
     }
-    expect(js).toContain("initWordFill");
-    expect(js).toContain("initCountUps");
     expect(js).toContain("initAppearMotion");
+    expect(html).not.toContain("site-header__cta");
+  });
+
+  it("renders the VHS selection with real existing model renders, titles inside each cover", () => {
+    const html = read("site/index.html");
+    const js = read("site/dream-shelf.js");
+    const css = read("site/dream.css");
+    expect(html).toContain("VHS selection · Painted dream archive");
+    expect(html).toContain('aria-label="VHS selection shelf"');
+    expect(js).toContain('from "./assets/dream/covers/create.webp"');
+    expect(js).toContain('from "./assets/dream/covers/model-hub.webp"');
+    expect(js).toContain('from "./assets/dream/covers/system.webp"');
+    expect(js).not.toContain("./assets/demos/anima-cafe-turbo.webp");
+    expect(js).toContain("dreams__case-title");
+    expect(js).toContain("dreams__case-sub");
+    expect(js).toContain("Zero-leak presets");
+    expect(js).toContain("dreams__spine-label");
+    expect(js).toContain("tp.sp.style.setProperty");
+    expect(js).not.toContain("COPIES");
+    expect(js).toContain("const TOT = N;");
+    expect((js.match(/stage\.appendChild\(el\)/g) || []).length).toBe(1);
+    expect(css).toContain(".dreams__case-label");
+    expect(css).toContain(".dreams__shelf::before");
+  });
+
+  it("merges the download close section into the footer", () => {
+    const html = read("site/index.html");
+    const footerStart = html.indexOf('<footer class="site-footer">');
+    expect(footerStart).toBeGreaterThan(-1);
+    const footer = html.slice(footerStart);
+    expect(footer).toContain('id="download"');
+    expect(footer).toContain('id="download-title"');
+    expect(html.indexOf('<section\n        class="close"')).toBeGreaterThan(footerStart);
+    expect(html).toMatch(/<\/section>\s*<footer class="site-footer">/);
+  });
+
+  it("uses a consistent section spacing rhythm", () => {
+    const css = read("site/styles.css");
+    const demoCss = read("site/demo-studio.css");
+    expect(css).toContain("--section-pad: clamp(56px, 6.5vw, 96px);");
+    expect(css).toMatch(/\.setup\s*\{[^}]*padding-block:\s*var\(--section-pad\);/);
+    expect(demoCss).toMatch(/\.demo-stage\s*\{[^}]*padding-block:\s*var\(--section-pad\);/);
   });
 
   it("keeps the wide orrery, local 3D tilt, and fail-safe motion", () => {
@@ -129,25 +191,17 @@ describe("Kirea site design refinement", () => {
     expect(js).toContain("targetTilt");
   });
 
-  it("includes the Model Intelligence Before/After Compare Lab, marquee, Text-Roll CTA, and enhanced simulator controls", () => {
+  it("includes the marquee, Orrery jump hook, and enhanced simulator controls without the retired compare lab", () => {
     const html = read("site/index.html");
     const js = read("site/main.js");
-    const compareJs = read("site/compare-lab.js");
-    const compareCss = read("site/compare-lab.css");
     const demoJs = read("site/demo-studio.js");
 
-    // Before/After Model Intelligence Compare Lab
-    expect(html).toContain('id="quality"');
-    expect(html).toContain("data-compare-lab");
-    expect(html).toContain('data-compare-mode="split"');
-    expect(html).toContain('data-compare-mode="spotlight"');
-    expect(html).toContain("MSE = 0.0");
-    expect(js).toContain("initCompareLab");
-    expect(compareJs).toContain("initCompareLab");
-    expect(compareCss).toContain("prefers-reduced-motion");
+    // Retired Model Intelligence Compare Lab stays removed
+    expect(html).not.toContain('id="quality"');
+    expect(html).not.toContain("data-compare-lab");
+    expect(js).not.toContain("initCompareLab");
 
-    // Hero Text-Roll CTA, brand logo marquee, and Orrery-to-Simulator jump hook
-    expect(html).toContain("btn-roll");
+    // Brand logo marquee and Orrery-to-Simulator jump hook
     expect(html).toContain("data-arch-marquee");
     expect(html).toContain("arch-logo__mark");
     const marqueeBlock = html.match(/<div class="arch-marquee"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/)?.[0] || "";
@@ -201,6 +255,12 @@ describe("Kirea site design refinement", () => {
     expect(html).toContain("site-footer__bottom");
     expect(html).toContain("site-footer__copyright");
     expect(html).not.toContain("site-footer__legal");
+    expect(html).not.toContain("site-footer__download");
+    expect(html).not.toContain("site-footer__studio-link");
+    expect(html).not.toContain("A Kael Labs Studio product");
+    expect(html).not.toContain("download-card__fine");
+    expect(html).not.toContain("Unsigned installer");
+    expect(html.match(/Windows 10\/11 · x64 · 9\.5 MB · Rust \+ Tauri 2/g)?.length).toBe(1);
     expect(html).toContain('class="back-to-top"');
     expect(html).not.toContain("ComfyUI is a separate GPL-3.0 project");
     expect(html).not.toContain("site-footer__hash");

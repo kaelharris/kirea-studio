@@ -39,10 +39,14 @@
     <style>html,body{background:#0f1015;color:#f5f3ee}</style>
     <link rel="preload" href="./assets/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="./assets/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./assets/fonts/newsreader-italic-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./assets/dream/hero-last-supper-bg.webp" as="image" type="image/webp" media="(min-width: 861px)" fetchpriority="high" />
+    <link rel="preload" href="./assets/dream/hero-last-supper-bg-1024.webp" as="image" type="image/webp" media="(max-width: 860px)" fetchpriority="high" />
+    <link rel="preload" href="./assets/dream/hero-last-supper-figures.webp" as="image" type="image/webp" media="(min-width: 861px)" />
+    <link rel="preload" href="./assets/dream/hero-last-supper-figures-1024.webp" as="image" type="image/webp" media="(max-width: 860px)" />
     <link rel="stylesheet" href="./scrollcraft.css" />
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./demo-studio.css" />
-    <link rel="stylesheet" href="./compare-lab.css" />
+    <link rel="stylesheet" href="./dream.css" />
     <script>
       document.documentElement.classList.remove("no-js");
       document.documentElement.classList.add("js");
@@ -81,8 +85,7 @@
         <nav class="site-header__nav site-header__nav--left" aria-label="Primary sections">
           <a href="#studios">Workspaces</a>
           <a href="#tour">Live Demo</a>
-          <a href="#quality">Quality</a>
-          <a href="#engineering">Engineering</a>
+          <a href="#dreams">Archive</a>
         </nav>
 
         <div class="site-header__center">
@@ -100,13 +103,7 @@
             rel="noreferrer"
           >
             <img class="brand-icon" src="./assets/brand/github-mark.svg" width="16" height="16" alt="" />
-            GitHub <span aria-hidden="true">↗</span>
-          </a>
-          <a
-            class="button button--primary button--small site-header__cta"
-            href="https://github.com/kaelharris/kirea-studio/releases/download/v1.1.1/Kirea-Studio-Setup-1.1.1-win-x64.exe"
-          >
-            Download for Windows
+            GitHub
           </a>
         </div>
       </div>
@@ -129,151 +126,51 @@
         <div class="sc-stage hero__stage" data-sc-stage>
           <div class="shell hero__shell">
             <div class="hero__frame">
-              <div class="hero__media" aria-hidden="true">
-                <picture>
-                  <source media="(width <= 560px)" srcset="./assets/art/kirea-hero-phone-390.webp 390w, ./assets/art/kirea-hero-phone-780.webp 780w" sizes="100vw" />
-                  <source media="(560px < width <= 860px)" srcset="./assets/art/kirea-hero-tablet-768.webp 768w, ./assets/art/kirea-hero-tablet-1072.webp 1072w" sizes="100vw" />
-                  <source media="(width > 860px) and (min-aspect-ratio: 17/10)" srcset="./assets/art/kirea-hero-wide-1664.webp 1664w" sizes="100vw" />
-                  <img
-                    class="hero__art"
-                    src="./assets/art/kirea-hero-desktop-1504.webp"
-                    srcset="./assets/art/kirea-hero-desktop-1504.webp 1504w"
-                    sizes="100vw"
-                    width="1504"
-                    height="940"
-                    alt=""
-                    fetchpriority="high"
-                    decoding="async"
-                  />
-                </picture>
-                <video
-                  class="hero__art hero__video"
-                  src="./assets/art/kirea-hero-loop.mp4"
-                  width="1920"
-                  height="1080"
-                  preload="none"
-                  muted
-                  loop
-                  playsinline
-                ></video>
-                <div class="hero__haze" data-sc-parallax="-0.25"></div>
-              </div>
-              <div class="hero__scrim" aria-hidden="true"></div>
-
-              <div class="hero__inner">
-                <div class="hero__copy">
-                  <p class="hero__eyebrow appear appear--pop" style="--d:0.12s">
-                    <span class="status-dot" aria-hidden="true"></span>
-                    Rust + Tauri 2 · v1.1.1 · Zero Electron
-                  </p>
-                  <h1 id="hero-title" class="hero__title">
-                    <span class="headline-line appear appear--mask" style="--d:0.22s">Your creative universe.</span>
-                    <span class="headline-line appear appear--mask" style="--d:0.36s">One native studio.</span>
-                  </h1>
-                  <p class="hero__lede appear appear--soft" style="--d:0.52s">
-                    A local-first Windows studio across seven workspaces: Create, Canvas, Motion,
-                    Model Hub, Library, Training, and System. Driven by your own ComfyUI.
-                  </p>
-                  <div class="hero__actions">
-                    <a
-                      class="button button--primary btn-roll appear appear--btn"
-                      style="--d:0.64s"
-                      href="https://github.com/kaelharris/kirea-studio/releases/download/v1.1.1/Kirea-Studio-Setup-1.1.1-win-x64.exe"
-                    >
-                      <span class="btn-roll__label">
-                        <span class="btn-roll__inner">
-                          <span>Download for Windows</span>
-                          <span aria-hidden="true">Download for Windows</span>
-                        </span>
-                      </span>
-                      <span class="btn-roll__chip" aria-hidden="true">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-                      </span>
-                    </a>
-                    <a
-                      class="button button--glass appear appear--side"
-                      style="--d:0.74s"
-                      href="#tour"
-                    >
-                      Experience the Studio <span aria-hidden="true">↓</span>
-                    </a>
-                  </div>
-                  <div class="hero__meta appear appear--stat" style="--d:0.86s">
-                    <span class="compat-chip">Windows 10/11 · x64 · 9.5 MB</span>
-                    <span class="hero__local">
-                      <span class="status-dot" aria-hidden="true"></span>
-                      Loopback only at <code>127.0.0.1:8188</code>
-                    </span>
-                  </div>
+              <div class="hero__media hero-scene" aria-hidden="true">
+                <div class="hero__layer hero__layer--bg">
+                  <picture>
+                    <source media="(max-width: 860px)" srcset="./assets/dream/hero-last-supper-bg-1024.webp" />
+                    <img
+                      src="./assets/dream/hero-last-supper-bg.webp"
+                      width="2560"
+                      height="1080"
+                      alt=""
+                      fetchpriority="high"
+                      decoding="async"
+                    />
+                  </picture>
                 </div>
-              </div>
-              <div class="hero__mist" aria-hidden="true" data-sc-parallax="0.35"></div>
-            </div>
-
-            <div class="hero__preview" data-hero-demo aria-label="Live preview of KIREA Studio Create workspace">
-              <div class="hero-sim">
-                <div class="hero-sim__bar">
-                  <span class="hero-sim__gpu">
-                    <span class="hero-sim__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                    NVIDIA GeForce RTX 4070 Ti SUPER · <span data-hdemo-vram>13.9 / 16 GB free</span>
-                    <span class="hero-sim__vram-bar" aria-hidden="true"><i data-hdemo-vram-fill></i></span>
-                  </span>
-                  <span class="hero-sim__status">
-                    <span class="hero-sim__pill"><i></i>Online</span>
-                  </span>
+                <canvas class="hero__particles" data-hero-particles aria-hidden="true"></canvas>
+                <div class="hero__kinetic" data-hero-kinetic aria-hidden="true">
+                  <span class="hero__kinetic-row hero__kinetic-row--a">Imagination</span>
+                  <span class="hero__kinetic-row hero__kinetic-row--b">Unbound</span>
                 </div>
-                <div class="hero-sim__body">
-                  <div class="hero-sim__rail" aria-hidden="true">
-                    <div class="hero-sim__brand">KIREA</div>
-                    <span class="hero-sim__nav-item is-active">Create</span>
-                    <span class="hero-sim__nav-item">Canvas</span>
-                    <span class="hero-sim__nav-item">Motion</span>
-                    <span class="hero-sim__nav-item">Library</span>
-                    <span class="hero-sim__nav-item">Model Hub</span>
-                    <span class="hero-sim__nav-item">Training</span>
-                  </div>
-                  <div class="hero-sim__stage">
-                    <div class="hero-sim__meta">
-                      <div class="hero-sim__badge-row">
-                        <span class="hero-sim__arch" data-hdemo-arch>ANIMA · 2.9B BF16</span>
-                        <span class="hero-sim__preset" data-hdemo-preset>er_sde · sgm_uniform · 32s · CFG 4.5</span>
-                      </div>
-                      <p class="hero-sim__prompt" data-hdemo-prompt>silver hair, amber eyes, tailored navy wool coat, crimson scarf, holding porcelain teacup</p>
-                      <div class="hero-sim__progress">
-                        <div class="hero-sim__progress-head">
-                          <span data-hdemo-step>Step 32/32 · er_sde / sgm_uniform</span>
-                          <span data-hdemo-time>23.4s</span>
-                        </div>
-                        <div class="hero-sim__track"><div class="hero-sim__fill" data-hdemo-fill></div></div>
-                      </div>
-                    </div>
-                    <div class="hero-sim__frame" data-hdemo-frame>
-                      <img data-hdemo-img src="./assets/demos/anima-cafe-29v8.webp" width="720" height="1052" alt="Live Anima 2.9V8 generation preview inside KIREA Atelier" loading="eager" decoding="async" />
-                    </div>
-                  </div>
-                  <div class="hero-sim__side">
-                    <div class="hero-sim__model-list" role="group" aria-label="Switch live hero model preview">
-                      <button type="button" class="hero-sim__model-chip is-active" data-hdemo-model="29v8">
-                        <strong>Anima 2.9V8</strong>
-                        <span>er_sde · 32s · CFG 4.5</span>
-                      </button>
-                      <button type="button" class="hero-sim__model-chip" data-hdemo-model="turbo">
-                        <strong>V5 Turbo</strong>
-                        <span>euler · 8s · CFG 1.0</span>
-                      </button>
-                      <button type="button" class="hero-sim__model-chip" data-hdemo-model="kaleido">
-                        <strong>Kaleido 2.9B</strong>
-                        <span>er_sde · 30s · CFG 4.8</span>
-                      </button>
-                    </div>
-                    <a class="hero-sim__launch" href="#tour">Open 7-workspace demo ↓</a>
-                  </div>
+                <div class="hero__light hero__light--back" aria-hidden="true"><span></span></div>
+                <div class="hero__layer hero__layer--figures">
+                  <picture>
+                    <source media="(max-width: 860px)" srcset="./assets/dream/hero-last-supper-figures-1024.webp" />
+                    <img
+                      src="./assets/dream/hero-last-supper-figures.webp"
+                      width="2560"
+                      height="1080"
+                      alt=""
+                      decoding="async"
+                    />
+                  </picture>
                 </div>
+                <div class="hero__light hero__light--front" aria-hidden="true"><span></span></div>
+                <div class="hero__fog" aria-hidden="true">
+                  <span class="hero__fog-layer hero__fog-layer--a"></span>
+                  <span class="hero__fog-layer hero__fog-layer--b"></span>
+                  <span class="hero__fog-layer hero__fog-layer--c"></span>
+                </div>
+                <div class="hero__layer hero__layer--fg"></div>
+                <div class="hero__haze" data-sc-parallax="-0.55"></div>
               </div>
-              <div class="hero__preview-foot">
-                <span>Inside KIREA Atelier · live interactive preview</span>
-                <span>Zero-leak presets · real Anima renders</span>
-              </div>
+              <p class="sr-only" id="hero-title">
+                A Renaissance oil painting reimagining the Last Supper: Kirea, the silver-haired muse, sits at the center of a long table showing a glowing PC to three men — one recoils in disbelief, one leans in half-risen, and the third is a completely blacked-out silhouette.
+              </p>
+              <div class="hero__mist" aria-hidden="true" data-sc-parallax="0.8"></div>
             </div>
           </div>
         </div>
@@ -283,47 +180,47 @@
         <div class="arch-marquee__track">
           <div class="arch-marquee__group">
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/comfyui-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/comfyui-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">ComfyUI</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/nvidia-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/nvidia-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">NVIDIA RTX</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/hugging-face-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/hugging-face-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">Hugging Face</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/civitai-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/civitai-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">Civitai</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/pytorch-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/pytorch-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">PyTorch</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/rust-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/rust-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">Rust</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/tauri-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/tauri-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">Tauri 2</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/sqlite-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/sqlite-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">SQLite</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/ffmpeg-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/ffmpeg-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">FFmpeg</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/windows-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/windows-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">Windows</span>
             </span>
             <span class="arch-logo">
-              <img class="arch-logo__mark" src="./assets/brand/github-mark.svg" alt="" width="22" height="22" loading="eager" decoding="async" />
+              <img class="arch-logo__mark" src="./assets/brand/github-mark.svg" alt="" width="22" height="22" loading="lazy" fetchpriority="low" decoding="async" />
               <span class="arch-logo__name">GitHub</span>
             </span>
           </div>
@@ -348,6 +245,7 @@
           </div>
 
           <div class="orrery" data-orrery>
+            <div class="orrery__vangogh" aria-hidden="true"></div>
             <div class="orrery__path" aria-hidden="true"></div>
 
             <div class="orrery__hub">
@@ -359,7 +257,7 @@
                 width="1600"
                 height="940"
                 alt="The silver-haired KIREA muse holds both palms open beneath the orbiting workspace artwork."
-                loading="lazy"
+                loading="lazy" fetchpriority="low"
                 decoding="async"
               />
             </div>
@@ -379,8 +277,8 @@
                     sizes="(max-width: 860px) min(72vw, 280px, 40vh), clamp(179.2px, 16.8vw, 257.6px)"
                     width="640"
                     height="480"
-                    alt="The silver-haired muse lifts a coral koi print from wet pigment inside her studio."
-                    loading="eager"
+                    alt="Dreamlike oil painting of the silver-haired muse lifting a luminous coral koi from wet teal and vermilion paint in a sunlit atelier."
+                    loading="lazy" fetchpriority="low"
                     decoding="async"
                   />
                 </figure>
@@ -403,8 +301,8 @@
                     sizes="(max-width: 860px) min(72vw, 280px, 40vh), clamp(179.2px, 16.8vw, 257.6px)"
                     width="640"
                     height="480"
-                    alt="Interlocking folded paper ribbons representing non-destructive Canvas layers and masks."
-                    loading="eager"
+                    alt="Dreamlike oil painting of the muse parting luminous floating painted panels filled with islands, koi and starfields."
+                    loading="lazy" fetchpriority="low"
                     decoding="async"
                   />
                 </figure>
@@ -427,8 +325,8 @@
                     sizes="(max-width: 860px) min(72vw, 280px, 40vh), clamp(179.2px, 16.8vw, 257.6px)"
                     width="640"
                     height="480"
-                    alt="The muse runs through a metallic wind tunnel as coral fabric ribbons sweep past."
-                    loading="eager"
+                    alt="Dreamlike oil painting of the muse running through a vaulted twilight gallery as coral ribbons dissolve into birds and petals."
+                    loading="lazy" fetchpriority="low"
                     decoding="async"
                   />
                 </figure>
@@ -452,8 +350,8 @@
                     sizes="(max-width: 860px) min(72vw, 280px, 40vh), clamp(179.2px, 16.8vw, 257.6px)"
                     width="640"
                     height="480"
-                    alt="An olive archival cabinet holding sculpted paper, wood, and mineral models."
-                    loading="eager"
+                    alt="Dreamlike oil painting of an olive cabinet holding glowing miniature worlds, moons and bottled nebulas."
+                    loading="lazy" fetchpriority="low"
                     decoding="async"
                   />
                 </figure>
@@ -476,8 +374,8 @@
                     sizes="(max-width: 860px) min(72vw, 280px, 40vh), clamp(179.2px, 16.8vw, 257.6px)"
                     width="640"
                     height="480"
-                    alt="A golden-hour Kyoto lantern alley rendered locally with Kaleido 2.9B."
-                    loading="eager"
+                    alt="Dreamlike oil painting of an infinite lantern-lit library where framed paintings float toward a moonlit arch."
+                    loading="lazy" fetchpriority="low"
                     decoding="async"
                   />
                 </figure>
@@ -500,8 +398,8 @@
                     sizes="(max-width: 860px) min(72vw, 280px, 40vh), clamp(179.2px, 16.8vw, 257.6px)"
                     width="640"
                     height="480"
-                    alt="A cobalt-haired fantasy knight rendered locally with DeltaMix 3.8B V8."
-                    loading="eager"
+                    alt="Dreamlike oil painting of a cobalt-haired knight in silver armor standing beneath golden constellations on a floating battlement."
+                    loading="lazy" fetchpriority="low"
                     decoding="async"
                   />
                 </figure>
@@ -524,8 +422,8 @@
                     sizes="(max-width: 860px) min(72vw, 280px, 40vh), clamp(179.2px, 16.8vw, 257.6px)"
                     width="640"
                     height="480"
-                    alt="Sunlit walnut atelier desk representing local system control and resource discipline."
-                    loading="eager"
+                    alt="Dreamlike oil painting of the muse beside a brass astrolabe and an open book of star charts at a walnut desk."
+                    loading="lazy" fetchpriority="low"
                     decoding="async"
                   />
                 </figure>
@@ -555,11 +453,13 @@
                   </span>
                 </span>
               </p>
-              <a class="orrery__jump" href="#tour" data-orrery-jump="create">Try Create live <span aria-hidden="true">→</span></a>
+              <a class="orrery__jump" href="#tour" data-orrery-jump="create">Try Create live</a>
             </div>
           </div>
         </div>
       </section>
+
+      <div class="oil-divider" aria-hidden="true"><span></span></div>
 
       <section
         class="demo-stage"
@@ -622,194 +522,92 @@
         </div>
       </section>
 
+      <div class="oil-divider" aria-hidden="true"><span></span></div>
+
       <section
-        class="quality-lab"
-        id="quality"
-        data-compare-lab
+        class="dreams"
+        id="dreams"
+        data-dreams
         data-sc-act="flow"
-        data-sc-drift="#101116"
-        aria-labelledby="quality-title"
-        data-nav-section="quality"
+        aria-labelledby="dreams-title"
+        data-nav-section="dreams"
         tabindex="-1"
       >
-        <div class="shell">
-          <div class="quality-lab__head" data-sc-in data-sc-stagger="60">
-            <div>
-              <p class="sc-label">Model Intelligence · Verified A/B</p>
-              <h2 id="quality-title" class="sc-display quality-lab__title">Same seed. Smarter engine.</h2>
-            </div>
-            <p class="quality-lab__sub">
-              Drag the split curtain or switch to the X-Ray Spotlight lens to inspect real
-              before-and-after renders from our RTX 4070 Ti SUPER qualification sweep.
-            </p>
+        <div class="dreams__grain" aria-hidden="true"></div>
+        <div class="dreams__ghost" aria-hidden="true">Dreams</div>
+
+        <header class="dreams__top">
+          <div class="dreams__heading">
+            <p class="sc-label">VHS selection · Painted dream archive</p>
+            <h2 id="dreams-title" class="dreams__title">Seven tapes. One studio.</h2>
+          </div>
+          <p class="dreams__lede">
+            Seven Renaissance oil dreams of the workspaces, shelved as VHS tapes. Drag the shelf, use the arrows, or press play on a tape to open its workspace.
+          </p>
+        </header>
+
+        <div class="dreams__deck">
+          <nav class="dreams__tabs" id="dream-tabs" aria-label="Filter VHS selection">
+            <span class="dreams__tabs-ind" id="dream-ind" aria-hidden="true"></span>
+            <button type="button" data-dream-cat="all" class="is-on">All</button>
+            <button type="button" data-dream-cat="generate">Generate</button>
+            <button type="button" data-dream-cat="compose">Compose</button>
+            <button type="button" data-dream-cat="vault">Vault</button>
+            <button type="button" data-dream-cat="engine">Engine</button>
+          </nav>
+          <div class="dreams__shelf" id="dream-shelf" aria-label="VHS selection shelf" tabindex="0">
+            <div class="dreams__stage" id="dream-stage"></div>
+            <button class="dreams__play" id="dream-play" type="button" aria-label="Open the selected tape">
+              <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 0l11 6-11 6z" fill="currentColor"/></svg>
+            </button>
+            <button class="dreams__arrow dreams__arrow--l" id="dream-prev" type="button" aria-label="Previous tape">
+              <svg viewBox="0 0 18 10" aria-hidden="true"><path d="M5 1L1 5l4 4M1 5h17" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+            </button>
+            <button class="dreams__arrow dreams__arrow--r" id="dream-next" type="button" aria-label="Next tape">
+              <svg viewBox="0 0 18 10" aria-hidden="true"><path d="M13 1l4 4-4 4M17 5H0" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+            </button>
           </div>
 
-          <div class="compare-controls">
-            <div class="compare-pairs" role="group" aria-label="Select comparison pair">
-              <button type="button" data-compare-pair="kyoto" aria-pressed="true">Kaleido · Kyoto Alley</button>
-              <button type="button" data-compare-pair="cafe29v8" aria-pressed="false">2.9V8 · Warm Café</button>
-              <button type="button" data-compare-pair="hands" aria-pressed="false">Kaleido · Hand Anatomy</button>
-            </div>
-            <div class="compare-modes" role="group" aria-label="Inspection mode">
-              <button type="button" data-compare-mode="split" aria-pressed="true">Split Curtain</button>
-              <button type="button" data-compare-mode="spotlight" aria-pressed="false">Spotlight Lens</button>
-            </div>
-          </div>
-
-          <div class="compare-grid">
-            <div class="compare-viewport" data-compare-viewport>
-              <img class="compare-layer compare-layer--before" data-compare-before alt="" width="720" height="1052" loading="lazy" decoding="async" />
-              <img class="compare-layer compare-layer--after" data-compare-after alt="" width="720" height="1052" loading="lazy" decoding="async" />
-              <span class="compare-tag compare-tag--before">Before · Leaked SDXL</span>
-              <span class="compare-tag compare-tag--after">After · KIREA Auto-Preset</span>
-              <div class="compare-lens-ring" aria-hidden="true"></div>
-              <div class="compare-divider" aria-hidden="true"></div>
-              <button
-                type="button"
-                class="compare-handle"
-                data-compare-handle
-                role="slider"
-                aria-label="Drag to compare before and after render"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow="50"
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18-6-6 6-6"/><path d="m15 6 6 6-6 6"/></svg>
-              </button>
-            </div>
-
-            <aside class="compare-readout">
-              <div class="compare-readout__top">
-                <span class="compare-readout__eyebrow" data-compare-eyebrow>Prompt B · Seed 420420 · Full-body anatomy &amp; color</span>
-                <h3 data-compare-title>From neon distortion to golden-hour fidelity.</h3>
-                <p class="compare-readout__desc" data-compare-desc>
-                  When SDXL settings leaked into Anima flow-matching models, colors clipped neon green and cyan and full-body boots broke perspective. KIREA's zero-leak preset switch restores natural lighting, olive fabric, and clean anatomy automatically.
-                </p>
-
-                <div class="compare-diff-cards">
-                  <div class="compare-diff-card compare-diff-card--before">
-                    <span class="compare-diff-card__k">Before</span>
-                    <code data-compare-before-spec>dpmpp_2m_sde / karras · 28s · CFG 6.5</code>
-                    <p data-compare-before-note>Leaked SDXL defaults &amp; generic negative prompt. Blown sky, wrong jacket color, distorted perspective (27.6s).</p>
-                  </div>
-                  <div class="compare-diff-card compare-diff-card--after">
-                    <span class="compare-diff-card__k">After · KIREA</span>
-                    <code data-compare-after-spec>er_sde / sgm_uniform · 30s · CFG 4.8</code>
-                    <p data-compare-after-note>Verified Kaleido preset &amp; Anima negative. Accurate olive jacket, warm lanterns, crisp anatomy (21.9s).</p>
-                  </div>
-                </div>
-              </div>
-
-              <div class="compare-parity-strip">
-                <div class="compare-parity-item">
-                  <strong>MSE = 0.0</strong>
-                  <span>Bit-exact ComfyUI graph parity</span>
-                </div>
-                <div class="compare-parity-item">
-                  <strong>18 / 18</strong>
-                  <span>Installed Anima models tuned</span>
-                </div>
-                <div class="compare-parity-item">
-                  <strong>0 Leaks</strong>
-                  <span>Verified per-model switching</span>
-                </div>
-              </div>
-            </aside>
+          <div class="dreams__cap" aria-live="polite">
+            <span class="dreams__ln dreams__cap-t" id="dream-cap-t"></span>
+            <span class="dreams__ln dreams__cap-s" id="dream-cap-s"></span>
+            <span class="dreams__ln dreams__cap-y" id="dream-cap-y"></span>
           </div>
         </div>
-      </section>
 
-      <section
-        class="evolution"
-        id="engineering"
-        data-sc-act="flow"
-        data-sc-drift="#0f1015"
-        aria-labelledby="evolution-title"
-        data-nav-section="engineering"
-        tabindex="-1"
-      >
-        <div class="shell">
-          <div class="evolution__head">
-            <p class="sc-label">Engineering evolution · M00.5 → M09</p>
-            <h2 id="evolution-title" class="sr-only">Electron retired. Rebuilt in Rust and Tauri 2.</h2>
-            <p class="word-fill" data-word-fill>
-              We permanently retired Electron, rebuilt the entire desktop backend in Rust and Tauri 2, and engineered a hardware-aware Resource Engine that leaves your GPU free for the work that matters.
-            </p>
+        <footer class="dreams__foot">
+          <span>© KIREA Studio · VHS Selection</span>
+          <span>Drag · ← → · Click a tape to open</span>
+        </footer>
+
+        <div class="dreams__detail" id="dream-detail" data-lenis-prevent role="dialog" aria-modal="true" aria-label="VHS selection detail" aria-hidden="true">
+          <button class="dreams__close" id="dream-close" type="button">Close</button>
+          <div class="dreams__dlogo" aria-hidden="true">
+            <img src="./assets/brand/logoAsset-2.svg" width="32" height="32" alt="" />
+            <span>KIREA STUDIO</span>
           </div>
-
-          <div class="metrics-grid" data-sc-in data-sc-stagger="70">
-            <article class="metric-card">
-              <span class="metric-card__value" data-count-up="9.48" data-decimals="2" data-suffix=" MB">9.48 MB</span>
-              <span class="metric-card__delta">−93.5% vs 146 MB Electron</span>
-              <p class="metric-card__label">Native NSIS installer (<code>9,937,419</code> bytes), including <code>7za.exe</code> and training adapter.</p>
-            </article>
-            <article class="metric-card">
-              <span class="metric-card__value" data-count-up="467" data-decimals="0" data-suffix=" ms">467 ms</span>
-              <span class="metric-card__delta">381 ms best · 0.29% idle CPU</span>
-              <p class="metric-card__label">Median renderer-ready startup across 5 matched runs on Windows 11.</p>
-            </article>
-            <article class="metric-card">
-              <span class="metric-card__value" data-count-up="4.1" data-decimals="1" data-suffix=" ms">4.1 ms</span>
-              <span class="metric-card__delta">21.5× faster than M00 baseline</span>
-              <p class="metric-card__label">SQLite WAL Library search across 710 records; favorites filter in 1.9 ms.</p>
-            </article>
-            <article class="metric-card">
-              <span class="metric-card__value" data-count-up="6.66" data-decimals="2" data-prefix="+" data-suffix=" GB">+6.66 GB</span>
-              <span class="metric-card__delta">+2.47 GB RAM on stop</span>
-              <p class="metric-card__label">Instant VRAM reclaim via <code>/free</code>, zero orphan Python or ComfyUI processes.</p>
-            </article>
+          <div class="dreams__txtcol">
+            <span class="dreams__ln dreams__ds" id="dream-dS"></span>
+            <h3 class="dreams__dtitle"><span class="dreams__ln" id="dream-dT"></span></h3>
+            <span class="dreams__ln dreams__dm" id="dream-dM"></span>
+            <p class="dreams__syn"><span class="dreams__ln" id="dream-dP"></span></p>
+            <span class="dreams__ln dreams__credit">Painted in-house · Rust + Tauri 2 · KIREA atelier</span>
+            <span class="dreams__ln"><button class="dreams__watch" id="dream-watch" type="button">Open workspace</button></span>
           </div>
-
-          <div class="compare-panel" data-sc-in data-sc-stagger="60">
-            <div class="compare-panel__head">
-              <h3>Legacy Electron v1.1.1 vs Native Rust / Tauri 2 (M09 RC)</h3>
-              <span class="compare-panel__meta">RTX 4070 Ti SUPER · 32 GB RAM · 5-run medians</span>
-            </div>
-            <div class="compare-rows">
-              <div class="compare-row">
-                <div class="compare-row__label">
-                  <strong>NSIS Installer</strong>
-                  <span>146.9 MB → 9.48 MB</span>
-                </div>
-                <div class="compare-bars">
-                  <div class="compare-bar compare-bar--old" style="--bar:100%"><span>Electron · 146.9 MB</span></div>
-                  <div class="compare-bar compare-bar--new" style="--bar:6.5%"><span>Tauri 2 · 9.48 MB</span></div>
-                </div>
-              </div>
-              <div class="compare-row">
-                <div class="compare-row__label">
-                  <strong>Idle Tree Private RAM*</strong>
-                  <span>2,892 MiB → 238.5 MiB</span>
-                </div>
-                <div class="compare-bars">
-                  <div class="compare-bar compare-bar--old" style="--bar:100%"><span>Electron (eager ComfyUI) · 2,892 MiB</span></div>
-                  <div class="compare-bar compare-bar--new" style="--bar:8.2%"><span>Tauri 2 (lazy start) · 238.5 MiB</span></div>
-                </div>
-              </div>
-              <div class="compare-row">
-                <div class="compare-row__label">
-                  <strong>Library Search API</strong>
-                  <span>88 ms (M00) → 4.1 ms</span>
-                </div>
-                <div class="compare-bars">
-                  <div class="compare-bar compare-bar--old" style="--bar:100%"><span>M00 unindexed · 88 ms</span></div>
-                  <div class="compare-bar compare-bar--new" style="--bar:4.7%"><span>M09 SQLite WAL · 4.1 ms</span></div>
-                </div>
-              </div>
-              <div class="compare-row">
-                <div class="compare-row__label">
-                  <strong>Library UI Settle</strong>
-                  <span>556 ms (M00) → 67.3 ms</span>
-                </div>
-                <div class="compare-bars">
-                  <div class="compare-bar compare-bar--old" style="--bar:100%"><span>M00 uncapped · 556 ms</span></div>
-                  <div class="compare-bar compare-bar--new" style="--bar:12.1%"><span>M09 paginated (60 cards) · 67.3 ms</span></div>
-                </div>
-              </div>
-            </div>
-            <p class="compare-panel__note">
-              *Electron eagerly spawned ComfyUI Python at launch (~982 MiB WS / 2,517 MiB private); Tauri 2 uses lazy-start on first job. Comparing app shells alone, Tauri 2 lowers private RAM ~37% (~360 → 229 MiB). Verified gates: <strong>281 JS + 182 Rust unit tests</strong>, exact <strong>156/156/156</strong> Tauri ACL command parity, <strong>20/20</strong> installer lifecycle, and <strong>31/31</strong> updater checks.
-            </p>
+          <div class="dreams__poster">
+            <svg id="dream-psvg" viewBox="0 0 474 900" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+              <defs>
+                <filter id="dream-inkf" x="-30%" y="-30%" width="160%" height="160%">
+                  <feTurbulence type="fractalNoise" baseFrequency=".011" numOctaves="3" seed="7"/>
+                  <feDisplacementMap in="SourceGraphic" scale="120" xChannelSelector="R" yChannelSelector="G"/>
+                </filter>
+                <mask id="dream-inkm" maskUnits="userSpaceOnUse" x="-200" y="-200" width="874" height="1300"><g filter="url(#dream-inkf)" id="dream-blobs"></g></mask>
+              </defs>
+              <clipPath id="dream-pclip"><rect width="474" height="900"/></clipPath>
+              <g clip-path="url(#dream-pclip)">
+                <image id="dream-pimg" href="" x="0" y="0" width="474" height="900" preserveAspectRatio="xMidYMid slice" mask="url(#dream-inkm)"/>
+              </g>
+            </svg>
           </div>
         </div>
       </section>
@@ -871,7 +669,7 @@
                 target="_blank"
                 rel="noreferrer"
               >
-                Read the architecture <span class="ext" aria-hidden="true">↗</span>
+                Read the architecture
               </a>
             </div>
 
@@ -886,16 +684,18 @@
                   sizes="min(49vw, 719px)"
                   width="1254"
                   height="1176"
-                  alt="An old walnut workbench, paper and tools catch late daylight beside a tall atelier window."
-                  loading="lazy"
+                  alt="Dreamlike oil painting of a private atelier desk by a tall window, where a drawing of a floating city lifts off the page in golden motes."
+                  loading="lazy" fetchpriority="low"
                   decoding="async"
                 />
               </picture>
-              <figcaption>Local Studio · original artwork</figcaption>
+              <figcaption>Local Studio · Oil on Canvas · Loopback Only</figcaption>
             </figure>
           </div>
         </div>
       </section>
+
+      <div class="oil-divider" aria-hidden="true"><span></span></div>
 
       <section
         class="setup"
@@ -969,7 +769,7 @@
                 target="_blank"
                 rel="noreferrer"
               >
-                Runtime compatibility notes <span class="ext" aria-hidden="true">↗</span>
+                Runtime compatibility notes
               </a>
             </div>
 
@@ -1001,6 +801,7 @@
         </div>
       </section>
 
+      <footer class="site-footer">
       <section
         class="close"
         id="download"
@@ -1023,7 +824,7 @@
               width="1504"
               height="940"
               alt=""
-              loading="lazy"
+              loading="lazy" fetchpriority="low"
               decoding="async"
               data-sc-parallax="0.12"
             />
@@ -1031,27 +832,22 @@
           <div class="close__scrim" aria-hidden="true"></div>
 
           <div class="shell close__inner">
-            <div class="download-card" data-sc-cue="0 1 0 0">
+            <div class="download-card">
               <p class="sc-label download-card__label">Kirea Studio v1.1.1</p>
               <h2 id="download-title" class="download-card__title">Your universe, on your machine.</h2>
               <p class="download-card__platform">Windows 10/11 · x64 · 9.5 MB · Rust + Tauri 2</p>
               <a
-                class="button button--dark download-card__button"
+                class="button button--primary download-card__button"
                 href="https://github.com/kaelharris/kirea-studio/releases/download/v1.1.1/Kirea-Studio-Setup-1.1.1-win-x64.exe"
               >
                 Download for Windows
               </a>
-              <p class="download-card__fine">
-                Unsigned installer. Verify the SHA-256 published on the
-                <a href="https://github.com/kaelharris/kirea-studio/releases/latest">release page</a>
-                before running.
-              </p>
               <div class="download-card__links">
                 <a href="https://github.com/kaelharris/kirea-studio/releases/latest" target="_blank" rel="noreferrer">
-                  Release notes &amp; SHA-256 <span aria-hidden="true">↗</span>
+                  Release notes &amp; SHA-256
                 </a>
                 <a href="https://github.com/kaelharris/kirea-studio/releases" target="_blank" rel="noreferrer">
-                  All releases <span aria-hidden="true">↗</span>
+                  All releases
                 </a>
               </div>
             </div>
@@ -1059,7 +855,6 @@
         </div>
       </section>
 
-      <footer class="site-footer">
         <div class="shell site-footer__inner">
           <div class="site-footer__grid">
             <div class="site-footer__brand">
@@ -1070,7 +865,7 @@
               <p>Lightweight, local-first AI creative studio for Windows built on Rust + Tauri 2: Create, Canvas, Motion, Model Hub, Library, Training, and System.</p>
               <a class="button button--quiet button--small" href="https://github.com/kaelharris/kirea-studio" target="_blank" rel="noreferrer">
                 <img class="brand-icon" src="./assets/brand/github-mark.svg" width="16" height="16" alt="" />
-                View on GitHub <span aria-hidden="true">↗</span>
+                View on GitHub
               </a>
             </div>
 
@@ -1079,27 +874,18 @@
               <a href="#top">Overview</a>
               <a href="#studios">Workspaces</a>
               <a href="#tour">Live Demo</a>
-              <a href="#engineering">Engineering</a>
+              <a href="#dreams">VHS Selection</a>
               <a href="#local">Local-first</a>
               <a href="#requirements">Requirements</a>
             </div>
 
             <div class="site-footer__column">
               <h2>Resources</h2>
-              <a href="https://github.com/kaelharris/kirea-studio/tree/main/docs" target="_blank" rel="noreferrer">Documentation <span aria-hidden="true">↗</span></a>
-              <a href="https://github.com/kaelharris/kirea-studio/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">Architecture <span aria-hidden="true">↗</span></a>
-              <a href="https://github.com/kaelharris/kirea-studio/releases/latest" target="_blank" rel="noreferrer">Releases <span aria-hidden="true">↗</span></a>
-              <a href="https://github.com/kaelharris/kirea-studio/issues" target="_blank" rel="noreferrer">Issues <span aria-hidden="true">↗</span></a>
-              <a href="https://github.com/kaelharris/kirea-studio/blob/main/LICENSE" target="_blank" rel="noreferrer">License <span aria-hidden="true">↗</span></a>
-            </div>
-
-            <div class="site-footer__column site-footer__download">
-              <h2>Download</h2>
-              <p class="site-footer__version">Kirea Studio v1.1.1</p>
-              <p>Windows 10/11 · x64 · 9.5 MB · Rust + Tauri 2</p>
-              <a class="button button--primary button--small" href="https://github.com/kaelharris/kirea-studio/releases/download/v1.1.1/Kirea-Studio-Setup-1.1.1-win-x64.exe">
-                Download for Windows
-              </a>
+              <a href="https://github.com/kaelharris/kirea-studio/tree/main/docs" target="_blank" rel="noreferrer">Documentation</a>
+              <a href="https://github.com/kaelharris/kirea-studio/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">Architecture</a>
+              <a href="https://github.com/kaelharris/kirea-studio/releases/latest" target="_blank" rel="noreferrer">Releases</a>
+              <a href="https://github.com/kaelharris/kirea-studio/issues" target="_blank" rel="noreferrer">Issues</a>
+              <a href="https://github.com/kaelharris/kirea-studio/blob/main/LICENSE" target="_blank" rel="noreferrer">License</a>
             </div>
           </div>
         </div>
@@ -1107,9 +893,6 @@
         <div class="site-footer__bottom">
           <div class="shell site-footer__bottom-row">
             <p class="site-footer__copyright">© 2026 kaellabsstudio. Kirea Studio is MIT licensed.</p>
-            <a class="site-footer__studio-link" href="https://kaellabsstudio.com/">
-              A Kael Labs Studio product <span aria-hidden="true">↗</span>
-            </a>
           </div>
         </div>
       </footer>
@@ -1122,7 +905,7 @@
       </a>
     </main>
 
-    <dialog class="lightbox" data-lightbox aria-labelledby="lightbox-caption">
+    <dialog class="lightbox" data-lightbox data-lenis-prevent aria-labelledby="lightbox-caption">
       <button class="lightbox__close" type="button" data-lightbox-close>
         <span aria-hidden="true">×</span>
         <span class="sr-only">Close screenshot</span>

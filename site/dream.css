@@ -1,0 +1,1716 @@
+/* ==========================================================================
+   KIREA Studio — Dream painting layer
+   Layered Last Supper hero, dream-painted section framing, and the
+   Renaissance-film inspired "Dream Archive" coverflow shelf.
+   ========================================================================== */
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/newsreader-normal-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/newsreader-italic-latin.woff2") format("woff2");
+}
+
+/* --------------------------------------------------- Lenis smooth scroll -- */
+
+html.lenis,
+html.lenis body {
+  scroll-behavior: auto;
+}
+
+/* --------------------------------------------------- layered Last Supper hero -- */
+
+.hero__frame {
+  background:
+    radial-gradient(70% 90% at 82% 42%, rgba(78, 58, 95, 0.34), transparent 62%),
+    #0b0c11;
+}
+
+.hero__shell {
+  padding-inline: 0;
+}
+
+.hero__frame {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.hero__media.hero-scene {
+  inset: 0;
+  width: 100%;
+  overflow: hidden;
+  transform: none !important;
+  will-change: auto;
+}
+
+.hero__layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hero__layer picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.hero__layer--bg {
+  z-index: 0;
+  transform: translate3d(calc(var(--px, 0px) * -0.36), calc(var(--py, 0px) * -0.26), 0);
+}
+
+.hero__layer--bg img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 42%;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.hero__kinetic {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 2% 0 22%;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translate3d(calc(var(--px, 0px) * -0.62), calc(var(--py, 0px) * -0.38), 0);
+}
+
+.hero__kinetic-row {
+  display: block;
+  width: 120%;
+  text-align: center;
+  font-family: "Newsreader", Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(58px, 6.8vw, 112px);
+  line-height: 0.84;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  color: rgba(255, 247, 230, 0.88);
+  -webkit-text-stroke: 0.6px rgba(255, 248, 234, 0.55);
+  text-shadow:
+    0 2px 3px rgba(7, 8, 12, 0.7),
+    0 6px 18px rgba(0, 0, 0, 0.62),
+    0 18px 46px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+}
+
+.hero__kinetic-row--a {
+  transform: translateX(-6%);
+}
+
+.hero__kinetic-row--b {
+  color: rgba(249, 228, 186, 0.84);
+  -webkit-text-stroke-color: rgba(250, 231, 194, 0.5);
+  transform: translateX(7%);
+}
+
+.hero__layer--figures {
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform: translate3d(calc(var(--px, 0px) * 0.34), calc(var(--py, 0px) * 0.22), 0);
+}
+
+.hero__layer--figures img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 42%;
+  transform-origin: 50% 100%;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+/* Volumetric sunlight shafts streaming from the center arch */
+.hero__light {
+  position: absolute;
+  inset: -12% -8%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.hero__light span {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-origin: 50% 32%;
+}
+
+.hero__light--back {
+  z-index: 1;
+  opacity: 0.96;
+  transform: translate3d(calc(var(--px, 0px) * -0.5), calc(var(--py, 0px) * -0.3), 0);
+}
+
+.hero__light--back span {
+  background:
+    radial-gradient(circle at 50% 29%, rgba(255, 244, 214, 0.58) 0%, rgba(255, 222, 156, 0.24) 10%, transparent 25%),
+    conic-gradient(from 139deg at 50% 32%,
+      transparent 0deg,
+      rgba(255, 231, 176, 0.16) 4deg,
+      rgba(255, 226, 162, 0.52) 8deg,
+      rgba(255, 226, 162, 0.08) 13deg,
+      transparent 16deg,
+      rgba(255, 223, 158, 0.26) 20deg,
+      rgba(255, 232, 178, 0.66) 25deg,
+      rgba(255, 232, 178, 0.1) 30deg,
+      transparent 33deg,
+      rgba(255, 228, 168, 0.32) 37deg,
+      rgba(255, 241, 204, 0.88) 42deg,
+      rgba(255, 237, 190, 0.24) 47deg,
+      transparent 51deg,
+      rgba(255, 226, 162, 0.38) 55deg,
+      rgba(255, 231, 174, 0.7) 60deg,
+      rgba(255, 231, 174, 0.08) 66deg,
+      transparent 69deg,
+      rgba(255, 223, 158, 0.22) 73deg,
+      rgba(255, 226, 162, 0.48) 78deg,
+      rgba(255, 226, 162, 0.06) 84deg,
+      transparent 88deg);
+  -webkit-mask-image: radial-gradient(ellipse 78% 88% at 50% 30%, #000 0%, rgba(0, 0, 0, 0.86) 30%, rgba(0, 0, 0, 0.32) 62%, transparent 86%);
+  mask-image: radial-gradient(ellipse 78% 88% at 50% 30%, #000 0%, rgba(0, 0, 0, 0.86) 30%, rgba(0, 0, 0, 0.32) 62%, transparent 86%);
+  will-change: transform, opacity;
+  animation: hero-ray-drift 16s ease-in-out infinite alternate;
+}
+
+.hero__light--front {
+  z-index: 1;
+  opacity: 0.62;
+  transform: translate3d(calc(var(--px, 0px) * -0.28), calc(var(--py, 0px) * -0.16), 0);
+}
+
+.hero__light--front span {
+  background:
+    radial-gradient(circle at 50% 30%, rgba(255, 246, 220, 0.46) 0%, rgba(255, 228, 170, 0.18) 11%, transparent 28%),
+    conic-gradient(from 139deg at 50% 32%,
+      transparent 0deg,
+      rgba(255, 236, 190, 0.24) 7deg,
+      transparent 15deg,
+      rgba(255, 234, 184, 0.36) 25deg,
+      transparent 34deg,
+      rgba(255, 242, 208, 0.62) 42deg,
+      transparent 51deg,
+      rgba(255, 234, 184, 0.36) 60deg,
+      transparent 69deg,
+      rgba(255, 236, 190, 0.24) 78deg,
+      transparent 88deg);
+  -webkit-mask-image: radial-gradient(ellipse 82% 92% at 50% 32%, #000 0%, rgba(0, 0, 0, 0.72) 34%, rgba(0, 0, 0, 0.24) 66%, transparent 90%);
+  mask-image: radial-gradient(ellipse 82% 92% at 50% 32%, #000 0%, rgba(0, 0, 0, 0.72) 34%, rgba(0, 0, 0, 0.24) 66%, transparent 90%);
+  will-change: transform, opacity;
+  animation: hero-ray-drift 21s ease-in-out -7s infinite alternate-reverse;
+}
+
+@keyframes hero-ray-drift {
+  0% {
+    transform: rotate(-1.4deg) translate3d(-0.4%, 0, 0) scale(1.02);
+    opacity: 0.82;
+  }
+
+  50% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: rotate(1.6deg) translate3d(0.5%, 0.4%, 0) scale(1.045);
+    opacity: 0.88;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero__light span {
+    animation: none !important;
+  }
+}
+
+/* Animated volumetric fog drifting through the hero light */
+.hero__fog {
+  position: absolute;
+  inset: -6% -6%;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.hero__fog-layer {
+  position: absolute;
+  inset: -15%;
+  display: block;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.hero__fog-layer--a {
+  background:
+    radial-gradient(36% 28% at 49% 50%, rgba(255, 228, 178, 0.3), transparent 72%),
+    radial-gradient(30% 24% at 64% 68%, rgba(255, 212, 152, 0.18), transparent 72%),
+    radial-gradient(34% 26% at 30% 44%, rgba(196, 188, 232, 0.15), transparent 74%);
+  opacity: 0.72;
+  animation: hero-fog-a 36s ease-in-out infinite alternate;
+}
+
+.hero__fog-layer--b {
+  background:
+    radial-gradient(42% 30% at 22% 72%, rgba(214, 206, 240, 0.22), transparent 74%),
+    radial-gradient(38% 28% at 78% 66%, rgba(255, 222, 176, 0.2), transparent 74%),
+    radial-gradient(46% 26% at 52% 84%, rgba(255, 238, 208, 0.18), transparent 76%);
+  opacity: 0.6;
+  animation: hero-fog-b 48s ease-in-out -12s infinite alternate;
+}
+
+.hero__fog-layer--c {
+  background:
+    radial-gradient(62% 22% at 50% 82%, rgba(255, 238, 210, 0.2), transparent 76%),
+    radial-gradient(34% 20% at 18% 62%, rgba(204, 198, 238, 0.15), transparent 76%),
+    radial-gradient(32% 22% at 82% 58%, rgba(255, 220, 170, 0.15), transparent 76%);
+  opacity: 0.56;
+  animation: hero-fog-c 58s ease-in-out -24s infinite alternate-reverse;
+}
+
+@keyframes hero-fog-a {
+  0% {
+    transform: translate3d(-4%, 1%, 0) scale(1.02);
+    opacity: 0.44;
+  }
+
+  50% {
+    opacity: 0.68;
+  }
+
+  100% {
+    transform: translate3d(4%, -2%, 0) scale(1.08);
+    opacity: 0.54;
+  }
+}
+
+@keyframes hero-fog-b {
+  0% {
+    transform: translate3d(3%, -1%, 0) scale(1.05);
+    opacity: 0.42;
+  }
+
+  50% {
+    opacity: 0.62;
+  }
+
+  100% {
+    transform: translate3d(-4%, 1.5%, 0) scale(1.01);
+    opacity: 0.46;
+  }
+}
+
+@keyframes hero-fog-c {
+  0% {
+    transform: translate3d(-2.5%, 0.5%, 0) scaleX(1.03);
+    opacity: 0.34;
+  }
+
+  50% {
+    opacity: 0.52;
+  }
+
+  100% {
+    transform: translate3d(2.5%, -1%, 0) scaleX(1.08);
+    opacity: 0.4;
+  }
+}
+
+.hero__layer--fg {
+  z-index: 3;
+  background:
+    linear-gradient(0deg, rgba(9, 10, 14, 0.2) 0%, rgba(9, 10, 14, 0.05) 7%, transparent 15%),
+    radial-gradient(125% 95% at 52% 36%, transparent 62%, rgba(7, 8, 12, 0.32) 100%);
+  transform: translate3d(calc(var(--px, 0px) * -0.34), calc(var(--py, 0px) * 0.22), 0);
+}
+
+.hero__media.hero-scene .hero__haze {
+  inset: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: auto;
+  opacity: 0.7;
+  filter: none;
+  background:
+    radial-gradient(44% 46% at 53% 34%, rgba(255, 214, 150, 0.16), transparent 68%),
+    radial-gradient(54% 44% at 22% 76%, rgba(8, 9, 14, 0.2), transparent 72%);
+}
+
+/* Floating dust motes caught in the hero light (behind the figures) */
+.hero__particles {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0.92;
+  transform: translate3d(calc(var(--px, 0px) * 0.16), calc(var(--py, 0px) * 0.1), 0);
+  will-change: transform;
+}
+
+.hero.is-offscreen .hero__light span,
+.hero.is-offscreen .hero__fog-layer {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero__particles {
+    opacity: 0.78;
+  }
+}
+
+/* ------------------------------------------------ enlarged hands-open muse -- */
+
+.studios.is-orbit .orrery__hub {
+  width: min(76vw, 1160px, clamp(260px, calc(158vh - 380px), 96vh));
+}
+
+.studios.is-stack .orrery__hub {
+  width: min(96vw, 680px);
+}
+
+/* ------------------------------------------------------- Dream Archive shelf -- */
+
+.dreams {
+  --dream-H: min(48vh, 34vw);
+  --dream-paper: #ede8dc;
+  --dream-ink: #1a1814;
+  --dream-gold: #d6c6a8;
+  --dream-blue: #2c50c8;
+  --dream-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: relative;
+  height: 100svh;
+  min-height: 680px;
+  overflow: clip;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background:
+    radial-gradient(70% 62% at 50% 46%, #181824 0%, #0f1017 54%, #090a0f 100%);
+  user-select: none;
+}
+
+.dreams__grain {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0.5;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .55  0 0 0 0 .52  0 0 0 0 .48  0 0 0 .18 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.dreams__ghost {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  z-index: 0;
+  transform: translate(-50%, -50%);
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-weight: 300;
+  font-size: clamp(140px, 26vw, 380px);
+  line-height: 0.8;
+  letter-spacing: -0.05em;
+  color: rgba(214, 198, 168, 0.045);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.dreams__top {
+  position: absolute;
+  top: clamp(88px, 11vh, 110px);
+  left: var(--gutter);
+  right: var(--gutter);
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px 48px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.dreams__heading .sc-label {
+  margin: 0 0 10px;
+  color: var(--sand);
+}
+
+.dreams__title {
+  margin: 0;
+  font-family: "Newsreader", Georgia, serif;
+  font-weight: 300;
+  font-size: clamp(34px, 4.1vw, 62px);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  color: var(--fg);
+}
+
+.dreams__lede {
+  max-width: 40ch;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  text-align: right;
+  text-wrap: pretty;
+}
+
+.dreams__deck {
+  position: absolute;
+  top: clamp(156px, 20vh, 198px);
+  bottom: 42px;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.dreams__tabs {
+  position: relative;
+  z-index: 22;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid rgba(245, 243, 238, 0.2);
+  border-radius: 999px;
+  background: rgba(13, 14, 19, 0.62);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.dreams__tabs button {
+  position: relative;
+  z-index: 1;
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.4s var(--dream-ease);
+}
+
+.dreams__tabs button.is-on {
+  color: #17181c;
+}
+
+.dreams__tabs button:focus-visible {
+  outline: 2px solid var(--dream-gold);
+  outline-offset: 2px;
+}
+
+.dreams__tabs-ind {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--dream-gold);
+  box-shadow: 0 6px 20px -8px rgba(214, 198, 168, 0.7);
+  transition: transform 0.6s var(--dream-ease), width 0.6s var(--dream-ease);
+}
+
+.dreams__shelf {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  height: calc(var(--dream-H) + 96px);
+  perspective: 2200px;
+  perspective-origin: 50% 50%;
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.dreams__shelf:active {
+  cursor: grabbing;
+}
+
+.dreams__shelf:focus-visible {
+  outline: 2px solid rgba(214, 198, 168, 0.65);
+  outline-offset: -4px;
+  border-radius: 16px;
+}
+
+.dreams__shelf::before {
+  content: "";
+  position: absolute;
+  left: clamp(8px, 4vw, 56px);
+  right: clamp(8px, 4vw, 56px);
+  top: calc(50% + var(--dream-H) * 0.5 + 8px);
+  z-index: 1;
+  height: 16px;
+  border-radius: 4px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 12%, transparent 20%),
+    linear-gradient(180deg, #2a2830 0%, #1a1920 45%, #0b0b10 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 28px -12px rgba(0, 0, 0, 0.85);
+}
+
+.dreams__stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  transform-style: preserve-3d;
+}
+
+.dreams__tape {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-style: preserve-3d;
+  will-change: transform;
+  cursor: pointer;
+}
+
+.dreams__face {
+  position: absolute;
+  top: calc(var(--dream-H) / -2);
+  height: var(--dream-H);
+  border-radius: 8px;
+  backface-visibility: hidden;
+}
+
+.dreams__face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #000;
+  opacity: var(--shade, 0);
+  pointer-events: none;
+}
+
+.dreams__face--sp {
+  width: var(--ws);
+  left: calc(var(--ws) / -2);
+  overflow: hidden;
+  border-radius: 6px;
+  transform: translateZ(calc(var(--d) / 2));
+  background-color: #0b0c11;
+  background-image:
+    linear-gradient(180deg, rgba(8, 9, 14, 0.58) 0%, rgba(8, 9, 14, 0.82) 100%),
+    var(--art);
+  background-repeat: no-repeat;
+  background-size: 100% 100%, auto 100%;
+  background-position: center, 22% center;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    8px 20px 34px -16px rgba(0, 0, 0, 0.75);
+}
+
+.dreams__spine-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(180deg);
+  writing-mode: vertical-rl;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: rgba(245, 243, 238, 0.84);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.dreams__face--cv {
+  width: var(--d);
+  left: calc(var(--d) / -2);
+  overflow: visible;
+  background: none;
+  transform: rotateY(90deg) translateZ(calc(var(--ws) / 2));
+  box-shadow:
+    0 36px 74px -30px rgba(0, 0, 0, 0.9),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.dreams__face--cv::after {
+  z-index: 5;
+  border-radius: 8px;
+  background: #05060a;
+  opacity: var(--shade, 0);
+}
+
+.dreams__case {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 7px 7px 6px;
+  overflow: hidden;
+  border: 1px solid rgba(245, 243, 238, 0.22);
+  border-radius: 8px;
+  background:
+    linear-gradient(160deg, #34343d 0%, #1b1c23 28%, #101117 62%, #08090d 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 30px 60px -28px rgba(0, 0, 0, 0.95);
+}
+
+.dreams__case::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 0;
+  height: 3px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 6px, transparent 6px 12px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.dreams__case-art {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  background: #0b0c10;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.dreams__case-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 45%;
+  transition: transform 700ms var(--dream-ease);
+}
+
+.dreams__tape:hover .dreams__case-art img {
+  transform: scale(1.045);
+}
+
+.dreams__case-tag {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 2;
+  padding: 3px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 3px;
+  background: rgba(10, 11, 15, 0.78);
+  color: var(--dream-gold);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.dreams__case-index {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: rgba(245, 243, 238, 0.84);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+}
+
+.dreams__case-label {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  margin-top: 6px;
+  padding: 8px 9px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 3px;
+  background: linear-gradient(180deg, #f2ecdf 0%, #ded4bf 100%);
+  color: #19171c;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 1px 0 rgba(0, 0, 0, 0.4);
+}
+
+.dreams__case-title {
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: clamp(11px, 1.05vw, 14px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dreams__case-sub {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: clamp(7.5px, 0.72vw, 9px);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.07em;
+  color: #5d5342;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dreams__play {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + var(--dream-H, 360px) * 0.5 + 12px);
+  z-index: 24;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  border: 1px solid rgba(214, 198, 168, 0.75);
+  background: rgba(13, 14, 19, 0.66);
+  color: var(--dream-gold);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+  transform: scale(0);
+  transition: background-color 260ms var(--ease), color 260ms var(--ease), border-color 260ms var(--ease);
+}
+
+.dreams__play:hover {
+  background: var(--dream-gold);
+  color: #17181c;
+}
+
+.dreams__play svg {
+  width: 12px;
+  height: 12px;
+  margin-left: 2px;
+}
+
+.dreams__arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 22;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 50%;
+  border: 1px solid rgba(245, 243, 238, 0.18);
+  background: rgba(13, 14, 19, 0.42);
+  color: var(--fg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: border-color 240ms var(--ease), background-color 240ms var(--ease), transform 240ms var(--ease);
+}
+
+.dreams__arrow:hover {
+  border-color: rgba(214, 198, 168, 0.75);
+  background: rgba(214, 198, 168, 0.13);
+  transform: scale(1.06);
+}
+
+.dreams__arrow svg {
+  width: 18px;
+  height: 10px;
+}
+
+.dreams__arrow--l {
+  left: clamp(12px, 3vw, 34px);
+}
+
+.dreams__arrow--r {
+  right: clamp(12px, 3vw, 34px);
+}
+
+.dreams__cap {
+  position: relative;
+  z-index: 20;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  min-height: 86px;
+  pointer-events: none;
+}
+
+.dreams__ln {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+.dreams__ln>span {
+  display: block;
+}
+
+.dreams__ln>span+span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+}
+
+.dreams__cap-t {
+  width: min(90vw, 760px);
+  min-width: 12ch;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: clamp(26px, 2.6vw, 38px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  text-align: center;
+  color: var(--fg);
+}
+
+.dreams__cap-s {
+  min-width: 30ch;
+  color: var(--dream-gold);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.dreams__cap-y {
+  min-width: 6ch;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.dreams__foot {
+  position: absolute;
+  left: var(--gutter);
+  right: var(--gutter);
+  bottom: 20px;
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--subtle);
+  pointer-events: none;
+}
+
+/* Detail sheet: warm paper grows out of the cover, poster bleeds in like ink */
+.dreams__detail {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4vw;
+  padding: 104px 6vw 52px 7vw;
+  overflow: hidden;
+  background:
+    radial-gradient(60% 70% at 80% 40%, rgba(214, 198, 168, 0.25), transparent 70%),
+    var(--dream-paper);
+  color: var(--dream-ink);
+  visibility: hidden;
+}
+
+.dreams__detail.is-open {
+  visibility: visible;
+}
+
+.dreams__close {
+  position: absolute;
+  left: 32px;
+  top: 28px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid rgba(20, 20, 20, 0.85);
+  background: transparent;
+  color: var(--dream-ink);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 200ms var(--dream-ease), color 200ms var(--dream-ease);
+}
+
+.dreams__close:hover {
+  background: var(--dream-ink);
+  color: var(--dream-paper);
+}
+
+.dreams__dlogo {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+  color: var(--dream-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+.dreams__dlogo img {
+  display: block;
+  border-radius: 7px;
+}
+
+.dreams__txtcol {
+  align-self: center;
+  display: grid;
+  gap: 16px;
+  max-width: 520px;
+  padding-top: 20px;
+}
+
+.dreams__ds {
+  color: var(--dream-blue);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.dreams__dtitle {
+  margin: 0;
+  overflow: hidden;
+  padding-bottom: 0.06em;
+  font-family: "Newsreader", Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(44px, 5.4vw, 84px);
+  line-height: 0.96;
+  letter-spacing: -0.025em;
+}
+
+.dreams__dm {
+  color: #6d685d;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dreams__syn {
+  margin: 0;
+  max-width: 44ch;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 17px;
+  line-height: 1.5;
+  color: #26241f;
+}
+
+.dreams__credit {
+  color: #6d685d;
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 15px;
+}
+
+.dreams__watch {
+  justify-self: start;
+  margin-top: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--dream-blue);
+  background: transparent;
+  color: var(--dream-blue);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 240ms var(--dream-ease), color 240ms var(--dream-ease);
+}
+
+.dreams__watch:hover {
+  background: var(--dream-blue);
+  color: #fff;
+}
+
+.dreams__poster {
+  align-self: center;
+  justify-self: center;
+  height: min(100%, 78vh);
+  max-width: 100%;
+  aspect-ratio: 474 / 900;
+  filter: drop-shadow(0 34px 54px rgba(20, 16, 10, 0.26));
+}
+
+.dreams__poster svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dreams__detail .dreams__ln {
+  transform: translateY(110%);
+}
+
+@media (max-width: 860px) {
+  .dreams__lede {
+    display: none;
+  }
+
+  .dreams {
+    --dream-H: min(58vw, 35svh);
+    min-height: 620px;
+  }
+
+  .dreams__top {
+    top: 86px;
+  }
+
+  .dreams__title {
+    font-size: clamp(30px, 8vw, 40px);
+  }
+
+  .dreams__deck {
+    top: 166px;
+    bottom: 38px;
+  }
+
+  .dreams__tabs {
+    max-width: calc(100vw - 28px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .dreams__tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dreams__tabs button {
+    padding: 0 10px;
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+
+  .dreams__arrow--l {
+    left: 8px;
+  }
+
+  .dreams__arrow--r {
+    right: 8px;
+  }
+
+  .dreams__case {
+    padding: 5px 5px 4px;
+    border-radius: 6px;
+  }
+
+  .dreams__case-label {
+    min-height: 44px;
+    padding: 6px 7px 5px;
+    margin-top: 4px;
+  }
+
+  .dreams__case-title {
+    font-size: 11px;
+  }
+
+  .dreams__case-sub {
+    font-size: 8px;
+  }
+
+  .dreams__case-tag {
+    top: 5px;
+    left: 5px;
+    padding: 2px 4px;
+    font-size: 7px;
+  }
+
+  .dreams__case-index {
+    top: 5px;
+    right: 5px;
+    font-size: 8px;
+  }
+
+  .dreams__foot {
+    bottom: 14px;
+    font-size: 8.5px;
+  }
+
+  .dreams__foot span:last-child {
+    display: none;
+  }
+
+  .dreams__detail {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+    gap: 22px;
+    padding: 82px 22px 40px;
+    overflow-y: auto;
+    align-content: start;
+  }
+
+  .dreams__close {
+    left: 16px;
+    top: 20px;
+  }
+
+  .dreams__dlogo {
+    top: 16px;
+    height: 64px;
+    font-size: 8px;
+  }
+
+  .dreams__dlogo img {
+    width: 24px;
+    height: 24px;
+  }
+
+  .dreams__poster {
+    order: -1;
+    height: 46svh;
+  }
+
+  .dreams__txtcol {
+    padding-top: 0;
+    gap: 12px;
+  }
+
+  .dreams__dtitle {
+    font-size: 44px;
+  }
+
+  .dreams__syn {
+    font-size: 16px;
+  }
+}
+
+@media (min-width: 861px) and (max-height: 800px) {
+  .dreams {
+    --dream-H: min(40vh, 30vw);
+  }
+}
+
+@media (max-width: 860px) and (max-height: 740px) {
+  .dreams {
+    --dream-H: min(52vw, 30svh);
+  }
+
+  .dreams__deck {
+    top: 152px;
+    gap: 4px;
+  }
+
+  .dreams__cap {
+    min-height: 74px;
+  }
+
+  .dreams__cap-t {
+    font-size: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dreams__tabs-ind {
+    transition: none;
+  }
+
+  .dreams__play,
+  .dreams__arrow {
+    transition: none;
+  }
+}
+
+/* ----------------------------------------------- hero + shelf mobile layout -- */
+
+@media (max-width: 860px) {
+  .hero__stage {
+    min-height: 0;
+    background: transparent;
+  }
+
+  .hero__frame {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+  }
+
+  .hero__media.hero-scene {
+    position: relative;
+    inset: auto;
+    order: 1;
+    width: 100%;
+    height: min(88vw, 58svh);
+    min-height: 250px;
+    max-height: 420px;
+    -webkit-mask-image: none;
+    mask-image: none;
+    border-block: 1px solid rgba(245, 243, 238, 0.12);
+    background: #0b0c11;
+  }
+
+  .hero__layer--bg img {
+    object-position: 50% 46%;
+  }
+
+  .hero__layer--figures img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center bottom;
+  }
+
+  .hero__kinetic {
+    justify-content: flex-start;
+    padding-top: 8%;
+  }
+
+  .hero__kinetic-row {
+    font-size: clamp(42px, 13vw, 64px);
+  }
+
+  .hero__layer--fg {
+    background:
+      linear-gradient(0deg, rgba(9, 10, 14, 0.2) 0%, rgba(9, 10, 14, 0.05) 8%, transparent 16%),
+      radial-gradient(120% 95% at 50% 40%, transparent 62%, rgba(7, 8, 12, 0.3) 100%);
+  }
+
+}
+
+/* ==========================================================================
+   Old-Master Museum Gallery Layer
+   Seamless linen canvas weave, Van Gogh swirling orrery halo, gilded baroque
+   picture frames, antique gold-leaf impasto dividers, brass gallery plaque,
+   and warm track-light sheen.
+   ========================================================================== */
+
+/* 1. Seamless aged linen canvas weave (compositor-friendly alpha layer) */
+.sc-grain {
+  opacity: 0.038;
+  mix-blend-mode: normal;
+  will-change: auto;
+}
+
+.sc-grain::before {
+  background: url("./assets/dream/linen-weave.webp") 0 0 / 256px 256px repeat;
+  opacity: 1;
+}
+
+/* 2. Van Gogh-inspired swirling Prussian-blue & antique-gold orrery halo */
+.orrery__vangogh {
+  display: none;
+}
+
+.studios.is-orbit .orrery__vangogh {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  width: min(86vw, 1180px, 116vh);
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%);
+  background: url("./assets/dream/vangogh-orrery-halo.webp") center / contain no-repeat;
+  mix-blend-mode: screen;
+  opacity: 0.42;
+  z-index: 1;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.85) 26%, rgba(0, 0, 0, 0.96) 54%, transparent 74%);
+  mask-image: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.85) 26%, rgba(0, 0, 0, 0.96) 54%, transparent 74%);
+  will-change: transform;
+  animation: orrery-halo-spin 220s linear infinite;
+}
+
+@keyframes orrery-halo-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studios.is-orbit .orrery__vangogh {
+    animation: none;
+  }
+}
+
+/* Subtle swirling glow behind mobile stacked orrery hub */
+@media (max-width: 860px) {
+  .orrery__hub {
+    position: relative;
+  }
+
+  .orrery__hub::before {
+    background:
+      url("./assets/dream/vangogh-orrery-halo.webp") center / contain no-repeat,
+      radial-gradient(50% 50% at 50% 50%, rgba(214, 198, 168, 0.14), transparent 72%);
+    mix-blend-mode: screen;
+    opacity: 0.48;
+  }
+}
+
+/* 3. Hand-painted antique gold-leaf impasto section dividers
+      Zero-height overlay so the gold brushstroke always rides dead-center
+      on the exact horizontal seam between adjacent sections. */
+.oil-divider {
+  position: relative;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 0;
+  margin: 0;
+  padding-inline: var(--gutter);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.oil-divider span {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -50%);
+  display: block;
+  width: min(calc(100% - var(--gutter) * 2), 1180px);
+  aspect-ratio: 1400 / 168;
+  max-height: 76px;
+  min-height: 36px;
+  background: url("./assets/dream/oil-divider.webp") center / contain no-repeat;
+  opacity: 0.9;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+}
+
+/* Give the pinned orrery caption button clear breathing room above the gold divider medallion */
+.studios.is-orbit .orrery__plate,
+.studios.is-stack .orrery__plate {
+  bottom: clamp(46px, 5.5vh, 64px);
+}
+
+/* Remove harsh flat border lines where oil dividers take over */
+.setup__head {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* 4. Antique gilded baroque canvas frame (9-sliced from gilded-frame.webp) */
+.local__frame {
+  --lx: 50%;
+  --ly: 35%;
+  border-radius: 3px;
+  border-color: rgba(132, 99, 52, 0.55);
+  box-shadow:
+    0 34px 72px -24px rgba(0, 0, 0, 0.86),
+    0 8px 26px -12px rgba(214, 184, 122, 0.16);
+}
+
+.local__frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-sizing: border-box;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url("./assets/dream/gilded-frame.webp");
+  border-image-slice: 70;
+  border-image-repeat: stretch;
+  z-index: 4;
+  border-width: clamp(16px, 2.1vw, 28px);
+}
+
+/* Subtle warm museum track-light sheen following pointer over framed art */
+.local__frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(360px circle at var(--lx) var(--ly),
+      rgba(255, 232, 182, 0.18),
+      rgba(214, 184, 122, 0.06) 38%,
+      transparent 72%);
+  mix-blend-mode: soft-light;
+  transition: opacity 280ms var(--ease);
+}
+
+.local__frame:hover::before {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .local__frame::before {
+    display: none;
+  }
+}
+
+/* 5. Brushed-brass museum gallery plaque under Local Studio painting */
+.local__visual {
+  align-items: center;
+  gap: 18px;
+}
+
+.local__frame {
+  width: 100%;
+}
+
+.local__visual figcaption {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 20px;
+  border-radius: 3px;
+  border: 1px solid rgba(214, 184, 122, 0.34);
+  background: linear-gradient(180deg,
+      rgba(46, 38, 28, 0.88) 0%,
+      rgba(26, 22, 18, 0.94) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 192, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+    0 10px 24px -14px rgba(0, 0, 0, 0.8);
+  color: #e4cfa3;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.local__visual figcaption::before,
+.local__visual figcaption::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f0ddb2, #8c6d38 72%);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.7);
+  flex: none;
+}
+
+/* 6. Full-screen scroll-pinned Interactive Showcase (#tour) */
+@media (min-width: 861px) {
+  .demo-stage.is-scroll-pinned {
+    height: 100svh;
+    min-height: 640px;
+    padding-block: calc(var(--header-height) + 12px) 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .demo-stage.is-scroll-pinned .shell {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    max-width: min(1680px, 100%);
+  }
+
+  .demo-stage.is-scroll-pinned .demo-stage__head {
+    margin-bottom: 14px;
+    gap: 16px 36px;
+  }
+
+  .demo-stage.is-scroll-pinned .demo-stage__title {
+    font-size: clamp(28px, 2.8vw, 42px);
+  }
+
+  .demo-stage.is-scroll-pinned .demo-stage__intro p {
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .demo-stage.is-scroll-pinned .demo-controls {
+    margin-bottom: 12px;
+  }
+
+  .demo-stage.is-scroll-pinned .atelier-sim {
+    flex: 1 1 auto;
+    min-height: 360px;
+    height: auto;
+    max-height: min(760px, calc(100svh - 244px));
+  }
+
+  .demo-stage.is-scroll-pinned .demo-scene-caption {
+    position: relative;
+    overflow: hidden;
+    margin-top: 12px;
+    padding: 10px 16px 12px;
+  }
+
+  .demo-stage.is-scroll-pinned .demo-scene-caption::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: linear-gradient(90deg, rgba(214, 184, 122, 0.85), var(--accent));
+    transform: scaleX(var(--tour-scroll-p, 0));
+    transform-origin: 0 50%;
+    pointer-events: none;
+  }
+}
+
+/* Sleek gold-to-blue progress bar along bottom edge when #dreams is scroll-pinned */
+.dreams.is-scroll-pinned::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(214, 184, 122, 0.85), var(--accent));
+  transform: scaleX(var(--dreams-scroll-p, 0));
+  transform-origin: 0 50%;
+  pointer-events: none;
+}
+
+/* 7. Refined walnut + antique-gold gallery fillet on the live simulator */
+.atelier-sim {
+  border-color: rgba(214, 184, 122, 0.28);
+  box-shadow:
+    0 0 0 1px rgba(15, 13, 10, 0.9),
+    0 0 0 2px rgba(168, 134, 78, 0.22),
+    0 38px 90px -30px rgba(0, 0, 0, 0.88),
+    0 12px 40px -22px rgba(214, 184, 122, 0.12);
+}
+
+/* Smooth hover lift & subtle highlight on the download CTA */
+.download-card__button {
+  transition:
+    background-color 220ms var(--ease),
+    border-color 220ms var(--ease),
+    box-shadow 260ms var(--ease),
+    transform 260ms var(--ease);
+}
+
+.download-card__button:hover {
+  box-shadow: 0 14px 32px -12px rgba(79, 123, 252, 0.55);
+}
+
+@media (max-width: 860px) {
+
+  /* Show the framed Local Studio painting & brass plaque cleanly beneath copy on mobile */
+  .local .local__stage {
+    position: relative;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    padding-block: 56px 64px;
+  }
+
+  .local__inner {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  .local__visual {
+    position: relative;
+    inset: auto;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    margin: 0;
+  }
+
+  .local__visual::after {
+    display: none;
+  }
+
+  .local__frame {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1254 / 1176;
+    border: 1px solid rgba(132, 99, 52, 0.55);
+    border-radius: 3px;
+    background: #0d0e11;
+    box-shadow: 0 24px 52px -18px rgba(0, 0, 0, 0.82);
+  }
+
+  .local__frame img {
+    opacity: 1;
+  }
+
+  .local__frame::after {
+    border-width: 14px;
+  }
+
+  .local__visual figcaption {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    z-index: 2;
+    padding: 6px 14px;
+    font-size: 8.5px;
+    letter-spacing: 0.08em;
+  }
+}

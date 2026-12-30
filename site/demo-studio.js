@@ -1,3 +1,4 @@
+import "./demo-studio.css";
 // Static ES module imports so Vite hashes and emits every WebP into dist-site/assets/
 import cafe29v8Url from "./assets/demos/anima-cafe-29v8.webp";
 import cafeTurboUrl from "./assets/demos/anima-cafe-turbo.webp";
@@ -449,7 +450,7 @@ function buildSimulatorMarkup() {
           <div class="sim-create-thread">
             <div class="sim-create-render" data-create-render-wrap>
               <img src="${cafe29v8Url}" alt="Anima 2.9V8 live generated portrait" data-create-img />
-              <button type="button" class="sim-inspect-btn" data-create-inspect aria-label="Inspect generated render full size">↗ Inspect</button>
+              <button type="button" class="sim-inspect-btn" data-create-inspect aria-label="Inspect generated render full size">Inspect</button>
               <div class="sim-create-render__overlay">
                 <span data-create-step>32 / 32</span>
                 <span data-create-time>23.4s</span>
@@ -1541,6 +1542,8 @@ export function initStudioDemos() {
     if (myToken === scriptToken && autoTour && inView) {
       await sleep(1400);
       if (myToken !== scriptToken || !autoTour || !inView) return;
+      // When scroll-pinned on desktop, let scrolling advance to the next workspace.
+      if (document.querySelector("#tour.is-scroll-pinned")) return;
       const nextIdx = (WORKSPACE_ORDER.indexOf(ws) + 1) % WORKSPACE_ORDER.length;
       selectWorkspace(WORKSPACE_ORDER[nextIdx], false);
     }
@@ -1650,6 +1653,25 @@ export function initStudioDemos() {
     const ws = ev.detail;
     if (typeof ws === "string" && WORKSPACE_ORDER.includes(ws)) {
       selectWorkspace(ws, true);
+    }
+  });
+  window.addEventListener("kirea:scroll-workspace", (ev) => {
+    const detail = ev.detail || {};
+    const ws = detail.workspace;
+    const idx = typeof detail.index === "number" ? detail.index : WORKSPACE_ORDER.indexOf(ws);
+    if (typeof ws !== "string" || !WORKSPACE_ORDER.includes(ws)) return;
+    if (ws === activeWs && !autoTour) return;
+    autoTour = true;
+    if (autoBtn) {
+      autoBtn.classList.add("is-active");
+      autoBtn.setAttribute("aria-pressed", "true");
+      autoBtn.textContent = "Pause Tour";
+    }
+    if (stateEl && idx >= 0) {
+      stateEl.textContent = `Scroll to step · ${String(idx + 1).padStart(2, "0")} / 07 · ${WORKSPACE_META[ws]?.label || ws}`;
+    }
+    if (ws !== activeWs) {
+      selectWorkspace(ws, false);
     }
   });
   window.__kireaSelectDemoWorkspace = (ws) => selectWorkspace(ws, true);

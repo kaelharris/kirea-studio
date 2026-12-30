@@ -385,7 +385,7 @@
 
 .demo-stage {
   position: relative;
-  padding-block: 80px 56px;
+  padding-block: var(--section-pad);
   background:
     radial-gradient(60% 45% at 50% 0%, rgba(79, 123, 252, 0.08), transparent 72%),
     #111216;
@@ -396,11 +396,11 @@
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: clamp(16px, 3vw, 48px);
   align-items: end;
-  margin-bottom: 16px;
+  margin-bottom: 24px;
 }
 
 .demo-stage__head .sc-label {
-  margin: 0 0 6px;
+  margin: 0 0 10px;
   color: var(--sand);
 }
 
@@ -415,7 +415,7 @@
 .demo-stage__intro {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   justify-self: end;
   max-width: 44ch;
 }
@@ -452,7 +452,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px 18px;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
 }
 
 .demo-tabs {
@@ -550,8 +550,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 20px;
-  margin-top: 14px;
-  padding: 10px 14px;
+  margin-top: 18px;
+  padding: 12px 16px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: rgba(23, 24, 28, 0.6);

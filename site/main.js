@@ -1,6 +1,6 @@
 import "./scrollcraft.js";
-import { initHeroMiniDemo, initStudioDemos } from "./demo-studio.js";
-import { initCompareLab } from "./compare-lab.js";
+import { initGsapMotion } from "./gsap-motion.js";
+import { initSmoothScroll, onScrollSync, onTickerStep, scrollToTarget } from "./smooth-scroll.js";
 
 const header = document.querySelector("[data-header]");
 const hero = document.querySelector("[data-hero]");
@@ -45,9 +45,9 @@ if (header) {
     header.classList.toggle("is-compact", compact);
   };
 
-  const syncHeader = () => {
-    header.classList.toggle("is-scrolled", window.scrollY > 14);
-    const shouldCompact = window.scrollY > compactThreshold;
+  const syncHeader = (scrollY = window.scrollY) => {
+    header.classList.toggle("is-scrolled", scrollY > 14);
+    const shouldCompact = scrollY > compactThreshold;
     if (shouldCompact === compact) return;
 
     if (!shouldCompact) {
@@ -71,8 +71,8 @@ if (header) {
   };
 
   syncHeader();
-  window.addEventListener("scroll", syncHeader, { passive: true });
-  window.addEventListener("resize", measureHero);
+  onScrollSync(syncHeader);
+  window.addEventListener("resize", measureHero, { passive: true });
   window.addEventListener("pagehide", () => window.clearTimeout(compactTimer));
 
   if (hero && "ResizeObserver" in window) {
@@ -227,7 +227,7 @@ function initOrrery() {
     if (jumpEl) {
       const wsKey = WS_KEYS[index] || "create";
       jumpEl.dataset.orreryJump = wsKey;
-      jumpEl.innerHTML = `Try ${card.dataset.title || "Create"} live <span aria-hidden="true">→</span>`;
+      jumpEl.textContent = `Try ${card.dataset.title || "Create"} live`;
     }
     const showProviders = Boolean(providersEl && card.hasAttribute("data-model-hub"));
     if (techEl) {
@@ -311,18 +311,18 @@ function initOrrery() {
   );
 
   observer.observe(orbitSection);
-  window.addEventListener("scroll", request, { passive: true });
+  onScrollSync(update);
   window.addEventListener("resize", () => {
     setMode();
-    request();
-  });
-  reducedMotion.addEventListener?.("change", request);
+    update();
+  }, { passive: true });
+  reducedMotion.addEventListener?.("change", update);
   mobileView.addEventListener?.("change", () => {
     setMode();
-    request();
+    update();
   });
 
-  request();
+  update();
 }
 
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
@@ -361,7 +361,7 @@ function initHero(acts) {
     }
 
     const nextTop = heroAct.top + heroAct.height;
-    const end = nextTop - window.innerHeight * 0.45;
+    const end = nextTop;
     const progress = clamp01((window.scrollY - heroAct.top) / Math.max(1, end - heroAct.top));
     const visibility = 1 - smoothstep(0.25, 1, progress);
 
@@ -385,11 +385,11 @@ function initHero(acts) {
     });
   }
 
-  window.addEventListener("scroll", request, { passive: true });
-  window.addEventListener("resize", request);
-  reducedMotion.addEventListener?.("change", request);
-  mobileView.addEventListener?.("change", request);
-  request();
+  onScrollSync(update);
+  window.addEventListener("resize", update, { passive: true });
+  reducedMotion.addEventListener?.("change", update);
+  mobileView.addEventListener?.("change", update);
+  update();
 }
 
 /* ------------------------------------------- scroll-linked word fill -- */
@@ -487,31 +487,27 @@ function initLocalTilt() {
 
   let currentTilt = 0;
   let targetTilt = 0;
-  let tiltFrame = 0;
-  let tiltRequest = 0;
+  let ticking = false;
 
-  function animateTilt() {
-    currentTilt += (targetTilt - currentTilt) * 0.14;
+  function stepTilt(dt) {
+    const k = 1 - Math.exp(-dt * 10);
+    currentTilt += (targetTilt - currentTilt) * k;
     frame.style.setProperty("--local-tilt", `${currentTilt.toFixed(2)}deg`);
 
-    if (Math.abs(targetTilt - currentTilt) > 0.02) {
-      tiltFrame = window.requestAnimationFrame(animateTilt);
-      return;
-    }
+    if (Math.abs(targetTilt - currentTilt) > 0.02) return true;
 
     currentTilt = targetTilt;
     frame.style.setProperty("--local-tilt", `${currentTilt.toFixed(2)}deg`);
-    tiltFrame = 0;
+    ticking = false;
+    return false;
   }
 
   function updateTilt() {
-    tiltRequest = 0;
     if (reducedMotion.matches || mobileView.matches) {
       currentTilt = 0;
       targetTilt = 0;
+      ticking = false;
       frame.style.setProperty("--local-tilt", "0deg");
-      if (tiltFrame) window.cancelAnimationFrame(tiltFrame);
-      tiltFrame = 0;
       return;
     }
 
@@ -520,17 +516,16 @@ function initLocalTilt() {
     const finish = window.innerHeight * 0.3;
     const progress = clamp01((start - rect.top) / (start - finish));
     targetTilt = (1 - progress) * 12;
-    if (!tiltFrame) tiltFrame = window.requestAnimationFrame(animateTilt);
+    if (!ticking) {
+      ticking = true;
+      onTickerStep(stepTilt);
+    }
   }
 
-  function requestTilt() {
-    if (!tiltRequest) tiltRequest = window.requestAnimationFrame(updateTilt);
-  }
-
-  window.addEventListener("scroll", requestTilt, { passive: true });
-  window.addEventListener("resize", requestTilt);
-  reducedMotion.addEventListener?.("change", requestTilt);
-  mobileView.addEventListener?.("change", requestTilt);
+  onScrollSync(updateTilt);
+  window.addEventListener("resize", updateTilt, { passive: true });
+  reducedMotion.addEventListener?.("change", updateTilt);
+  mobileView.addEventListener?.("change", updateTilt);
   updateTilt();
 }
 
@@ -539,37 +534,69 @@ function initLocalTilt() {
 function initNavigation() {
   const progress = document.querySelector("[data-progress]");
   const backToTop = document.querySelector(".back-to-top");
+  let maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
 
-  function updateNav() {
+  function measureMax() {
+    maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    updateNav(window.scrollY, maxScroll);
+  }
+
+  function updateNav(scrollY = window.scrollY, limit = maxScroll) {
+    const denom = limit > 0 ? limit : maxScroll;
     if (progress) {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      const ratio = max > 0 ? clamp01(window.scrollY / max) : 0;
+      const ratio = denom > 0 ? clamp01(scrollY / denom) : 0;
       progress.style.transform = `scaleX(${ratio.toFixed(4)})`;
     }
-    backToTop?.classList.toggle("is-visible", window.scrollY > 600);
+    backToTop?.classList.toggle("is-visible", scrollY > 600);
   }
 
-  let navFrame = 0;
-  function requestNav() {
-    if (!navFrame) {
-      navFrame = window.requestAnimationFrame(() => {
-        navFrame = 0;
-        updateNav();
-      });
-    }
-  }
+  backToTop?.addEventListener("click", (event) => {
+    event.preventDefault();
+    scrollToTarget(0, { offset: 0 });
+  });
 
-  window.addEventListener("scroll", requestNav, { passive: true });
-  window.addEventListener("resize", requestNav);
+  onScrollSync(updateNav);
+  window.addEventListener("resize", measureMax, { passive: true });
+  if ("ResizeObserver" in window) {
+    const ro = new ResizeObserver(measureMax);
+    ro.observe(document.body);
+    window.addEventListener("pagehide", () => ro.disconnect(), { once: true });
+  }
   updateNav();
 }
 
 initAppearMotion();
-initHeroMiniDemo();
-initStudioDemos();
-initCompareLab();
 initWordFill();
 initCountUps();
+
+/* Below-the-fold interactive modules mount only as their sections approach the viewport. */
+function lazyMount(sectionSelector, rootMargin, load) {
+  const section = document.querySelector(sectionSelector);
+  if (!section) return;
+  const mount = () => {
+    load().catch((error) => console.error("[kirea] deferred module failed to mount", error));
+  };
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        io.disconnect();
+        mount();
+      },
+      { rootMargin: `${rootMargin}px 0px` }
+    );
+    io.observe(section);
+  } else {
+    mount();
+  }
+}
+
+lazyMount("#tour", 900, () =>
+  import("./demo-studio.js").then(({ initHeroMiniDemo, initStudioDemos }) => {
+    initHeroMiniDemo();
+    initStudioDemos();
+  })
+);
 
 // Seamless infinite architecture marquee (duplicate group + constant speed)
 (() => {
@@ -608,7 +635,6 @@ initCountUps();
 // Hero subtle pointer parallax (desktop fine pointer only)
 (() => {
   const frame = document.querySelector(".hero__frame");
-  const preview = document.querySelector(".hero__preview");
   if (!frame || !window.matchMedia("(hover: hover) and (pointer: fine)").matches || reducedMotion.matches) return;
   let tx = 0, ty = 0, sx = 0, sy = 0, raf = 0;
   const tick = () => {
@@ -616,21 +642,207 @@ initCountUps();
     sy += (ty - sy) * 0.12;
     frame.style.setProperty("--px", `${sx.toFixed(2)}px`);
     frame.style.setProperty("--py", `${sy.toFixed(2)}px`);
-    if (preview) {
-      preview.style.setProperty("--px", `${sx.toFixed(2)}px`);
-      preview.style.setProperty("--py", `${sy.toFixed(2)}px`);
-    }
     raf = Math.abs(tx - sx) > 0.05 || Math.abs(ty - sy) > 0.05 ? window.requestAnimationFrame(tick) : 0;
   };
   document.querySelector(".hero")?.addEventListener(
     "pointermove",
     (e) => {
-      tx = (e.clientX / window.innerWidth - 0.5) * -14;
-      ty = (e.clientY / window.innerHeight - 0.5) * -10;
+      tx = (e.clientX / window.innerWidth - 0.5) * -24;
+      ty = (e.clientY / window.innerHeight - 0.5) * -16;
       if (!raf) raf = window.requestAnimationFrame(tick);
     },
     { passive: true }
   );
+})();
+
+// Hero floating dust motes drifting through the volumetric light.
+function initHeroParticles() {
+  const canvas = document.querySelector("[data-hero-particles]");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const host = canvas.parentElement;
+  if (!ctx || !host) return;
+
+  const palette = [
+    [255, 227, 174],
+    [255, 240, 214],
+    [202, 205, 246],
+  ];
+  const sprites = palette.map(([r, g, b]) => {
+    const sprite = document.createElement("canvas");
+    sprite.width = 64;
+    sprite.height = 64;
+    const sctx = sprite.getContext("2d");
+    if (!sctx) return sprite;
+    const grad = sctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+    grad.addColorStop(0.18, `rgba(${r},${g},${b},0.72)`);
+    grad.addColorStop(0.45, `rgba(${r},${g},${b},0.18)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, 64, 64);
+    return sprite;
+  });
+  const heroSection = canvas.closest(".hero");
+  let seedState = 0x9e3779b9;
+  const rand = () => {
+    seedState = (Math.imul(seedState, 1664525) + 1013904223) >>> 0;
+    return seedState / 4294967296;
+  };
+
+  let W = 0;
+  let H = 0;
+  let particles = [];
+
+  function spawn(count) {
+    particles = Array.from({ length: count }, () => {
+      const depth = 0.35 + rand() * 0.65;
+      const nearBeam = rand() < 0.62;
+      const x = nearBeam ? 0.5 + (rand() + rand() - 1) * 0.42 : 0.04 + rand() * 0.92;
+      const roll = rand();
+      return {
+        x: Math.max(0.03, Math.min(0.97, x)),
+        y: rand(),
+        depth,
+        r: (0.55 + rand() * 1.45) * (0.6 + depth * 0.7),
+        vx: (rand() - 0.5) * 5 * depth,
+        vy: -(5 + rand() * 14) * depth,
+        sway: 4 + rand() * 14 * depth,
+        swaySpeed: 0.25 + rand() * 0.5,
+        phase: rand() * Math.PI * 2,
+        twinkle: 0.5 + rand() * 1.2,
+        alpha: 0.28 + rand() * 0.58 * depth,
+        colorIdx: roll < 0.14 ? 2 : roll < 0.42 ? 1 : 0,
+        spark: rand() > 0.86,
+      };
+    });
+  }
+
+  function resize() {
+    const rect = host.getBoundingClientRect();
+    W = Math.max(1, rect.width);
+    H = Math.max(1, rect.height);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const count = Math.max(30, Math.min(120, Math.round((W * H) / 9000)));
+    if (particles.length !== count) spawn(count);
+  }
+
+  function draw(time, dt) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter";
+    for (const p of particles) {
+      if (dt) {
+        p.y += (p.vy * dt) / H;
+        p.x += (p.vx * dt) / W;
+        if (p.y < -0.04) {
+          p.y = 1.04;
+          p.x = 0.06 + rand() * 0.88;
+        }
+        if (p.x < -0.04) p.x = 1.04;
+        else if (p.x > 1.04) p.x = -0.04;
+      }
+      const px = (p.x + Math.sin(time * p.swaySpeed + p.phase) * (p.sway / W)) * W;
+      const py = p.y * H;
+      const a = p.alpha * (0.62 + 0.38 * Math.sin(time * p.twinkle + p.phase));
+      const sprite = sprites[p.colorIdx];
+      const halo = p.r * (p.spark ? 5.4 : 3.6);
+      ctx.globalAlpha = Math.min(1, a * 0.42);
+      ctx.drawImage(sprite, px - halo, py - halo, halo * 2, halo * 2);
+      const core = p.r * 2.4;
+      ctx.globalAlpha = Math.min(1, a);
+      ctx.drawImage(sprite, px - core, py - core, core * 2, core * 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  let visible = true;
+  let raf = 0;
+  let last = performance.now();
+  let elapsed = 0;
+
+  function frame(now) {
+    if (!visible) {
+      raf = 0;
+      return;
+    }
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    elapsed += dt;
+    draw(elapsed, dt);
+    raf = window.requestAnimationFrame(frame);
+  }
+
+  function start() {
+    if (reducedMotion.matches || raf || !visible) return;
+    last = performance.now();
+    raf = window.requestAnimationFrame(frame);
+  }
+
+  function stop() {
+    if (raf) window.cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  resize();
+  if (reducedMotion.matches) draw(0, 0);
+  else start();
+
+  let resizeRaf = 0;
+  window.addEventListener("resize", () => {
+    window.cancelAnimationFrame(resizeRaf);
+    resizeRaf = window.requestAnimationFrame(() => {
+      resize();
+      draw(elapsed, 0);
+    });
+  });
+
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        visible = entries.some((entry) => entry.isIntersecting);
+        heroSection?.classList.toggle("is-offscreen", !visible);
+        if (visible) start();
+        else stop();
+      },
+      { rootMargin: "80px 0px" }
+    );
+    io.observe(canvas);
+  }
+
+  reducedMotion.addEventListener?.("change", () => {
+    if (reducedMotion.matches) {
+      stop();
+      draw(0, 0);
+    } else {
+      start();
+    }
+  });
+}
+
+initHeroParticles();
+
+// Warm gallery track-light sheen following fine pointer over framed oil paintings
+(() => {
+  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches || reducedMotion.matches) return;
+  const frames = document.querySelectorAll(".local__frame");
+  for (const el of frames) {
+    el.addEventListener(
+      "pointermove",
+      (e) => {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const x = (((e.clientX - r.left) / r.width) * 100).toFixed(1);
+        const y = (((e.clientY - r.top) / r.height) * 100).toFixed(1);
+        el.style.setProperty("--lx", `${x}%`);
+        el.style.setProperty("--ly", `${y}%`);
+      },
+      { passive: true }
+    );
+  }
 })();
 
 const scrollCraft = window.ScrollCraft;
@@ -638,6 +850,7 @@ const scrollCraft = window.ScrollCraft;
 if (scrollCraft) {
   try {
     const scrollEngine = scrollCraft.mount(document.body);
+    initSmoothScroll(scrollEngine);
     reducedMotion.addEventListener?.("change", scrollEngine.layout);
     initOrrery();
     initHero(scrollEngine.acts);
@@ -649,4 +862,34 @@ if (scrollCraft) {
   }
 } else {
   document.documentElement.classList.add("no-js");
+}
+
+(() => {
+  const dreams = document.querySelector("[data-dreams]");
+  if (!dreams) return;
+  const mount = () =>
+    import("./dream-shelf.js")
+      .then(({ initDreamShelf }) => initDreamShelf())
+      .catch((error) => console.error("[kirea] dream shelf failed to mount", error));
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          io.disconnect();
+          mount();
+        }
+      },
+      { rootMargin: "700px 0px" }
+    );
+    io.observe(dreams);
+  } else {
+    mount();
+  }
+})();
+
+try {
+  initGsapMotion();
+} catch (error) {
+  document.documentElement.classList.remove("gsap-motion");
+  console.error("[kirea] gsap motion failed to mount", error);
 }
