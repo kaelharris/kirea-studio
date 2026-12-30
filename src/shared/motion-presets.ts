@@ -22,7 +22,7 @@ export interface MotionCameraPreset {
 
 export interface VideoModelReadiness {
   ready: boolean;
-  family: "wan21_t2v" | "ltx_video";
+  family: "wan21_t2v" | "ltx_video" | "ltx25_distilled";
   baseModels: ModelRecord[];
   missingCompanions: Array<{
     category: string;
@@ -39,7 +39,7 @@ export interface VideoModelReadiness {
 }
 
 export const MOTION_QUALITY_PRESETS: Record<
-  "wan21_t2v" | "ltx_video",
+  "wan21_t2v" | "ltx_video" | "ltx25_distilled",
   MotionQualityPreset[]
 > = {
   wan21_t2v: [
@@ -104,6 +104,38 @@ export const MOTION_QUALITY_PRESETS: Record<
       cfg: 3.5,
       fps: 24,
       conditioningStrength: 0.72,
+    },
+  ],
+  ltx25_distilled: [
+    {
+      id: "ltx25_quick_2s",
+      label: "Quick 2s",
+      description: "Lightest 16 GB VRAM smoke render (49f, 8 distilled steps, CFG 1.0).",
+      durationSeconds: 2.04,
+      steps: 8,
+      cfg: 1.0,
+      fps: 24,
+      conditioningStrength: 0.7,
+    },
+    {
+      id: "ltx25_balanced_3s",
+      label: "Balanced 3s",
+      description: "73 frames at 24 FPS with synchronized audio (8 distilled steps, CFG 1.0).",
+      durationSeconds: 3.04,
+      steps: 8,
+      cfg: 1.0,
+      fps: 24,
+      conditioningStrength: 0.8,
+    },
+    {
+      id: "ltx25_long_5s",
+      label: "Cinematic 5s",
+      description: "121 frames at 24 FPS; best with plenty of free system RAM.",
+      durationSeconds: 5.04,
+      steps: 8,
+      cfg: 1.0,
+      fps: 24,
+      conditioningStrength: 0.85,
     },
   ],
 };
@@ -191,7 +223,10 @@ export function evaluateVideoReadiness(
   const spec = workflow?.video;
   if (!workflow || !spec) return null;
 
-  const baseCategory = spec.family === "wan21_t2v" ? "diffusion_model" : "checkpoint";
+  const baseCategory =
+    spec.family === "wan21_t2v" || spec.family === "ltx25_distilled"
+      ? "diffusion_model"
+      : "checkpoint";
   const baseModels = models.filter(
     (m) =>
       m.installed &&
@@ -212,6 +247,15 @@ export function evaluateVideoReadiness(
       if (req.label.toLowerCase().includes("umt5")) return name.includes("umt5");
       if (req.label.toLowerCase().includes("t5-xxl")) return name.includes("t5xxl") || name.includes("t5_xxl");
       if (req.label.toLowerCase().includes("wan")) return name.includes("wan") && name.includes("vae");
+      if (token.includes("gemma4-12b-with-proj-ltx-2.5")) {
+        return name.includes("gemma4") && name.includes("ltx-2.5");
+      }
+      if (token.includes("ltx-2.5-video-vae")) {
+        return name.includes("ltx-2.5-video-vae");
+      }
+      if (token.includes("ltx-2.5-audio-vae")) {
+        return name.includes("ltx-2.5-audio-vae");
+      }
       return name.includes(token) || (stem.length >= 4 && name.replace(/[_-]/g, "").includes(stem));
     });
     if (found) {

@@ -317,6 +317,30 @@ pub(crate) const WORKFLOW_SPECS: &[WorkflowSpec] = &[
         dim_step: 32,
         supported_architectures: &["ltx_video"],
     },
+    WorkflowSpec {
+        id: "t2v_ltx25_distilled",
+        version: "1.0.0",
+        name: "LTX-2.5 Distilled Text-to-Video (+ Audio)",
+        mode: "t2v",
+        output_node_id: "18",
+        max_loras: 0,
+        min_dim: 256,
+        max_dim: 1280,
+        dim_step: 32,
+        supported_architectures: &["ltx_video"],
+    },
+    WorkflowSpec {
+        id: "i2v_ltx25_distilled",
+        version: "1.0.0",
+        name: "LTX-2.5 Distilled Image-to-Video (+ Audio)",
+        mode: "i2v",
+        output_node_id: "18",
+        max_loras: 0,
+        min_dim: 256,
+        max_dim: 1280,
+        dim_step: 32,
+        supported_architectures: &["ltx_video"],
+    },
 ];
 
 #[derive(Debug, Clone)]
@@ -433,6 +457,70 @@ pub(crate) const VIDEO_SPECS: &[VideoSpec] = &[
         min_vram_mb: 10240,
         recommended_vram_mb: 16384,
     },
+    VideoSpec {
+        workflow_id: "t2v_ltx25_distilled",
+        family: "ltx25_distilled",
+        fps: 24.0,
+        min_frames: 25,
+        max_frames: 121,
+        frame_step: 8,
+        default_frame_count: 49,
+        formats: &["mp4", "webm"],
+        companion_models: &[
+            VideoCompanion {
+                category: "text_encoder",
+                file_name: "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+                label: "Gemma 4 12B LTX-2.5 text encoder (INT8)",
+                approx_size_gb: 14.32,
+            },
+            VideoCompanion {
+                category: "vae",
+                file_name: "ltx-2.5-video-vae-conv-bf16.safetensors",
+                label: "LTX-2.5 Video VAE (Conv BF16)",
+                approx_size_gb: 1.35,
+            },
+            VideoCompanion {
+                category: "vae",
+                file_name: "ltx-2.5-audio-vae-bf16.safetensors",
+                label: "LTX-2.5 Audio VAE (BF16)",
+                approx_size_gb: 0.34,
+            },
+        ],
+        min_vram_mb: 12288,
+        recommended_vram_mb: 16384,
+    },
+    VideoSpec {
+        workflow_id: "i2v_ltx25_distilled",
+        family: "ltx25_distilled",
+        fps: 24.0,
+        min_frames: 25,
+        max_frames: 121,
+        frame_step: 8,
+        default_frame_count: 49,
+        formats: &["mp4", "webm"],
+        companion_models: &[
+            VideoCompanion {
+                category: "text_encoder",
+                file_name: "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+                label: "Gemma 4 12B LTX-2.5 text encoder (INT8)",
+                approx_size_gb: 14.32,
+            },
+            VideoCompanion {
+                category: "vae",
+                file_name: "ltx-2.5-video-vae-conv-bf16.safetensors",
+                label: "LTX-2.5 Video VAE (Conv BF16)",
+                approx_size_gb: 1.35,
+            },
+            VideoCompanion {
+                category: "vae",
+                file_name: "ltx-2.5-audio-vae-bf16.safetensors",
+                label: "LTX-2.5 Audio VAE (BF16)",
+                approx_size_gb: 0.34,
+            },
+        ],
+        min_vram_mb: 12288,
+        recommended_vram_mb: 16384,
+    },
 ];
 
 pub(crate) fn get_video_spec(workflow_id: &str) -> Option<&'static VideoSpec> {
@@ -472,6 +560,7 @@ pub(crate) fn resolve_video_frame_count(
 pub(crate) struct ResolvedVideoModels {
     pub(crate) text_encoder: Option<String>,
     pub(crate) vae: Option<String>,
+    pub(crate) audio_vae: Option<String>,
     pub(crate) missing: Vec<VideoCompanion>,
 }
 
@@ -482,9 +571,11 @@ pub(crate) fn resolve_video_models(
 ) -> ResolvedVideoModels {
     let mut text_encoder = None;
     let mut vae = None;
+    let mut audio_vae = None;
     let mut missing = Vec::new();
     for requirement in spec.companion_models {
         let wanted = requirement.file_name.to_ascii_lowercase();
+        let is_audio_vae = requirement.category == "vae" && wanted.contains("audio");
         let found = available_models.iter().find(|model| {
             model.category == requirement.category
                 && (model.relative_path.to_ascii_lowercase() == wanted
@@ -494,6 +585,8 @@ pub(crate) fn resolve_video_models(
             Some(model) => {
                 if requirement.category == "text_encoder" {
                     text_encoder = Some(model.relative_path.clone());
+                } else if is_audio_vae {
+                    audio_vae = Some(model.relative_path.clone());
                 } else if requirement.category == "vae" {
                     vae = Some(model.relative_path.clone());
                 }
@@ -501,6 +594,8 @@ pub(crate) fn resolve_video_models(
             None => {
                 if requirement.category == "text_encoder" && text_encoder.is_none() {
                     text_encoder = Some(requirement.file_name.to_string());
+                } else if is_audio_vae && audio_vae.is_none() {
+                    audio_vae = Some(requirement.file_name.to_string());
                 } else if requirement.category == "vae" && vae.is_none() {
                     vae = Some(requirement.file_name.to_string());
                 }
@@ -511,6 +606,7 @@ pub(crate) fn resolve_video_models(
     ResolvedVideoModels {
         text_encoder,
         vae,
+        audio_vae,
         missing,
     }
 }
@@ -780,6 +876,16 @@ fn validate_video_request(
                     severity: "error",
                     message: format!(
                         "Wan workflows load the video model with UNETLoader; '{checkpoint}' is registered as a {}.",
+                        record.category
+                    ),
+                });
+            }
+            if spec.family == "ltx25_distilled" && record.category != "diffusion_model" {
+                issues.push(ValidationIssue {
+                    field: "checkpoint",
+                    severity: "error",
+                    message: format!(
+                        "LTX-2.5 distilled workflows load the transformer with UNETLoader; '{checkpoint}' is registered as a {}.",
                         record.category
                     ),
                 });
@@ -1697,6 +1803,232 @@ pub(crate) fn build_video_prompt_graph(
             graph_node(
                 "SaveVideo",
                 json!({ "video": ["10", 0], "filename_prefix": filename_prefix, "format": format, "codec": "auto" }),
+                "Save Video",
+            ),
+        );
+        return Ok(Value::Object(graph));
+    }
+
+    if video_spec.family == "ltx25_distilled" {
+        let video_vae = models
+            .vae
+            .ok_or_else(|| format!("Workflow '{}' requires an LTX-2.5 Video VAE.", spec.name))?;
+        let audio_vae = models
+            .audio_vae
+            .ok_or_else(|| format!("Workflow '{}' requires an LTX-2.5 Audio VAE.", spec.name))?;
+        let distilled_sigmas =
+            "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0";
+        let audio_fps = effective_fps.round() as i64;
+
+        graph.insert(
+            "1".into(),
+            graph_node(
+                "UNETLoader",
+                json!({ "unet_name": checkpoint, "weight_dtype": "default" }),
+                "Load LTX-2.5 Distilled DiT",
+            ),
+        );
+        graph.insert(
+            "2".into(),
+            graph_node(
+                "CLIPLoader",
+                json!({ "clip_name": text_encoder, "type": "ltxv", "device": "default" }),
+                "Load Gemma 4 12B Text Encoder",
+            ),
+        );
+        graph.insert(
+            "3".into(),
+            graph_node(
+                "VAELoader",
+                json!({ "vae_name": video_vae }),
+                "Load LTX-2.5 Video VAE",
+            ),
+        );
+        graph.insert(
+            "4".into(),
+            graph_node(
+                "VAELoader",
+                json!({ "vae_name": audio_vae }),
+                "Load LTX-2.5 Audio VAE",
+            ),
+        );
+        graph.insert(
+            "5".into(),
+            graph_node(
+                "CLIPTextEncode",
+                json!({ "text": prompt, "clip": ["2", 0] }),
+                "Positive Prompt",
+            ),
+        );
+        graph.insert(
+            "6".into(),
+            graph_node(
+                "CLIPTextEncode",
+                json!({ "text": negative_prompt, "clip": ["2", 0] }),
+                "Negative Prompt",
+            ),
+        );
+        graph.insert(
+            "7".into(),
+            graph_node(
+                "LTXVConditioning",
+                json!({ "positive": ["5", 0], "negative": ["6", 0], "frame_rate": effective_fps }),
+                "LTXV Frame Rate Conditioning",
+            ),
+        );
+        graph.insert(
+            "8".into(),
+            graph_node(
+                "EmptyLTXVLatentVideo",
+                json!({ "width": width, "height": height, "length": frame_count, "batch_size": batch_size }),
+                "Empty Video Latent",
+            ),
+        );
+        graph.insert(
+            "9".into(),
+            graph_node(
+                "LTXVEmptyLatentAudio",
+                json!({ "frames_number": frame_count, "frame_rate": audio_fps, "batch_size": batch_size, "audio_vae": ["4", 0] }),
+                "Empty Audio Latent",
+            ),
+        );
+
+        let video_latent_ref = if spec.mode == "i2v" {
+            let uploaded = uploaded_input.ok_or_else(|| {
+                "Input image must be uploaded to ComfyUI before building image-to-video graph."
+                    .to_string()
+            })?;
+            graph.insert(
+                "21".into(),
+                graph_node(
+                    "LoadImage",
+                    json!({ "image": uploaded }),
+                    "Load Input Image",
+                ),
+            );
+            graph.insert(
+                "22".into(),
+                graph_node(
+                    "ImageScale",
+                    json!({ "image": ["21", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "center" }),
+                    "Resize Input Image",
+                ),
+            );
+            graph.insert(
+                "23".into(),
+                graph_node(
+                    "LTXVPreprocess",
+                    json!({ "image": ["22", 0], "img_compression": 18 }),
+                    "LTXV Preprocess Start Frame",
+                ),
+            );
+            graph.insert(
+                "24".into(),
+                graph_node(
+                    "LTXVImgToVideoInplace",
+                    json!({
+                        "vae": ["3", 0], "image": ["23", 0], "latent": ["8", 0],
+                        "strength": conditioning_strength, "bypass": false
+                    }),
+                    "LTXV Start Frame Conditioning",
+                ),
+            );
+            json!(["24", 0])
+        } else {
+            json!(["8", 0])
+        };
+
+        graph.insert(
+            "10".into(),
+            graph_node(
+                "LTXVConcatAVLatent",
+                json!({ "video_latent": video_latent_ref, "audio_latent": ["9", 0] }),
+                "Concat Audio/Video Latent",
+            ),
+        );
+        graph.insert(
+            "11".into(),
+            graph_node(
+                "RandomNoise",
+                json!({ "noise_seed": resolved_seed }),
+                "Noise Seed",
+            ),
+        );
+        graph.insert(
+            "12".into(),
+            graph_node(
+                "CFGGuider",
+                json!({ "model": ["1", 0], "positive": ["7", 0], "negative": ["7", 1], "cfg": cfg }),
+                "CFG Guider",
+            ),
+        );
+        graph.insert(
+            "13".into(),
+            graph_node(
+                "KSamplerSelect",
+                json!({ "sampler_name": sampler }),
+                "Select Sampler",
+            ),
+        );
+        graph.insert(
+            "14".into(),
+            graph_node(
+                "ManualSigmas",
+                json!({ "sigmas": distilled_sigmas }),
+                "LTX-2.5 Distilled Sigmas",
+            ),
+        );
+        graph.insert(
+            "19".into(),
+            graph_node(
+                "SamplerCustomAdvanced",
+                json!({
+                    "noise": ["11", 0], "guider": ["12", 0], "sampler": ["13", 0],
+                    "sigmas": ["14", 0], "latent_image": ["10", 0]
+                }),
+                "Distilled AV Sampler",
+            ),
+        );
+        graph.insert(
+            "20".into(),
+            graph_node(
+                "LTXVSeparateAVLatent",
+                json!({ "av_latent": ["19", 0] }),
+                "Separate Audio/Video Latent",
+            ),
+        );
+        graph.insert(
+            "15".into(),
+            graph_node(
+                "VAEDecodeTiled",
+                json!({
+                    "samples": ["20", 0], "vae": ["3", 0],
+                    "tile_size": 512, "overlap": 64, "temporal_size": 64, "temporal_overlap": 8
+                }),
+                "Decode Video Frames (Tiled)",
+            ),
+        );
+        graph.insert(
+            "16".into(),
+            graph_node(
+                "LTXVAudioVAEDecode",
+                json!({ "samples": ["20", 1], "audio_vae": ["4", 0] }),
+                "Decode Audio Track",
+            ),
+        );
+        graph.insert(
+            "17".into(),
+            graph_node(
+                "CreateVideo",
+                json!({ "images": ["15", 0], "fps": effective_fps, "audio": ["16", 0] }),
+                "Assemble Audio/Video",
+            ),
+        );
+        graph.insert(
+            "18".into(),
+            graph_node(
+                "SaveVideo",
+                json!({ "video": ["17", 0], "filename_prefix": filename_prefix, "format": format, "codec": "auto" }),
                 "Save Video",
             ),
         );
@@ -3608,6 +3940,94 @@ mod tests {
         assert!(
             bad_issues.iter().any(|i| i.severity == "error"),
             "{bad_issues:?}"
+        );
+    }
+
+    #[test]
+    fn builds_ltx25_distilled_t2v_and_i2v_av_graphs() {
+        let models = vec![
+            sample_model(
+                "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
+                "diffusion_model",
+                "ltx_video",
+            ),
+            sample_model(
+                "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+                "text_encoder",
+                "unknown",
+            ),
+            sample_model("ltx-2.5-video-vae-conv-bf16.safetensors", "vae", "unknown"),
+            sample_model("ltx-2.5-audio-vae-bf16.safetensors", "vae", "unknown"),
+        ];
+
+        let t2v_req = json!({
+            "workflowId": "t2v_ltx25_distilled", "mode": "t2v", "prompt": "ocean waves at sunset",
+            "negativePrompt": "blurry",
+            "checkpoint": "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
+            "width": 768, "height": 448, "steps": 8, "cfg": 1.0,
+            "sampler": "euler_ancestral", "scheduler": "simple", "batchSize": 1, "loras": [],
+            "video": { "durationSeconds": 2.04, "fps": 24, "format": "mp4" }
+        });
+        let t2v_issues = validate_generation_request(&t2v_req, &models);
+        assert!(
+            t2v_issues.iter().all(|i| i.severity != "error"),
+            "{t2v_issues:?}"
+        );
+        let (t2v_spec, t2v_graph) =
+            build_comfy_prompt_graph(&t2v_req, None, None, &models, "kirea", 42, true)
+                .expect("ltx25 t2v graph");
+        assert_eq!(t2v_spec.output_node_id, "18");
+        assert_eq!(t2v_graph["1"]["class_type"], "UNETLoader");
+        assert_eq!(t2v_graph["2"]["inputs"]["type"], "ltxv");
+        assert_eq!(
+            t2v_graph["3"]["inputs"]["vae_name"],
+            "ltx-2.5-video-vae-conv-bf16.safetensors"
+        );
+        assert_eq!(
+            t2v_graph["4"]["inputs"]["vae_name"],
+            "ltx-2.5-audio-vae-bf16.safetensors"
+        );
+        assert_eq!(t2v_graph["8"]["inputs"]["length"], 49);
+        assert_eq!(t2v_graph["10"]["inputs"]["video_latent"], json!(["8", 0]));
+        assert_eq!(t2v_graph["17"]["inputs"]["audio"], json!(["16", 0]));
+        assert_eq!(t2v_graph["18"]["class_type"], "SaveVideo");
+
+        let i2v_req = json!({
+            "workflowId": "i2v_ltx25_distilled", "mode": "i2v", "prompt": "gentle breeze",
+            "negativePrompt": "",
+            "checkpoint": "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
+            "width": 768, "height": 448, "steps": 8, "cfg": 1.0,
+            "sampler": "euler_ancestral", "scheduler": "simple", "batchSize": 1, "loras": [],
+            "inputImagePath": "start.png",
+            "video": { "durationSeconds": 2.04, "fps": 24, "format": "mp4", "conditioningStrength": 0.75 }
+        });
+        let i2v_issues = validate_generation_request(&i2v_req, &models);
+        assert!(
+            i2v_issues.iter().all(|i| i.severity != "error"),
+            "{i2v_issues:?}"
+        );
+        let (_, i2v_graph) = build_comfy_prompt_graph(
+            &i2v_req,
+            Some("start.png"),
+            None,
+            &models,
+            "kirea",
+            42,
+            true,
+        )
+        .expect("ltx25 i2v graph");
+        assert_eq!(i2v_graph["23"]["class_type"], "LTXVPreprocess");
+        assert_eq!(i2v_graph["24"]["class_type"], "LTXVImgToVideoInplace");
+        assert_eq!(i2v_graph["24"]["inputs"]["strength"], 0.75);
+        assert_eq!(i2v_graph["10"]["inputs"]["video_latent"], json!(["24", 0]));
+
+        // Missing audio VAE must fail validation.
+        let incomplete = &models[..3];
+        let missing_issues = validate_generation_request(&t2v_req, incomplete);
+        assert!(
+            missing_issues.iter().any(|i| i.severity == "error"
+                && i.message.contains("ltx-2.5-audio-vae-bf16.safetensors")),
+            "{missing_issues:?}"
         );
     }
 

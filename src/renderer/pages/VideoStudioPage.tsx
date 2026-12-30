@@ -127,10 +127,12 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     () => videoWorkflows.filter((wf) => wf.mode === mode),
     [videoWorkflows, mode]
   );
-  const wf = useMemo(
-    () => candidates.find((c) => c.id === workflowId) ?? candidates[0] ?? null,
-    [candidates, workflowId]
-  );
+  const wf = useMemo(() => {
+    const explicit = candidates.find((c) => c.id === workflowId);
+    if (explicit) return explicit;
+    const firstReady = candidates.find((c) => evaluateVideoReadiness(c, models)?.ready);
+    return firstReady ?? candidates[0] ?? null;
+  }, [candidates, workflowId, models]);
   const spec = wf?.video ?? null;
 
   const [prompt, setPrompt] = useState("");
@@ -205,7 +207,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     setSampler(wf.defaults.sampler);
     setScheduler(wf.defaults.scheduler);
     setMotionShift(8.0);
-    setConditioningStrength(1.0);
+    setConditioningStrength(specNow?.family === "ltx25_distilled" ? 0.7 : 1.0);
     setIssues([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wf?.id]);
@@ -597,7 +599,9 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
               <div className="label-mono text-label">
                 {spec?.family === "wan21_t2v"
                   ? "Wan diffusion model"
-                  : "LTX-Video checkpoint"}
+                  : spec?.family === "ltx25_distilled"
+                    ? "LTX-2.5 diffusion model"
+                    : "LTX-Video checkpoint"}
               </div>
               {compatibleModels.length > 0 ? (
                 <Select
@@ -620,7 +624,9 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                   <p className="text-small text-fg-muted leading-relaxed">
                     {spec?.family === "wan21_t2v"
                       ? "Install a Wan 2.1 1.3B diffusion model (e.g. wan2.1_t2v_1.3B_fp16.safetensors) in models/diffusion_models, then rescan Model Hub."
-                      : "Install an LTX-Video 2B checkpoint (e.g. ltx-video-2b-v0.9.5.safetensors) in models/checkpoints, then rescan Model Hub."}
+                      : spec?.family === "ltx25_distilled"
+                        ? "Install the LTX-2.5 22B distilled diffusion model (e.g. ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors) in models/diffusion_models, then rescan Model Hub."
+                        : "Install an LTX-Video 2B checkpoint (e.g. ltx-video-2b-v0.9.5.safetensors) in models/checkpoints, then rescan Model Hub."}
                   </p>
                   {onOpenModels && (
                     <Button
@@ -629,7 +635,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                       onClick={() =>
                         onOpenModels({
                           category:
-                            spec?.family === "wan21_t2v"
+                            spec?.family === "wan21_t2v" || spec?.family === "ltx25_distilled"
                               ? "diffusion_model"
                               : "checkpoint",
                         })
@@ -661,7 +667,9 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                         {inputImagePath.split(/[\\/]/).pop()}
                       </div>
                       <div className="text-[11px] text-fg-subtle">
-                        Anchored via LTXVImgToVideo (Lanczos resized)
+                        {spec?.family === "ltx25_distilled"
+                          ? "Anchored via LTXVImgToVideoInplace (Lanczos resized)"
+                          : "Anchored via LTXVImgToVideo (Lanczos resized)"}
                       </div>
                     </div>
                     <div className="flex flex-col gap-1">

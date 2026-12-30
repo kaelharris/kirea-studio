@@ -82,4 +82,43 @@ describe("motion-presets", () => {
     ];
     expect(evaluateVideoReadiness(ltxWf, ltxFull)?.ready).toBe(true);
   });
+
+  it("provides presets and readiness evaluation for LTX-2.5 distilled workflows", () => {
+    expect(MOTION_QUALITY_PRESETS.ltx25_distilled.length).toBeGreaterThanOrEqual(3);
+    expect(MOTION_QUALITY_PRESETS.ltx25_distilled[0]?.steps).toBe(8);
+    expect(MOTION_QUALITY_PRESETS.ltx25_distilled[0]?.cfg).toBe(1.0);
+
+    const t2v = WORKFLOW_TEMPLATES.find((w) => w.id === "t2v_ltx25_distilled");
+    const i2v = WORKFLOW_TEMPLATES.find((w) => w.id === "i2v_ltx25_distilled");
+    expect(t2v).toBeDefined();
+    expect(i2v).toBeDefined();
+
+    const ltx25Models = [
+      makeModel({
+        name: "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
+        category: "diffusion_model",
+        architecture: "ltx_video",
+      }),
+      makeModel({
+        name: "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+        category: "text_encoder",
+        architecture: "unknown",
+      }),
+      makeModel({
+        name: "ltx-2.5-video-vae-conv-bf16.safetensors",
+        category: "vae",
+        architecture: "unknown",
+      }),
+      makeModel({
+        name: "ltx-2.5-audio-vae-bf16.safetensors",
+        category: "vae",
+        architecture: "unknown",
+      }),
+    ];
+
+    expect(evaluateVideoReadiness(t2v, ltx25Models)?.ready).toBe(true);
+    expect(evaluateVideoReadiness(i2v, ltx25Models)?.ready).toBe(true);
+    // Missing audio VAE must report not ready
+    expect(evaluateVideoReadiness(t2v, ltx25Models.slice(0, 3))?.ready).toBe(false);
+  });
 });

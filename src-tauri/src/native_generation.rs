@@ -1260,14 +1260,44 @@ async fn process_single_job(ctx: &WorkerContext, job_id: &str) {
     };
 
     if matches!(mode.as_str(), "t2v" | "i2v") {
-        let required_nodes: &[&str] = if mode == "i2v" {
+        let workflow_id = job["workflowId"].as_str().unwrap_or_default();
+        let is_ltx25 = matches!(workflow_id, "t2v_ltx25_distilled" | "i2v_ltx25_distilled");
+        let required_nodes: &[&str] = if is_ltx25 && mode == "i2v" {
+            &[
+                "UNETLoader",
+                "CLIPLoader",
+                "LTXVPreprocess",
+                "LTXVImgToVideoInplace",
+                "LTXVEmptyLatentAudio",
+                "LTXVConcatAVLatent",
+                "LTXVSeparateAVLatent",
+                "LTXVAudioVAEDecode",
+                "SamplerCustomAdvanced",
+                "VAEDecodeTiled",
+                "CreateVideo",
+                "SaveVideo",
+            ]
+        } else if is_ltx25 {
+            &[
+                "UNETLoader",
+                "CLIPLoader",
+                "LTXVEmptyLatentAudio",
+                "LTXVConcatAVLatent",
+                "LTXVSeparateAVLatent",
+                "LTXVAudioVAEDecode",
+                "SamplerCustomAdvanced",
+                "VAEDecodeTiled",
+                "CreateVideo",
+                "SaveVideo",
+            ]
+        } else if mode == "i2v" {
             &["CreateVideo", "SaveVideo", "LTXVImgToVideo"]
         } else {
             &["CreateVideo", "SaveVideo"]
         };
         for node_class in required_nodes {
             if !client.has_node(node_class).await {
-                let workflow_label = job["workflowId"].as_str().unwrap_or_default().to_string();
+                let workflow_label = workflow_id.to_string();
                 let message = format!(
                     "ComfyUI does not expose the '{node_class}' node required by '{workflow_label}'. Update ComfyUI to a version with native video nodes (0.3.30+)."
                 );

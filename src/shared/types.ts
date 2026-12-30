@@ -332,7 +332,7 @@ export interface VideoModelRequirement {
 }
 
 export interface VideoWorkflowSpec {
-  family: "wan21_t2v" | "ltx_video";
+  family: "wan21_t2v" | "ltx_video" | "ltx25_distilled";
   /** Fixed frame rate the workflow is authored for; not a free-form control. */
   fps: number;
   /** Valid frame counts are minFrames + n * frameStep. */

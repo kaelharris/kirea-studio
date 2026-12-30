@@ -549,10 +549,10 @@ fn get_compatible_workflow_ids(category: &str, arch: &str) -> Vec<String> {
     ];
 
     if arch == "ltx_video" {
-        return if category == "checkpoint" {
-            vec!["t2v_ltx_2b".into(), "i2v_ltx_2b".into()]
-        } else {
-            Vec::new()
+        return match category {
+            "checkpoint" => vec!["t2v_ltx_2b".into(), "i2v_ltx_2b".into()],
+            "diffusion_model" => vec!["t2v_ltx25_distilled".into(), "i2v_ltx25_distilled".into()],
+            _ => Vec::new(),
         };
     }
     if arch == "wan_video" {
